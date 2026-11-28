@@ -41,8 +41,9 @@ rule breaks an invariant, as the [configs](#configs) show.
 
 ## What is not modelled
 
-- Amounts, fees, slippage and the reserves; several markets; the owner's
-  provisions (a provision is a trade here); front-running adversaries.
+- Amounts, fees, slippage and the reserves; several markets;
+  deposits and redemptions (a deposit is a trade here; their arithmetic is
+  specs/dex-liquidity's); front-running adversaries.
 - Settlement depth: a trade is final once `Bury` has run.
 - The planner's write-off rule for attempts that may still land
   (specs/planner-reservations covers it): here giving up waits until no

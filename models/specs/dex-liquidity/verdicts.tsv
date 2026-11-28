@@ -1,0 +1,7 @@
+config	verdict	property	distinct	depth	secs
+DexLiquidity.cfg	pass	-	248556	19	2
+DexLiquidityLive.cfg	pass	-	248556	19	7
+DexLiquidityMintUpBug.cfg	fails	ShareValueKept	-	-	1
+DexLiquidityNoLockBug.cfg	fails	NeverEmpty	-	-	0
+DexLiquidityRedeemUpBug.cfg	fails	ShareValueKept	-	-	1
+DexLiquidityStaleAmountsBug.cfg	fails	CollateralSafe	-	-	1

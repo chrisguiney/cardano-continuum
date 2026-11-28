@@ -7,6 +7,7 @@ One directory per TLA+ model, each with its `.tla` modules and `.cfg` files;
 |---|---|
 | `hello` | a toy keep-alive protocol for learning the tools |
 | [`dex-contention`](dex-contention/README.md) | trades racing for the one market output |
+| [`dex-liquidity`](dex-liquidity/README.md) | deposits and redemptions of market shares against swaps |
 | [`engine-recovery`](engine-recovery/README.md) | engine crash, restart and rollback recovery |
 | [`fiat-escrow`](fiat-escrow/README.md) | a human's fiat held by its open buy orders |
 | [`governance-change`](governance-change/README.md) | the proposer's parameter-change chain, the votes on it and hard forks |
