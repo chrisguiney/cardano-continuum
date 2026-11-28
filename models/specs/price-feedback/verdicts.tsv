@@ -1,0 +1,8 @@
+config	verdict	property	distinct	depth	secs
+PriceFeedback.cfg	pass	-	244	10	1
+PriceFeedbackExogenousBug.cfg	fails	Recovers	-	-	1
+PriceFeedbackLive.cfg	pass	-	244	10	0
+PriceFeedbackLookAheadBug.cfg	fails	NoLookAhead	-	-	1
+PriceFeedbackLossySnapshotBug.cfg	fails	FlowConserved	-	-	1
+PriceFeedbackMomentumBug.cfg	fails	Bounded	-	-	0
+PriceFeedbackNoFlowBug.cfg	fails	Recovers	-	-	1
