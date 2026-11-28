@@ -97,6 +97,17 @@ var payment = kind{need: func(_ *core, p *wire.Pending) uint64 { return p.Amount
 		return c.spec.Builder.Pay(ctx, w, build.Payment{Inputs: sp.Inputs, TTL: sp.TTL, To: c.env.Roster.Wallet(population.ActorID(p.To)).Address(), Amount: p.Amount})
 	}}
 
+// scriptGone are the classes a node names beside BadInputsUTxO for a script
+// spend whose script input is gone: its redeemer points at nothing, its
+// script is no longer needed, and its script integrity hash covers a
+// language nothing in the transaction uses any more (PPViewHashesDontMatch,
+// or ScriptIntegrityHashMismatch from a newer node). cardano-ledger
+// accumulates every UTXOW failure, so they arrive together.
+var scriptGone = []submit.Class{
+	submit.ExtraRedeemers, submit.ExtraneousScriptWitnesses, submit.MissingScriptWitnesses,
+	submit.PPViewHashesDontMatch, submit.ScriptIntegrityHashMismatch,
+}
+
 var specs = map[string]kind{
 	string(profile.IntentSend):    payment,
 	string(profile.IntentBuyADA):  payment,
@@ -153,14 +164,14 @@ var specs = map[string]kind{
 	// A landed unlock's script input is gone, so its redeemer and script
 	// witness point at nothing.
 	UnlockKind: {need: none, headroom: ScriptHeadroom, deposit: noDeposit, build: buildUnlock, script: true,
-		again: []submit.Class{submit.Class(fakechain.ExtraRedeemers), submit.MissingScriptWitnesses}},
+		again: scriptGone},
 	// A market spend whose market output is gone also has its redeemer
 	// and script witness point at nothing, as a landed unlock's do.
 	TradeKind: {need: tradeNeed, headroom: ScriptHeadroom, deposit: noDeposit, build: buildTrade, script: true, contended: true,
-		again: []submit.Class{submit.Class(fakechain.ExtraRedeemers), submit.MissingScriptWitnesses}},
+		again: scriptGone},
 	MarketKind: {need: func(_ *core, p *wire.Pending) uint64 { return p.Amount }, headroom: ScriptHeadroom, deposit: noDeposit,
 		build: buildMarket, script: true, contended: true,
-		again: []submit.Class{submit.Class(fakechain.ExtraRedeemers), submit.MissingScriptWitnesses}},
+		again: scriptGone},
 	string(profile.IntentRegisterPool): {need: poolNeed, headroom: FeeHeadroom, deposit: poolDeposit, build: buildPool},
 	string(profile.IntentRetirePool): {need: none, headroom: FeeHeadroom, guarded: true, deposit: noDeposit,
 		build: func(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {

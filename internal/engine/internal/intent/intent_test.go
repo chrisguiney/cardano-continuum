@@ -2,6 +2,7 @@ package intent
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
@@ -62,6 +63,24 @@ func TestAgain(t *testing.T) {
 	}
 	if len(AllAgain()) < len(Again(UnlockKind)) {
 		t.Fatal("AllAgain misses a kind")
+	}
+}
+
+// A script spend whose script input another transaction spent is refused
+// with BadInputsUTxO and every script-witness check the missing input
+// cascades into, as the devnet's cardano-node names them.
+func TestAgainScriptSpendCascade(t *testing.T) {
+	t.Parallel()
+	cascade := []submit.Class{
+		submit.ExtraRedeemers, submit.ExtraneousScriptWitnesses, submit.MissingScriptWitnesses,
+		submit.PPViewHashesDontMatch, submit.ScriptIntegrityHashMismatch,
+	}
+	for _, k := range []string{UnlockKind, TradeKind, MarketKind} {
+		for _, c := range cascade {
+			if !slices.Contains(Again(k), c) {
+				t.Errorf("Again(%s) lacks %s", k, c)
+			}
+		}
 	}
 }
 

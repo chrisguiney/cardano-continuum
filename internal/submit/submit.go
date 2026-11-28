@@ -63,6 +63,18 @@ const (
 	// Alonzo/Rules/Utxos.hs, collectPlutusScriptsWithContext).
 	CollectErrors Class = "CollectErrors"
 
+	// The script-witness classes a node names beside BadInputsUTxO when a
+	// script spend's script input is gone: the redeemer points at nothing,
+	// the script is no longer needed, and the script integrity hash covers
+	// a language the transaction no longer uses (cardano-ledger
+	// eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Utxow.hs). A node
+	// names ScriptIntegrityHashMismatch (tag 18) where an older one names
+	// PPViewHashesDontMatch (tag 13).
+	ExtraRedeemers              Class = "ExtraRedeemers"
+	ExtraneousScriptWitnesses   Class = "ExtraneousScriptWitnessesUTXOW"
+	PPViewHashesDontMatch       Class = "PPViewHashesDontMatch"
+	ScriptIntegrityHashMismatch Class = "ScriptIntegrityHashMismatch"
+
 	// EraMismatch: the transaction's era is not the ledger's era.
 	EraMismatch Class = "HardForkApplyTxErrWrongEra"
 	// MempoolFailure: the node's mempool refused it before the UTXO rules,

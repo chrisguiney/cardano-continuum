@@ -105,6 +105,8 @@ func walk(err error) []Failure {
 		return walk(e.Err)
 	case *ledger.UtxoFailure:
 		return walk(e.Err)
+	case *ledger.GenericError:
+		return genericRejection(e)
 	}
 	if c, ok := leafClass(err); ok {
 		return []Failure{{Class: c, Detail: err.Error()}}

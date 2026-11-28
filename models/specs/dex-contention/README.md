@@ -66,7 +66,7 @@ rule breaks an invariant, as the [configs](#configs) show.
 
 | Code | Model | Why | Config |
 | --- | --- | --- | --- |
-| a refusal names BadInputsUTxO, ExtraRedeemers and MissingScriptWitnesses (the spent input's redeemer and witness point at nothing) | one class, BadInputs | the extra classes follow from the same fact; the kind's `again` classes carry them | - |
+| a refusal names BadInputsUTxO beside the script-witness checks the spent input cascades into: ExtraRedeemers, ExtraneousScriptWitnessesUTXOW, MissingScriptWitnessesUTXOW, PPViewHashesDontMatch or ScriptIntegrityHashMismatch, and CollectErrors (the spent input's redeemer, script and integrity hash point at nothing) | one class, BadInputs | the extra classes follow from the same fact; the kind's `again` classes carry them | - |
 | `Held` is the market output of the attempt built last; if an earlier attempt landed after a rollback the reclaimed amount is the later one's | the market is a version | an earlier attempt lands only after a rollback past a rebuild, which `Bury` excludes here | - |
 | the retry machine may also resend the same bytes | an attempt is sent once | resends are specs/submit-retry's | - |
 
