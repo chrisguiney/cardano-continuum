@@ -52,14 +52,21 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	a, b := wire.Ref{Tx: wire.TxID{2}, Index: 1}, wire.Ref{Tx: wire.TxID{1}, Index: 3}
 	k.contested[a], k.contested[b] = true, true
-	charges, contested := k.Save()
+	open := []wire.Sandwich{{Adversary: uint64(id), Intent: 9, Victim: 4, Bought: 70, Paid: 1_000}, {Adversary: uint64(id), Intent: 3, Victim: 8}}
+	k.sandwiches = slices.Clone(open)
+	charges, contested, sandwiches := k.Save()
 	if !slices.Equal(contested, []wire.Ref{b, a}) {
 		t.Fatalf("contested %v, want by Ref", contested)
 	}
 	_, _, r := dustProfile(t)
-	r.Load(charges, contested)
+	r.Load(charges, contested, sandwiches)
 	if !r.Contested(a) || !r.Contested(b) || r.Spent(id) != 5 {
 		t.Fatalf("loaded: contested %v %v, spent %d", r.Contested(a), r.Contested(b), r.Spent(id))
+	}
+	// Sandwiches keep the order they were sent in: the back-runs go out
+	// oldest first.
+	if !slices.Equal(r.sandwiches, open) {
+		t.Fatalf("loaded sandwiches %+v, want %+v", r.sandwiches, open)
 	}
 }
 

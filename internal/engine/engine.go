@@ -252,7 +252,7 @@ func (e *Engine) Snapshot() ([]byte, error) {
 	}
 
 	actors, births := e.co.Save()
-	charges, contested := e.adv.Save()
+	charges, contested, sandwiches := e.adv.Save()
 	s := snapshot{
 		Version:   snapshotVersion,
 		Now:       e.clk.Now(),
@@ -262,7 +262,7 @@ func (e *Engine) Snapshot() ([]byte, error) {
 		Floor:     e.fl.Save(),
 		Cohort:    cohortRec{Actors: actors, Births: births, Quote: e.co.Market.Save(), Humans: e.co.People.Save()},
 		RefillAt:  e.fc.Save(),
-		Attack:    attackRec{Charges: charges, Contested: contested},
+		Attack:    attackRec{Charges: charges, Contested: contested, Sandwiches: sandwiches},
 		Pay:       ps,
 		Lost:      e.jd.Lost(),
 		Window:    wi,
@@ -541,6 +541,9 @@ func (e *Engine) applyBlock(ctx context.Context, at sched.Time, b wire.Block) er
 	noteFork(e, at, before, first)
 	noteTreasury(e, at, funds, first)
 	if err := e.retry.InBlock(ctx, at, b); err != nil {
+		return err
+	}
+	if err := e.adv.Block(ctx, at); err != nil {
 		return err
 	}
 	was := e.cfg.Slots.EpochOfSlot(e.win.Confirmed().Slot)

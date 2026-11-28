@@ -24,6 +24,7 @@ func attackSpec(e *Engine) attack.Spec {
 	return attack.Spec{
 		Build: cfg.Build, Builder: e.builder, Selector: e.sel, Slots: cfg.Slots, BlockEvery: cfg.BlockEvery,
 		NetworkID: cfg.NetworkID, Run: cfg.Run, Unlock: unlockKind, Again: intent.Again(unlockKind),
+		Trade: intent.TradeKind, TradeAgain: intent.Again(intent.TradeKind), Buy: intent.BuyCall, Sell: intent.SellCall,
 		FeeHeadroom: feeHeadroom, ScriptHeadroom: scriptHeadroom, MinPayment: minPayment, Faucet: faucetActor,
 		Datum: intent.ActorDatum, Key: intent.DatumKey, Unit: intent.UnitDatum(),
 	}

@@ -22,6 +22,9 @@
 //	                                                    the same inputs
 //	exunits-block-gap declared memory between the       a mint under build.Burn that
 //	                  block and transaction limits      spends it (gap.go); opt-in
+//	sandwich          reacts to an honest market buy:   a buy sent ahead of it, and a
+//	                  the front-run its minimum admits  sale once it lands
+//	                  (sandwich.go)
 //
 // No adversary runs outside a devnet: the engine refuses an adversary
 // actor unless the run holds a Clearance, which only Clear makes, from
@@ -61,9 +64,12 @@ const (
 	// budget above the per-block one (GenesisOverrides); on any other it
 	// never scores.
 	ExUnitsGap Name = "exunits-block-gap"
+	// Sandwich reacts to an honest buy at the market: a buy sent ahead of
+	// it and a sale after it lands (sandwich.go).
+	Sandwich Name = "sandwich"
 )
 
-var names = []Name{DustFlood, Contention, Malformed, FrontRun, DoubleSpend, ExUnitsGap}
+var names = []Name{DustFlood, Contention, Malformed, FrontRun, DoubleSpend, ExUnitsGap, Sandwich}
 
 // Names returns every attack.
 func Names() []Name { return slices.Clone(names) }

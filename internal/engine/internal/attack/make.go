@@ -9,6 +9,7 @@ import (
 
 	"github.com/chrisguiney/cardano-continuum/internal/adversary"
 	"github.com/chrisguiney/cardano-continuum/internal/build"
+	"github.com/chrisguiney/cardano-continuum/internal/contract"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/mistake"
@@ -36,6 +37,8 @@ type shot struct {
 	rec      wire.Pending
 	payees   []uint64
 	mutation string
+	// profit is a sandwich back-run's take, as built.
+	profit int64
 }
 
 // maker builds each attack's step.
@@ -57,6 +60,8 @@ func (m *maker) build(ctx context.Context, at sched.Time, id population.ActorID,
 		s, why, err = m.race(ctx, at, id, iid, step)
 	case adversary.ExUnitsGap:
 		s, why, err = m.gap(ctx, at, id, iid, step)
+	case adversary.Sandwich:
+		s, why, err = m.trade(ctx, at, id, iid, step)
 	default:
 		return shot{}, "no builder for " + string(step.Attack), nil
 	}
@@ -285,4 +290,69 @@ func (m *maker) gap(ctx context.Context, at sched.Time, id population.ActorID, i
 	}
 	s.txs, s.inputs, s.cost = []build.Built{b}, refs(coins), b.Fee
 	return s, "", nil
+}
+
+// trade is a sandwich's step at the market the view has now: the
+// front-run's buy of the plan's lovelace, or the back-run's sale of the
+// tokens it bought, which like every sale here mints what it sells (the
+// front-run's tokens stay in the adversary's wallet). A back-run records
+// what its fill takes beyond the front-run's cost and both fees.
+func (m *maker) trade(ctx context.Context, at sched.Time, id population.ActorID, iid uint64, step adversary.Step) (shot, string, error) {
+	sp, env := &m.core.spec, &m.core.env
+	u, d, ok := market(m.core)
+	if !ok {
+		return shot{}, "no market open", nil
+	}
+
+	plan, buy, amount, call := step.Sandwich, !step.Back, step.Sandwich.Front, sp.Buy
+	if step.Back {
+		amount, call = plan.Bought, sp.Sell
+	}
+	_, out, err := build.Fill(d, buy, amount)
+	if err != nil {
+		return shot{}, "", err
+	}
+
+	need := sp.ScriptHeadroom
+	if buy {
+		need += amount
+	}
+	coins, why := m.fund(id, iid, need)
+	if why != "" {
+		return shot{}, why, nil
+	}
+
+	ref := wire.Ref{Tx: wire.TxID(u.Id.Id()), Index: u.Id.Index()}
+	s := shot{
+		rec: wire.Pending{Args: wire.Args{Kind: sp.Trade, Call: call, Amount: amount, Locked: &ref, Held: u.Output.Amount().Uint64(), Contract: build.MarketContract}},
+		// The pool is contended: the victim or another trader may spend
+		// it first.
+		want: env.Judge.Expect(0, true, sp.TradeAgain),
+		ttl:  env.Maker.TTL(at, false, true),
+	}
+	w := env.Roster.Wallet(id)
+	b, err := sp.Builder.Markets().Trade(ctx, w, build.Trade{Spend: build.Spend{Inputs: env.Spend.Utxos(w, coins), TTL: s.ttl}, Pool: u, Datum: d, Buy: buy, Amount: amount})
+	if err != nil {
+		return shot{}, "", err
+	}
+
+	s.txs, s.inputs, s.cost = []build.Built{b}, refs(coins), b.Fee
+	if buy {
+		s.cost += amount
+	} else {
+		s.profit = int64(out) - int64(b.Fee) - int64(plan.Front)
+	}
+	return s, "", nil
+}
+
+// market is the market every trade goes to: the oldest output at the
+// market address whose value holds its datum's reserves and its pool's
+// identity token, as the intent component chooses it.
+func market(c *core) (common.Utxo, contract.MarketDatum, bool) {
+	for _, u := range c.env.Chain.View().UtxosAt(build.Market.Address(c.spec.NetworkID)) {
+		if d, ok := build.MarketDatumOf(u); ok {
+			return u, d, true
+		}
+	}
+	return common.Utxo{}, contract.MarketDatum{}, false
 }

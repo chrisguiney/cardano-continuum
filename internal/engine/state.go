@@ -78,7 +78,7 @@ func Restore(cfg Config, raw []byte) (*Engine, error) {
 	}
 	// After the cohort: arming an adversary sets its ceiling, and the spends
 	// load on top of it.
-	e.adv.Load(s.Attack.Charges, s.Attack.Contested)
+	e.adv.Load(s.Attack.Charges, s.Attack.Contested, s.Attack.Sandwiches)
 	if err := loadLedger(e, s); err != nil {
 		return nil, err
 	}

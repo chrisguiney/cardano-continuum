@@ -42,7 +42,7 @@ func TestAttacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Engine != "dust-flood,utxo-contention,malformed-cbor,front-run,double-spend" || len(def.Genesis) != 0 {
+	if def.Engine != "dust-flood,utxo-contention,malformed-cbor,front-run,double-spend,sandwich" || len(def.Genesis) != 0 {
 		t.Fatalf("default = %+v, want every tier-1 attack a stock genesis supports", def)
 	}
 	if none, err := Attacks("none"); err != nil || none.Engine != "" || len(none.Genesis) != 0 {

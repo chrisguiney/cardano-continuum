@@ -2,9 +2,11 @@
 // an actor whose profile has an adversary block: Arm arms its agenda with
 // the attacks (agenda.WithAttacks), Strike hands a chosen attack to
 // adversary.Plan, and the step is built, charged, reserved and logged.
-// front-run has no turn of its own: the composite hands every honest
-// unlock to React, and the front-runner's outbidding unlock is sent ahead
-// of it.
+// front-run and sandwich have no turn of their own: the composite hands
+// every honest submission to React. A front-runner's outbidding unlock is
+// sent ahead of an honest unlock; a sandwich's buy is sent ahead of an
+// honest market buy, and Block sends its sale once that buy is in a block
+// or has ended.
 //
 // An attack is one-shot, like a refill: no retry machine drives it, a
 // refused attempt is released, and every answer is judged against the
@@ -23,6 +25,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+
+	"github.com/blinklabs-io/gouroboros/ledger/conway"
 
 	"github.com/chrisguiney/cardano-continuum/internal/adversary"
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
@@ -80,7 +84,7 @@ func (k *Attack) Strike(ctx context.Context, at sched.Time, a population.Actor, 
 	step, why := adversary.Plan(n, k.core.env.View, r)
 	if why == "" {
 		var err error
-		if why, err = k.strike(ctx, at, a.ID, step, 0); err != nil {
+		if why, _, err = k.strike(ctx, at, a.ID, step, 0); err != nil {
 			return err
 		}
 	}
@@ -90,12 +94,26 @@ func (k *Attack) Strike(ctx context.Context, at sched.Time, a population.Actor, 
 	return nil
 }
 
-// React gives every front-runner the honest unlock p, built with fee, to
-// outbid; the first that can afford it does.
+// React hands the honest submission p, built with fee, to the attacks
+// that react to one: an unlock to the front-runners, a market buy to the
+// sandwiches.
 func (k *Attack) React(ctx context.Context, at sched.Time, p *wire.Pending, fee uint64) error {
-	if p.Kind != k.core.spec.Unlock || p.Attack != "" || p.Locked == nil || len(k.advs) == 0 {
+	if p.Attack != "" || len(k.advs) == 0 {
 		return nil
 	}
+
+	switch {
+	case p.Kind == k.core.spec.Unlock && p.Locked != nil:
+		return k.outbid(ctx, at, p, fee)
+	case p.Kind == k.core.spec.Trade && p.Call == k.core.spec.Buy:
+		return k.bracket(ctx, at, p, fee)
+	}
+	return nil
+}
+
+// outbid gives every front-runner the honest unlock p to outbid; the
+// first that can afford it does.
+func (k *Attack) outbid(ctx context.Context, at sched.Time, p *wire.Pending, fee uint64) error {
 	target := adversary.Locked{
 		Ref:   adversary.Ref{Tx: p.Locked.Tx, Index: p.Locked.Index},
 		Owner: population.ActorID(p.Actor), Lovelace: p.Amount, Busy: true,
@@ -104,7 +122,7 @@ func (k *Attack) React(ctx context.Context, at sched.Time, p *wire.Pending, fee 
 		if pol := k.advs[id]; !pol.Has(adversary.FrontRun) || k.abandoned(id) {
 			continue
 		}
-		why, err := k.strike(ctx, at, id, adversary.Outbid(target, fee), p.ID)
+		why, _, err := k.strike(ctx, at, id, adversary.Outbid(target, fee), p.ID)
 		if err != nil || why == "" {
 			return err
 		}
@@ -113,33 +131,165 @@ func (k *Attack) React(ctx context.Context, at sched.Time, p *wire.Pending, fee 
 	return nil
 }
 
+// bracket gives every sandwich the honest buy p, seen submitted with fee
+// paid: the first whose plan pays sends its front-run ahead of p and
+// waits for p to land (Block). The plan's fees are two of p's: a trade's
+// script fee is much the same whoever builds it.
+func (k *Attack) bracket(ctx context.Context, at sched.Time, p *wire.Pending, fee uint64) error {
+	_, d, ok := market(k.core)
+	if !ok {
+		return nil
+	}
+
+	v := adversary.Victim{Buy: true, Amount: p.Amount, MinOut: p.MinOut}
+	for _, id := range k.core.env.Roster.IDs() {
+		if pol := k.advs[id]; !pol.Has(adversary.Sandwich) || k.abandoned(id) {
+			continue
+		}
+
+		budget := min(k.Remaining(id), uint64(k.core.env.View.Balance(id))) - min(k.core.spec.ScriptHeadroom, uint64(k.core.env.View.Balance(id)))
+		plan, why := adversary.PlanSandwich(d, v, budget, 2*fee)
+		if why == "" {
+			step := adversary.Step{Attack: adversary.Sandwich, Sandwich: &plan}
+			var front *wire.Pending
+			var err error
+			if why, front, err = k.strike(ctx, at, id, step, p.ID); err != nil {
+				return err
+			}
+			if why == "" {
+				k.sandwiches = append(k.sandwiches, wire.Sandwich{
+					Adversary: uint64(id),
+					Intent:    front.ID,
+					Tx:        front.Tx,
+					Tokens:    tokensOut(front, k.core.env.Roster.Wallet(id)),
+					Victim:    p.ID,
+					Bought:    plan.Bought,
+					Paid:      front.Amount + feeOf(front),
+				})
+				return nil
+			}
+		}
+		k.core.env.Journal.Emit(at, wire.KindSkipped, id, wire.Skipped{Kind: string(adversary.Sandwich), Why: why})
+	}
+	return nil
+}
+
+// Block sends the back-run of every sandwich whose victim now has an
+// attempt in a block or has ended, oldest first. A victim that traded at
+// the pool its front-run left was sandwiched; otherwise (another trader
+// took that pool first, or the victim gave up) the adversary still sells
+// what it bought, at a loss as like as not. A front-run that never landed
+// has nothing to sell.
+func (k *Attack) Block(ctx context.Context, at sched.Time) error {
+	var open []wire.Sandwich
+	for _, s := range k.sandwiches {
+		victim := k.pending(s.Victim)
+		if victim != nil && victim.M.State < submit.Confirmed {
+			open = append(open, s)
+			continue
+		}
+		again, err := k.close(ctx, at, s, victim)
+		if err != nil {
+			return err
+		}
+		if again && s.Tries+1 < maxBackRuns {
+			s.Tries++
+			open = append(open, s)
+		}
+	}
+	k.sandwiches = open
+	return nil
+}
+
+// maxBackRuns bounds the blocks a back-run is tried at: one the
+// adversary cannot fund (its coins still held by its own front-runs) is
+// tried again at the next block.
+const maxBackRuns = 8
+
+// close sends s's back-run, or says why there is none and whether to try
+// again at the next block. The front-run
+// landed when the output paying the adversary its tokens is in the view:
+// sales here mint what they sell, so nothing spends it but a coin
+// selection, and the adversary's coins are far larger.
+func (k *Attack) close(ctx context.Context, at sched.Time, s wire.Sandwich, victim *wire.Pending) (bool, error) {
+	id := population.ActorID(s.Adversary)
+	sandwiched := victim != nil && victim.Locked != nil && victim.Locked.Tx == s.Tx
+	if _, landed := k.core.env.Chain.View().Utxo(chain.Ref{Tx: chain.TxID(s.Tokens.Tx), Index: s.Tokens.Index}); !sandwiched && !landed {
+		k.core.env.Journal.Emit(at, wire.KindSkipped, id, wire.Skipped{Kind: string(adversary.Sandwich), Why: "the front-run did not land"})
+		return false, nil
+	}
+
+	step := adversary.Step{Attack: adversary.Sandwich, Sandwich: &adversary.SandwichPlan{Front: s.Paid, Bought: s.Bought}, Back: true}
+	why, _, err := k.strike(ctx, at, id, step, s.Victim)
+	if err != nil || why == "" {
+		return false, err
+	}
+	k.core.env.Journal.Emit(at, wire.KindSkipped, id, wire.Skipped{Kind: string(adversary.Sandwich), Why: why})
+	return true, nil
+}
+
+// pending is the unfinished intent id, nil when it has ended.
+func (k *Attack) pending(id uint64) *wire.Pending {
+	for q := range k.core.env.Flight.All() {
+		if q.ID == id {
+			return q
+		}
+	}
+	return nil
+}
+
+// tokensOut is the output of p's attempt paying w the tokens it bought.
+func tokensOut(p *wire.Pending, w keys.Wallet) wire.Ref {
+	tx, err := conway.NewConwayTransactionFromCbor(p.Cbor)
+	if err != nil {
+		return wire.Ref{}
+	}
+	for i, o := range tx.Outputs() {
+		if o.Address().String() == w.Address().String() && o.Assets() != nil {
+			return wire.Ref{Tx: p.Tx, Index: uint32(i)}
+		}
+	}
+	return wire.Ref{}
+}
+
+// feeOf is the fee p's current attempt pays.
+func feeOf(p *wire.Pending) uint64 {
+	tx, err := conway.NewConwayTransactionFromCbor(p.Cbor)
+	if err != nil {
+		return 0
+	}
+	return tx.Fee().Uint64()
+}
+
 // strike builds step for adversary id and, when the cost fits its ceiling,
-// reserves and logs it. against is the honest intent a front-run outbids.
-// It returns why the step was not made, if it was not.
-func (k *Attack) strike(ctx context.Context, at sched.Time, id population.ActorID, step adversary.Step, against uint64) (string, error) {
+// reserves and logs it. against is the honest intent a front-run outbids
+// or a sandwich brackets; every step against one but a back-run is sent
+// ahead of every other submission. It returns why the step was not made,
+// if it was not, and the intent it made.
+func (k *Attack) strike(ctx context.Context, at sched.Time, id population.ActorID, step adversary.Step, against uint64) (string, *wire.Pending, error) {
 	env := &k.core.env
 	iid := env.Ledger.Next()
 	s, why, err := k.mk.build(ctx, at, id, iid, step)
 	if why != "" || err != nil {
-		return why, err
+		return why, nil, err
 	}
 	epoch := k.core.spec.Slots.EpochAt(at)
 	if left := k.costs.Remaining(id, epoch); s.cost > left {
-		return fmt.Sprintf("cost ceiling: step costs %d, %d left this epoch", s.cost, left), nil
+		return fmt.Sprintf("cost ceiling: step costs %d, %d left this epoch", s.cost, left), nil, nil
 	}
 	for _, b := range s.txs {
 		if err := env.Ledger.Reserve(ctx, iid, id, wire.TxID(b.ID), s.inputs, s.ttl); err != nil {
-			return "reserve: " + err.Error(), nil
+			return "reserve: " + err.Error(), nil, nil
 		}
 	}
 	if err := k.costs.Charge(id, epoch, s.cost); err != nil {
-		return "", fmt.Errorf("engine: charge attack %d: %w", iid, err)
+		return "", nil, fmt.Errorf("engine: charge attack %d: %w", iid, err)
 	}
 	env.Ledger.Claim(iid)
 	p := s.rec
 	p.ID, p.Actor, p.Attack, p.Want = iid, uint64(id), string(step.Attack), wire.WantOf(s.want)
-	p.Tx, p.TTL, p.Cbor, p.Awaiting, p.Jump = wire.TxID(s.txs[0].ID), s.ttl, s.txs[0].Tx, true, against != 0
-	body := wire.Attack{Intent: iid, Name: string(step.Attack), Mutation: s.mutation, Cost: s.cost, Against: against, Payees: s.payees, Spend: p.Locked}
+	p.Tx, p.TTL, p.Cbor, p.Awaiting, p.Jump = wire.TxID(s.txs[0].ID), s.ttl, s.txs[0].Tx, true, against != 0 && !step.Back
+	body := wire.Attack{Intent: iid, Name: string(step.Attack), Mutation: s.mutation, Cost: s.cost, Against: against, Payees: s.payees, Spend: p.Locked, Profit: s.profit}
 	for _, b := range s.txs {
 		p.Txs = append(p.Txs, wire.TxID(b.ID))
 		body.Txs = append(body.Txs, wire.TxID(b.ID))
@@ -147,7 +297,7 @@ func (k *Attack) strike(ctx context.Context, at sched.Time, id population.ActorI
 	for _, b := range s.txs[1:] {
 		p.Rivals = append(p.Rivals, wire.Rival{ID: wire.TxID(b.ID), Tx: b.Tx})
 	}
-	if p.Locked != nil {
+	if step.Spend != nil {
 		k.contested[*p.Locked] = true
 		body.Value = p.Amount
 	}
@@ -157,7 +307,7 @@ func (k *Attack) strike(ctx context.Context, at sched.Time, id population.ActorI
 	for _, b := range s.txs {
 		env.Maker.Submitted(at, &p, b, s.inputs)
 	}
-	return "", nil
+	return "", &p, nil
 }
 
 // Result judges and records the node's answers to an attack. A first-send

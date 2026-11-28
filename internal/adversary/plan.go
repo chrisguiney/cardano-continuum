@@ -31,6 +31,7 @@ type Payee struct {
 //	malformed-cbor   Mutation, and Victim for a Steal
 //	double-spend     Payees: one transaction each, all on the same inputs
 //	exunits-block-gap Memory, the memory units its script spends and declares
+//	sandwich         Sandwich, the plan; Back for the sale after the victim
 type Step struct {
 	Attack   Name
 	Payees   []Payee
@@ -39,6 +40,8 @@ type Step struct {
 	Mutation Mutation
 	Victim   *Coin
 	Memory   int64
+	Sandwich *SandwichPlan
+	Back     bool
 }
 
 // Plan draws attack n's next step from r. A non-empty why says there is

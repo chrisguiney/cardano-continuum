@@ -84,6 +84,7 @@ func (m *meter) add(rec eventlog.Record) error {
 		}
 		m.AttackSteps++
 		m.AttackCost += a.Cost
+		m.Extracted += a.Profit
 		m.tally(rec, a)
 		m.attacks[a.Intent] = true
 		m.value[a.Intent] = a.Value
@@ -232,6 +233,8 @@ type AttackStep struct {
 	Cost     uint64
 	Value    uint64
 	Txs      int
+	// Profit is a sandwich back-run's take, as built.
+	Profit int64
 }
 
 // CostPoint is lovelace charged at a time, so a caller can bucket spend by
@@ -250,6 +253,8 @@ type AttackStat struct {
 	Cost                              uint64
 	Costs                             []CostPoint
 	Recent                            []AttackStep
+	// Profit sums the actor's sandwich back-runs' takes.
+	Profit int64
 }
 
 // maxRecentSteps bounds the steps kept per adversary.
@@ -262,9 +267,9 @@ func (m *meter) tally(rec eventlog.Record, a wire.Attack) {
 		st = &AttackStat{Actor: actor}
 		m.by[actor] = st
 	}
-	st.Name, st.Steps, st.Cost = a.Name, st.Steps+1, st.Cost+a.Cost
+	st.Name, st.Steps, st.Cost, st.Profit = a.Name, st.Steps+1, st.Cost+a.Cost, st.Profit+a.Profit
 	st.Costs = append(st.Costs, CostPoint{At: int64(rec.At), Cost: a.Cost})
-	st.Recent = append(st.Recent, AttackStep{Seq: rec.Seq, At: int64(rec.At), Intent: a.Intent, Mutation: a.Mutation, Cost: a.Cost, Value: a.Value, Txs: len(a.Txs)})
+	st.Recent = append(st.Recent, AttackStep{Seq: rec.Seq, At: int64(rec.At), Intent: a.Intent, Mutation: a.Mutation, Cost: a.Cost, Value: a.Value, Txs: len(a.Txs), Profit: a.Profit})
 	if len(st.Recent) > maxRecentSteps {
 		st.Recent = slices.Delete(st.Recent, 0, len(st.Recent)-maxRecentSteps)
 	}

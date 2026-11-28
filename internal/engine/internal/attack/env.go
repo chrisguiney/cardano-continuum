@@ -158,6 +158,11 @@ type Spec struct {
 	// spend fails with when the same transaction already landed.
 	Unlock string
 	Again  []submit.Class
+	// Trade is the market trade's intent kind, TradeAgain its classes as
+	// Again is the unlock's, and Buy and Sell its calls.
+	Trade      string
+	TradeAgain []submit.Class
+	Buy, Sell  string
 	// FeeHeadroom and ScriptHeadroom are what inputs cover beside a
 	// payment's or a script spend's own need; MinPayment is what a probe
 	// payment sends.

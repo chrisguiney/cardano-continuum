@@ -352,14 +352,28 @@ func (ch *Chooser) prepareMarket(a population.Actor, p *wire.Pending, r *rand.Ra
 		return false
 	}
 
-	p.Kind, p.Contract = TradeKind, build.MarketContract
+	p.Kind, p.Contract, p.Call = TradeKind, build.MarketContract, callSell
 	if r.Float64() < marketBuys {
 		bal := ch.env.Flight.Spendable(uint64(a.ID))
 		p.Call, p.Amount = callBuy, min(paymentSize(ch.env.Roster.Profile(a.ID).Amount, bal, minBuy, r), max(uint64(d.Ada)/maxTradeShare, minBuy))
-		return true
+	} else {
+		p.Amount = max(1, uint64(float64(uint64(d.Tokens)/maxTradeShare)*r.Float64()))
 	}
-	p.Call, p.Amount = callSell, max(1, uint64(float64(uint64(d.Tokens)/maxTradeShare)*r.Float64()))
+	p.MinOut = minOut(d, p.Call == callBuy, p.Amount, r)
 	return true
+}
+
+// minOut is the least a trade of amount at pool d accepts: the fill it is
+// quoted now less a slippage tolerance drawn from minSlippage to
+// maxSlippage. Wallets set wide tolerances so a trade lands while the
+// price moves; that width is what a sandwich takes.
+func minOut(d contract.MarketDatum, buy bool, amount uint64, r *rand.Rand) uint64 {
+	tol := minSlippage + (maxSlippage-minSlippage)*r.Float64()
+	_, out, err := build.Fill(d, buy, amount)
+	if err != nil {
+		return 0
+	}
+	return uint64(float64(out) * (1 - tol))
 }
 
 // marketCaller reports an actor whose script calls go to the market: a

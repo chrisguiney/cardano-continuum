@@ -122,6 +122,7 @@ engine:
     - malformed-cbor
     - front-run
     - double-spend
+    - sandwich
   # The hard fork the network proposer proposes by itself:
   # <major.minor>@epoch:<n> proposes it at the first epoch from n at which
   # the committee holds hot keys and the pools hold stake; a bare version

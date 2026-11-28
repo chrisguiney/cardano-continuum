@@ -48,6 +48,7 @@ var success = map[Name]string{
 	FrontRun:    "honest_failure_rate",
 	DoubleSpend: "attack_landed",
 	ExUnitsGap:  "honest_latency_p99_s",
+	Sandwich:    "extracted_ada",
 }
 
 // SuccessMetric is the metric attack n's built-in profile declares.

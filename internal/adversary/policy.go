@@ -72,6 +72,8 @@ var costs = map[Name]cost{
 	// The script fee of the gap's units, and an input twice the
 	// collateral that fee needs.
 	ExUnitsGap: {spend: 10_000_000, need: 2*GapCollateral + 10_000_000},
+	// Two script fees, and a front-run's lovelace beside the headroom.
+	Sandwich: {spend: 1_000_000, need: 30_000_000},
 }
 
 // Policy scores an adversary's attacks. It is the agenda.Policy that
@@ -121,6 +123,8 @@ func score(n Name, id population.ActorID, v View) agenda.Score {
 	switch {
 	case n == FrontRun:
 		return off(n, "reacts to honest unlocks; never chosen")
+	case n == Sandwich:
+		return off(n, "reacts to honest market buys; never chosen")
 	case v.Remaining(id) < c.spend:
 		return off(n, fmt.Sprintf("cost ceiling: %d left this epoch", v.Remaining(id)))
 	case uint64(v.Balance(id)) < c.need:

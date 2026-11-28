@@ -532,3 +532,30 @@ func sharesOf(h *harness, w keys.Wallet, d contract.MarketDatum) uint64 {
 	}
 	return n
 }
+
+// A trade whose fill at the pool's reserves is below its MinOut is not
+// built: the price moved past the trader's tolerance. At exactly its
+// MinOut it is.
+func TestTradeMinOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	bob := h.store.Wallet(2)
+	h.fund(bob, 60_000_000)
+	openMarket(h, 100_000_000, 1_000_000)
+	m, d := market(h)
+
+	_, out, err := Fill(d, true, 10_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := Trade{Spend: spendOf(h, bob), Pool: m, Datum: d, Buy: true, Amount: 10_000_000, MinOut: out + 1}
+	if _, err := h.b.Markets().Trade(ctx, bob, tr); !errors.Is(err, ErrSlippage) {
+		t.Fatalf("built a fill of %d below its minimum %d: %v", out, out+1, err)
+	}
+	tr.MinOut = out
+	got, err := h.b.Markets().Trade(ctx, bob, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.commit(got)
+}

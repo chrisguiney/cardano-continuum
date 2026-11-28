@@ -23,7 +23,7 @@ operator profile), `ATTACKS`, `VALUES`, `IMAGE_REF`, `PLATFORM`, `UI_PORT`, `UI_
 attack, each with the built-in 5,000 ADA budget and 300 ADA per-epoch cost
 ceiling (`internal/adversary/profiles.go`). The default is every attack a
 stock genesis supports: `dust-flood`, `utxo-contention`, `malformed-cbor`,
-`front-run` and `double-spend`. A correctly behaving network rejects every
+`front-run`, `double-spend` and `sandwich`. A correctly behaving network rejects every
 malformed and double-spend transaction; those rejections are the verdicts the
 oracle expects, not findings.
 

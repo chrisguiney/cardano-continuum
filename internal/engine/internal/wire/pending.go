@@ -91,6 +91,11 @@ type Args struct {
 	// Held is the lovelace of the market output the current attempt
 	// spends, which settling takes back out of the foreign count.
 	Held uint64 `json:"held,omitzero"`
+	// MinOut is the least a market trade takes out (tokens for a buy,
+	// lovelace for a sale): its trader's slippage tolerance below the fill
+	// it was quoted when chosen. A rebuild whose fill falls below it is
+	// not made, and the intent gives up.
+	MinOut uint64 `json:"min_out,omitzero"`
 	// Epoch is the epoch a retirement takes effect.
 	Epoch uint64 `json:"epoch,omitzero"`
 	// Register makes a delegation also register the stake key.

@@ -268,8 +268,11 @@ population flags as `run`, and refuses a log recorded under different ones.
 ## Adversaries
 
 `--attack` (or `ATTACKS` for `make up`) adds one adversary actor per named
-attack: `dust-flood`, `utxo-contention`, `malformed-cbor`, `front-run` and
-`double-spend`. Each has its own budget and a per-epoch spending ceiling.
+attack: `dust-flood`, `utxo-contention`, `malformed-cbor`, `front-run`,
+`double-spend` and `sandwich`. Each has its own budget and a per-epoch
+spending ceiling. `sandwich` brackets honest market buys it sees submitted:
+a buy sent ahead of each, as large as the buyer's slippage tolerance admits,
+and a sale once the buy lands; the Adversaries page shows what it extracted.
 `exunits-block-gap` is opt-in: it needs a genesis whose per-transaction
 execution limits exceed the per-block ones (see
 [docs/single-machine.md](docs/single-machine.md#adversaries)). The engine

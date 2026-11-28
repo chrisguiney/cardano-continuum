@@ -35,6 +35,7 @@ func TestPendingRoundTrip(t *testing.T) {
 			Contract: 11,
 			Call:     "release",
 			Held:     12,
+			MinOut:   77,
 			Epoch:    9,
 			Register: true,
 			Update:   true,

@@ -440,7 +440,8 @@ func liveMarket(v *chain.View, network uint8) (common.Utxo, contract.MarketDatum
 // attempt, a rebuild after losing the race included, reads the market's
 // output and datum afresh (models/specs/dex-contention, rule 1) and spends
 // the intent's reserved coins (rule 2). The output it spends is recorded
-// for settling.
+// for settling. A fill below p.MinOut fails to build, so a trade the price
+// moved past its tolerance gives up rather than land.
 func buildTrade(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {
 	u, d, ok := liveMarket(c.env.Chain.View(), c.spec.NetworkID)
 	if !ok {
@@ -449,7 +450,7 @@ func buildTrade(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *
 
 	ref := wire.Ref{Tx: wire.TxID(u.Id.Id()), Index: u.Id.Index()}
 	p.Locked, p.Held = &ref, u.Output.Amount().Uint64()
-	return c.spec.Builder.Markets().Trade(ctx, w, build.Trade{Spend: sp, Pool: u, Datum: d, Buy: p.Call == callBuy, Amount: p.Amount})
+	return c.spec.Builder.Markets().Trade(ctx, w, build.Trade{Spend: sp, Pool: u, Datum: d, Buy: p.Call == callBuy, Amount: p.Amount, MinOut: p.MinOut})
 }
 
 // marketNeed is the lovelace an opening or a deposit adds; a withdrawal

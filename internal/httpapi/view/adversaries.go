@@ -43,6 +43,8 @@ type AttackStepRow struct {
 	Cost     uint64 `json:"cost"`
 	Value    uint64 `json:"value,omitempty"`
 	Txs      int    `json:"txs"`
+	// Profit is a sandwich back-run's take, as built.
+	Profit int64 `json:"profit,omitempty"`
 }
 
 // AdversaryRow is one adversary actor. Detected counts attacks a node
@@ -62,6 +64,8 @@ type AdversaryRow struct {
 	Rejected  int             `json:"rejected"`
 	Recent    []AttackStepRow `json:"recent"`
 	Findings  []ActorFinding  `json:"findings"`
+	// Profit sums the adversary's sandwich back-runs' takes.
+	Profit int64 `json:"profit"`
 }
 
 // ImpactRow is one run metric: the run's value, and the control run's with
@@ -107,12 +111,12 @@ func impactRows(ctl, cur adversary.Metrics, has bool) []ImpactRow {
 func adversaryRow(id uint64, st engine.AttackStat, row store.ActorRow, in store.Identity, impact []ImpactRow, now int64, slots *sched.Slots, found []ActorFinding) AdversaryRow {
 	r := AdversaryRow{ID: id, Name: row.Name, Profile: row.Profile, Attack: st.Name, Agenda: in.Agenda, Budget: in.Budget,
 		Attempted: st.Steps, Landed: st.Landed, Detected: st.Detected, Rejected: st.Rejected,
-		Recent: []AttackStepRow{}, Findings: found}
+		Recent: []AttackStepRow{}, Findings: found, Profit: st.Profit}
 	if r.Attack == "" {
 		r.Attack = strings.TrimPrefix(row.Profile, "adversary-")
 	}
 	for _, x := range st.Recent {
-		r.Recent = append(r.Recent, AttackStepRow{Seq: x.Seq, At: x.At, Intent: x.Intent, Mutation: x.Mutation, Cost: x.Cost, Value: x.Value, Txs: x.Txs})
+		r.Recent = append(r.Recent, AttackStepRow{Seq: x.Seq, At: x.At, Intent: x.Intent, Mutation: x.Mutation, Cost: x.Cost, Value: x.Value, Txs: x.Txs, Profit: x.Profit})
 	}
 	r.Cost = costView(slots, st, in.CostCeiling, now)
 	r.Metric = SuccessView{Name: in.Metric}

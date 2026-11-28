@@ -36,6 +36,9 @@ type Metrics struct {
 	AttackCost     uint64
 	AttackLanded   int
 	AttackDetected int
+	// Extracted is the lovelace sandwiches' back-runs were built to take
+	// beyond their front-runs and both fees (negative: a loss).
+	Extracted int64
 }
 
 // FailureRate is the share of ended honest intents that were released.
@@ -70,6 +73,7 @@ var metrics = []metric{
 	{"attack_cost_ada", func(m Metrics) float64 { return float64(m.AttackCost) / 1e6 }},
 	{"attack_landed", func(m Metrics) float64 { return float64(m.AttackLanded) }},
 	{"attack_detected", func(m Metrics) float64 { return float64(m.AttackDetected) }},
+	{"extracted_ada", func(m Metrics) float64 { return float64(m.Extracted) / 1e6 }},
 }
 
 // MetricNames lists the metrics in table order. A profile's

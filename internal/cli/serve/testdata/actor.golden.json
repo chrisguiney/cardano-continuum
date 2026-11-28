@@ -156,7 +156,7 @@
         ]
       },
       {
-        "id": 1763,
+        "id": 1760,
         "at": 81728,
         "kind": "IntentChosen",
         "actor": 23,
@@ -183,7 +183,7 @@
         ]
       },
       {
-        "id": 1934,
+        "id": 1931,
         "at": 91018,
         "kind": "IntentChosen",
         "actor": 23,
@@ -210,7 +210,7 @@
         ]
       },
       {
-        "id": 2020,
+        "id": 2017,
         "at": 96257,
         "kind": "IntentChosen",
         "actor": 23,
@@ -237,7 +237,7 @@
         ]
       },
       {
-        "id": 2119,
+        "id": 2120,
         "at": 102463,
         "kind": "IntentChosen",
         "actor": 23,
@@ -264,7 +264,7 @@
         ]
       },
       {
-        "id": 2231,
+        "id": 2234,
         "at": 107730,
         "kind": "IntentChosen",
         "actor": 23,
@@ -291,7 +291,7 @@
         ]
       },
       {
-        "id": 2263,
+        "id": 2264,
         "at": 109600,
         "kind": "IntentChosen",
         "actor": 23,
@@ -607,118 +607,118 @@
       "intent": 38
     },
     {
-      "seq": 1763,
+      "seq": 1760,
       "at": 81728,
       "kind": "IntentChosen",
       "detail": "idle"
     },
     {
-      "seq": 1934,
+      "seq": 1931,
       "at": 91018,
       "kind": "IntentChosen",
       "detail": "idle"
     },
     {
-      "seq": 2020,
+      "seq": 2017,
       "at": 96257,
       "kind": "IntentChosen",
       "detail": "idle"
     },
     {
-      "seq": 2119,
+      "seq": 2120,
       "at": 102463,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
-    },
-    {
-      "seq": 2120,
-      "at": 102463,
-      "kind": "Attack"
     },
     {
       "seq": 2121,
       "at": 102463,
-      "kind": "Submitted",
-      "detail": "2000000 lovelace to 23",
-      "intent": 48
+      "kind": "Attack"
     },
     {
       "seq": 2122,
       "at": 102463,
-      "kind": "SubmitResult",
-      "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
-      "intent": 48
+      "kind": "Submitted",
+      "detail": "2000000 lovelace to 23",
+      "intent": 47
     },
     {
       "seq": 2123,
       "at": 102463,
+      "kind": "SubmitResult",
+      "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
+      "intent": 47
+    },
+    {
+      "seq": 2124,
+      "at": 102463,
       "kind": "Released",
       "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
-      "intent": 48
-    },
-    {
-      "seq": 2231,
-      "at": 107730,
-      "kind": "IntentChosen",
-      "detail": "malformed-cbor"
-    },
-    {
-      "seq": 2232,
-      "at": 107730,
-      "kind": "Attack"
-    },
-    {
-      "seq": 2233,
-      "at": 107730,
-      "kind": "Submitted",
-      "detail": "2000000 lovelace to 23",
-      "intent": 51
+      "intent": 47
     },
     {
       "seq": 2234,
       "at": 107730,
-      "kind": "SubmitResult",
-      "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
-      "intent": 51
+      "kind": "IntentChosen",
+      "detail": "malformed-cbor"
     },
     {
       "seq": 2235,
       "at": 107730,
-      "kind": "Released",
-      "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
-      "intent": 51
+      "kind": "Attack"
     },
     {
-      "seq": 2263,
+      "seq": 2236,
+      "at": 107730,
+      "kind": "Submitted",
+      "detail": "2000000 lovelace to 23",
+      "intent": 50
+    },
+    {
+      "seq": 2237,
+      "at": 107730,
+      "kind": "SubmitResult",
+      "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
+      "intent": 50
+    },
+    {
+      "seq": 2238,
+      "at": 107730,
+      "kind": "Released",
+      "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
+      "intent": 50
+    },
+    {
+      "seq": 2264,
       "at": 109600,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 2264,
+      "seq": 2265,
       "at": 109600,
       "kind": "Attack"
     },
     {
-      "seq": 2265,
+      "seq": 2266,
       "at": 109600,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
-      "intent": 52
-    },
-    {
-      "seq": 2266,
-      "at": 109600,
-      "kind": "SubmitResult",
-      "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
-      "intent": 52
+      "intent": 51
     },
     {
       "seq": 2267,
       "at": 109600,
+      "kind": "SubmitResult",
+      "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
+      "intent": 51
+    },
+    {
+      "seq": 2268,
+      "at": 109600,
       "kind": "Released",
       "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
-      "intent": 52
+      "intent": 51
     }
   ]
 }

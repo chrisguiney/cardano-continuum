@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -259,7 +260,9 @@ func requireEachAttack(t testing.TB, w *world, ns ...adversary.Name) {
 func TestDeterminismAttackCrash(t *testing.T) {
 	t.Parallel()
 	const until = attackUntil / 4
-	cfg := attackConfig(t, 9, 0, adversary.Names()...)
+	// The traders never call the market, so a sandwich adversary would
+	// only shift the run; TestDeterminismSandwichCrash covers its state.
+	cfg := attackConfig(t, 9, 0, slices.DeleteFunc(adversary.Names(), func(n adversary.Name) bool { return n == adversary.Sandwich })...)
 	ref := newWorld(t, cfg)
 	ref.mem = &memStore{log: ref.log}
 	hooks := 0
@@ -518,4 +521,192 @@ func verdicts(as []Answer) []Verdict {
 		out[i] = a.Verdict
 	}
 	return out
+}
+
+// Busy script users who open, trade at and deposit to the market: the
+// sandwich adversary's victims.
+const swapperYAML = `version: 1
+profiles:
+  - name: swapper
+    kind: wallet
+    agenda: dapp
+    traits:
+      competence: beta(8, 2)
+      patience: const(5)
+      learning_rate: const(0.05)
+      care: beta(2, 2)
+    budget: 100000000000
+    rates:
+      base:
+        script_call: 0.5
+`
+
+const (
+	swappers                 = 8
+	sandwichUntil sched.Time = 1_800_000
+)
+
+// sandwichConfig is attackConfig's chain with swappers and one sandwich
+// adversary.
+func sandwichConfig(t testing.TB, seed uint64) Config {
+	t.Helper()
+	ps, err := profile.Parse(strings.NewReader(swapperYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	advs, err := adversary.Profiles(adversary.Sandwich)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := profile.NewRegistry(append(ps, advs...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(t, seed, 0)
+	pp := fakechain.DefaultParams()
+	cfg.Build = build.ParamsFromConway(&pp, 0)
+	cfg.Build.SystemStart, cfg.Build.SlotLength = time.Unix(0, 0).UTC(), time.Second
+	cfg.Profiles = reg
+	cfg.Cohorts = []Cohort{{Profile: "swapper", Count: swappers}, {Profile: adversary.ProfileName(adversary.Sandwich), Count: 1}}
+	g := FakeGenesis(&cfg, devnetMagic)
+	if cfg.Adversaries, err = adversary.Clear(g, g); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// A sandwich buys ahead of an honest market buy it saw submitted, sent
+// before it, and sells after it once the buy is in a block; the profit
+// each back-run records sums to the run's extracted metric, and no step
+// draws an oracle finding.
+func TestSandwichBracketsHonestBuys(t *testing.T) {
+	t.Parallel()
+	w, m := runUntil(t, sandwichConfig(t, 7), sandwichUntil)
+
+	calls := map[uint64]string{}
+	var sent []uint64
+	skipped := map[string]int{}
+	for _, r := range logRecords(t, w.log) {
+		switch r.Kind {
+		case KindSkipped:
+			var s Skipped
+			if err := eventlog.Decode(r.Body, &s); err != nil {
+				t.Fatal(err)
+			}
+			if s.Kind == string(adversary.Sandwich) {
+				skipped[s.Why]++
+			}
+		case KindSubmitted:
+			var s Submitted
+			if err := eventlog.Decode(r.Body, &s); err != nil {
+				t.Fatal(err)
+			}
+			calls[s.Intent] = s.Call
+		case eventlog.KindSubmitResult:
+			var res SubmitResult
+			if err := eventlog.Decode(r.Body, &res); err != nil {
+				t.Fatal(err)
+			}
+			sent = append(sent, res.Intent)
+		}
+	}
+
+	fronts, backs := 0, 0
+	var profit int64
+	for _, a := range attacks(t, w) {
+		if a.Name != string(adversary.Sandwich) {
+			continue
+		}
+		if a.Against == 0 || calls[a.Against] != "buy" {
+			t.Fatalf("sandwich step %d brackets intent %d, a %q", a.Intent, a.Against, calls[a.Against])
+		}
+		switch calls[a.Intent] {
+		case "buy":
+			fronts++
+			if order(sent, a.Intent) > order(sent, a.Against) {
+				t.Fatalf("front-run %d was sent after its victim %d", a.Intent, a.Against)
+			}
+		case "sell":
+			backs++
+			profit += a.Profit
+		default:
+			t.Fatalf("sandwich step %d is a %q", a.Intent, calls[a.Intent])
+		}
+	}
+	t.Logf("%d front-runs, %d back-runs, extracted %d lovelace; skipped %v", fronts, backs, profit, skipped)
+	if fronts == 0 || backs == 0 || profit <= 0 {
+		t.Fatalf("%d front-runs, %d back-runs, profit %d: the run does not exercise the sandwich", fronts, backs, profit)
+	}
+	if m.Extracted != profit {
+		t.Fatalf("extracted metric %d, back-runs' profit %d", m.Extracted, profit)
+	}
+	if fs := findings(t, w.log); len(fs) > 0 {
+		t.Fatalf("%d oracle findings, the first %+v", len(fs), fs[0])
+	}
+}
+
+// A sandwich run is the same twice with one seed, and replays.
+func TestDeterminismSandwich(t *testing.T) {
+	t.Parallel()
+	cfg := sandwichConfig(t, 9)
+	var logs [][]byte
+	for range 2 {
+		w := newWorld(t, cfg)
+		w.run(sandwichUntil/2, 0, nil)
+		logs = append(logs, w.logBytes())
+		requireEachAttack(t, w, adversary.Sandwich)
+		diff, err := (&eventlog.Replayer{New: cfg.Factory(), Log: w.log}).Run(context.Background())
+		if err != nil || len(diff) > 0 {
+			t.Fatalf("replay of a sandwich run diverged: %v %v", err, diff)
+		}
+	}
+	if !bytes.Equal(logs[0], logs[1]) {
+		t.Fatal("two sandwich runs with one seed wrote different logs")
+	}
+}
+
+// TestDeterminismSandwichCrash kills a sandwich run at sampled crash-hook
+// calls, so open sandwiches go through the snapshot; each recovered run
+// must pay no intent twice and file no finding, and still send back-runs.
+func TestDeterminismSandwichCrash(t *testing.T) {
+	t.Parallel()
+	const until = sandwichUntil / 3
+	cfg := sandwichConfig(t, 9)
+	ref := newWorld(t, cfg)
+	ref.mem = &memStore{log: ref.log}
+	hooks := 0
+	ref.run(until, 15, func(int) bool { hooks++; return false })
+	requireEachAttack(t, ref, adversary.Sandwich)
+	stride := max(hooks*crashStride/6, 1)
+	for at := stride / 2; at <= hooks; at += stride {
+		t.Run(fmt.Sprintf("hook%d", at), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, cfg)
+			w.mem = &memStore{log: w.log}
+			if c := w.run(until, 15, func(n int) bool { return n == at }); c != 1 {
+				t.Fatalf("crash at %d: %d crashes", at, c)
+			}
+			w.finalSnapshot()
+			tally, err := AuditLog(context.Background(), w.log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tally.DoublePaid != 0 || tally.Findings != 0 {
+				t.Fatalf("crash at hook %d of %d: %d double paid, %d findings", at, hooks, tally.DoublePaid, tally.Findings)
+			}
+		})
+	}
+}
+
+// runUntil runs cfg to until and returns the world and its metrics.
+func runUntil(t *testing.T, cfg Config, until sched.Time) (*world, adversary.Metrics) {
+	t.Helper()
+	w := newWorld(t, cfg)
+	w.mem = &memStore{log: w.log}
+	w.run(until, 0, nil)
+	m, err := Measure(context.Background(), w.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w, m
 }

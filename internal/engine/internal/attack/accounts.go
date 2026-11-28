@@ -14,13 +14,20 @@ import (
 )
 
 // Accounts are the adversaries: their attack policies, their cost
-// accounts, and the shared outputs one tried to spend, so an honest spend
-// of one may meet "inputs spent".
+// accounts, the shared outputs one tried to spend, so an honest spend of
+// one may meet "inputs spent", and the sandwiches whose back-run is due.
 type Accounts struct {
-	core      *core
-	advs      map[population.ActorID]adversary.Policy
-	costs     *adversary.Ledger
+	// core is the attack component's spec and environment.
+	core *core
+	// advs are the armed adversaries' attack policies.
+	advs map[population.ActorID]adversary.Policy
+	// costs are their spends against their ceilings.
+	costs *adversary.Ledger
+	// contested are the shared outputs an adversary tried to spend.
 	contested map[wire.Ref]bool
+	// sandwiches are the front-runs sent whose back-run is not, oldest
+	// first.
+	sandwiches []wire.Sandwich
 }
 
 // Arm returns pol with the actor's attacks, when the profile has them, and
@@ -61,19 +68,20 @@ func (k *Accounts) Remaining(id population.ActorID) uint64 {
 // Contested reports a shared output an adversary tried to spend.
 func (k *Accounts) Contested(ref wire.Ref) bool { return k.contested[ref] }
 
-// Save is the accounts' snapshot: the spends by epoch and the contested
-// outputs, by Ref.
-func (k *Accounts) Save() ([]adversary.Charge, []wire.Ref) {
-	return k.costs.Entries(), slices.SortedFunc(maps.Keys(k.contested), cmpLogRef)
+// Save is the accounts' snapshot: the spends by epoch, the contested
+// outputs by Ref, and the open sandwiches oldest first.
+func (k *Accounts) Save() ([]adversary.Charge, []wire.Ref, []wire.Sandwich) {
+	return k.costs.Entries(), slices.SortedFunc(maps.Keys(k.contested), cmpLogRef), slices.Clone(k.sandwiches)
 }
 
 // Load restores what Save returned. It runs after the actors are armed:
 // their ceilings are set, the spends restored.
-func (k *Accounts) Load(charges []adversary.Charge, contested []wire.Ref) {
+func (k *Accounts) Load(charges []adversary.Charge, contested []wire.Ref, sandwiches []wire.Sandwich) {
 	for _, r := range contested {
 		k.contested[r] = true
 	}
 	k.costs.Restore(charges)
+	k.sandwiches = slices.Clone(sandwiches)
 }
 
 func cmpLogRef(a, b wire.Ref) int {

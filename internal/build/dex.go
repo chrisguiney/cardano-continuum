@@ -46,6 +46,9 @@ var (
 	ErrMarketDrained = errors.New("build: the pool cannot fill the trade")
 	// ErrNoShares reports a withdrawal of more shares than the inputs hold.
 	ErrNoShares = errors.New("build: the inputs hold too few shares")
+	// ErrSlippage reports a trade whose fill at the pool's reserves is
+	// below its MinOut: the price moved past the trader's tolerance.
+	ErrSlippage = errors.New("build: the fill is below the trade's minimum")
 	// ErrNoSeed reports an opening whose inputs have no output index the
 	// validator can name a pool by (below 256).
 	ErrNoSeed = errors.New("build: no input can seed a pool")
@@ -63,6 +66,10 @@ type Trade struct {
 	Buy bool
 	// Amount is the lovelace a buy pays or the tokens a sale sells.
 	Amount uint64
+	// MinOut is the least the trade may get out (tokens for a buy,
+	// lovelace for a sale): a fill below it is ErrSlippage. Zero takes
+	// any fill.
+	MinOut uint64
 }
 
 // Open creates a pool: Ada lovelace and Tokens of the FreeMint token,
@@ -217,6 +224,9 @@ func (f Markets) Trade(ctx context.Context, w keys.Wallet, t Trade) (Built, erro
 	next, out, err := Fill(t.Datum, t.Buy, t.Amount)
 	if err != nil {
 		return Built{}, err
+	}
+	if out < t.MinOut {
+		return Built{}, fmt.Errorf("%w: %d out, at least %d", ErrSlippage, out, t.MinOut)
 	}
 
 	col, err := collateral(t.Inputs, collateralAmount)

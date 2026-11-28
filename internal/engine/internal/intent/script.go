@@ -35,14 +35,18 @@ import (
 
 // What a script call does, as Args.Call records it.
 const (
-	callLock     = "lock"
-	callClaim    = "claim"
-	callRelease  = "release"
-	callRefund   = "refund"
-	callAward    = "award"
-	callDraw     = "draw"
-	callBuy      = "buy"
-	callSell     = "sell"
+	callLock    = "lock"
+	callClaim   = "claim"
+	callRelease = "release"
+	callRefund  = "refund"
+	callAward   = "award"
+	callDraw    = "draw"
+	callBuy     = "buy"
+	callSell    = "sell"
+	// BuyCall and SellCall are a market buy's and sale's calls: a
+	// sandwich reacts to the one and makes both.
+	BuyCall      = callBuy
+	SellCall     = callSell
 	callOpen     = "open"
 	callDeposit  = "deposit"
 	callWithdraw = "withdraw"
@@ -64,6 +68,9 @@ const (
 	depositAda    = 20_000_000
 	minBuy        = 2_000_000
 	maxTradeShare = 20
+	// minSlippage and maxSlippage bound a trade's slippage tolerance.
+	minSlippage = 0.005
+	maxSlippage = 0.2
 )
 
 // vestDelay is how many slots after its lock a vesting position opens;

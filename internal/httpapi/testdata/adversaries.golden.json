@@ -47,7 +47,8 @@
           "severity": "fatal",
           "summary": "malformed accepted"
         }
-      ]
+      ],
+      "profit": 0
     }
   ],
   "impact": [
