@@ -36,20 +36,33 @@ pub type DisbursementDatum {
   tranche: Int,
 }
 
-/// A constant-product market (a liquidity pool) of ADA and one token: `owner` provides and
-/// retires its liquidity; anyone trades against `ada` lovelace and
-/// `tokens` of (`policy`, `name`), which the pool output holds.
+/// A constant-product market (a liquidity pool) of ADA and one token:
+/// anyone trades against `ada` lovelace and `tokens` of (`policy`,
+/// `name`), which the pool output holds beside its identity token, the
+/// market's own token named `pool`. `shares` is the liquidity outstanding
+/// in share tokens (the market's token named "lp" ++ `pool`) plus the
+/// minimum locked at opening, which no one holds.
 pub type MarketDatum {
-  owner: VerificationKeyHash,
+  pool: ByteArray,
   policy: ByteArray,
   name: ByteArray,
   ada: Int,
   tokens: Int,
+  shares: Int,
 }
 
-/// What a market spend does: Trade is Constr 0, Provide 1, Retire 2.
+/// What a market spend does: Trade is Constr 0, Deposit 1, Redeem 2.
 pub type MarketAction {
   Trade
-  Provide
-  Retire
+  Deposit
+  Redeem
+}
+
+/// The market's minting redeemer. Opening a pool names the output
+/// reference (`tx`, `index`) the transaction spends, whose hash names the
+/// pool; every other mint under the market follows the market spend in
+/// the same transaction and ignores both fields.
+pub type MarketMint {
+  tx: ByteArray,
+  index: Int,
 }

@@ -20,7 +20,7 @@
 //	retire_pool      Pool().RetirePool
 //	mint, burn       Plutus().Mint (negative Quantity burns)
 //	script_call      Plutus().Lock, Plutus().Unlock, Markets().Trade,
-//	                 Markets().OpenMarket
+//	                 Markets().Open, Markets().Deposit, Markets().Withdraw
 //
 // Each intent family lives in its own file; the shared plumbing (protocol
 // parameters, the Apollo chain-context adapter, signing and exact fees) is

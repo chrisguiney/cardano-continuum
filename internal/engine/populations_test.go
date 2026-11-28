@@ -594,7 +594,7 @@ func TestTreasuryAwards(t *testing.T) {
 }
 
 // Script users trade at the one market: the first opens it, the others
-// buy and sell, swaps built against the same market race and the losers
+// buy and sell, deposit for shares and redeem them, swaps built against the same market race and the losers
 // are refused with BadInputs (never a failed script, so no collateral is
 // forfeited) and rebuilt against the market the winner left, and value
 // is conserved with the market's outputs counted as foreign.
@@ -644,7 +644,8 @@ func TestMarketContention(t *testing.T) {
 		}
 	}
 	t.Logf("confirmed %v, refused with BadInputs %d, rebuilt %d", confirmed, badInputs, rebuilt)
-	if confirmed["open"] != 1 || confirmed["buy"] == 0 || confirmed["sell"] == 0 || badInputs == 0 || rebuilt == 0 {
+	if confirmed["open"] != 1 || confirmed["buy"] == 0 || confirmed["sell"] == 0 || confirmed["deposit"] == 0 || confirmed["withdraw"] == 0 ||
+		badInputs == 0 || rebuilt == 0 {
 		t.Fatalf("confirmed %v, refused with BadInputs %d, rebuilt %d", confirmed, badInputs, rebuilt)
 	}
 

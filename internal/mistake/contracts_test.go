@@ -62,11 +62,11 @@ func TestMistakesOnContracts(t *testing.T) {
 	// redeemers' input indices still point at the script inputs.
 	wd.spent = shelley.ShelleyTransactionInput{TxId: common.Blake2b256(bytes.Repeat([]byte{0xff}, 32))}
 
-	open, err := wd.b.Markets().OpenMarket(ctx, wd.w, build.MarketOpen{Spend: wd.spend(t), Ada: 100_000_000, Tokens: 50_000})
+	open, err := wd.b.Markets().Open(ctx, wd.w, build.Open{Spend: wd.spend(t), Ada: 100_000_000, Tokens: 50_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases := []contractCase{{name: "free_mint (market open)", built: open, utxos: wd.funds}}
+	cases := []contractCase{{name: "market open", built: open, utxos: wd.funds}}
 	wd.check(t, cases[0])
 	wd.commit(t, open)
 
@@ -88,11 +88,17 @@ func TestMistakesOnContracts(t *testing.T) {
 	}
 	wd.check(t, contractCase{name: "market buy", built: buy, utxos: append(wd.funds, pool)})
 
-	provide, err := wd.b.Markets().OpenMarket(ctx, wd.w, build.MarketOpen{Spend: wd.spend(t), Ada: 20_000_000, Tokens: 1_000, Pool: &pool, Datum: d})
+	deposit, err := wd.b.Markets().Deposit(ctx, wd.w, build.Deposit{Spend: wd.spend(t), Pool: pool, Datum: d, Ada: 20_000_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wd.check(t, contractCase{name: "market provide", built: provide, utxos: append(wd.funds, pool)})
+	wd.check(t, contractCase{name: "market deposit", built: deposit, utxos: append(wd.funds, pool)})
+
+	withdraw, err := wd.b.Markets().Withdraw(ctx, wd.w, build.Withdraw{Spend: wd.spend(t), Pool: pool, Datum: d, Shares: 100_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wd.check(t, contractCase{name: "market withdraw", built: withdraw, utxos: append(wd.funds, pool)})
 
 	wd.commit(t, buy)
 	pool, d = marketOf(t, c)

@@ -86,7 +86,7 @@ type Args struct {
 	Contract uint64 `json:"contract,omitzero"`
 	// Call is what a lock or unlock does with its contract: lock, claim,
 	// an escrow's release or refund, a disbursement's draw; for a market
-	// intent buy, sell, open or provide.
+	// intent buy, sell, open, deposit or withdraw.
 	Call string `json:"call,omitempty"`
 	// Held is the lovelace of the market output the current attempt
 	// spends, which settling takes back out of the foreign count.

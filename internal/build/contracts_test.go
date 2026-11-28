@@ -1,6 +1,8 @@
 package build
 
 import (
+	"encoding/hex"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -354,29 +356,21 @@ func TestFillKeepsTheProduct(t *testing.T) {
 // Two traders race for the market: both build against the same output,
 // the first lands, the second is refused with BadInputs (phase 1, so no
 // collateral is taken) and, rebuilt against the market the first left,
-// lands too. A sale mints the tokens it sells; the owner provides more.
+// lands too. A sale mints the tokens it sells.
 func TestMarketRace(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	bob, carol := h.store.Wallet(2), h.store.Wallet(3)
 	h.fund(bob, 60_000_000)
 	h.fund(carol, 60_000_000)
-
-	got, err := h.b.Markets().OpenMarket(ctx, h.alice, MarketOpen{Spend: h.spend(), Ada: 100_000_000, Tokens: 50_000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.commit(got)
+	openMarket(h, 100_000_000, 50_000)
 	m, d := market(h)
 
-	spendOf := func(w keys.Wallet) Spend {
-		return Spend{Inputs: h.chain.UtxosAt(w.Address()), TTL: h.chain.Slot() + 1000}
-	}
-	first, err := h.b.Markets().Trade(ctx, bob, Trade{Spend: spendOf(bob), Pool: m, Datum: d, Buy: true, Amount: 10_000_000})
+	first, err := h.b.Markets().Trade(ctx, bob, Trade{Spend: spendOf(h, bob), Pool: m, Datum: d, Buy: true, Amount: 10_000_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := h.b.Markets().Trade(ctx, carol, Trade{Spend: spendOf(carol), Pool: m, Datum: d, Buy: true, Amount: 5_000_000})
+	second, err := h.b.Markets().Trade(ctx, carol, Trade{Spend: spendOf(h, carol), Pool: m, Datum: d, Buy: true, Amount: 5_000_000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,29 +381,154 @@ func TestMarketRace(t *testing.T) {
 	}
 
 	m, d = market(h)
-	again, err := h.b.Markets().Trade(ctx, carol, Trade{Spend: spendOf(carol), Pool: m, Datum: d, Buy: true, Amount: 5_000_000})
+	again, err := h.b.Markets().Trade(ctx, carol, Trade{Spend: spendOf(h, carol), Pool: m, Datum: d, Buy: true, Amount: 5_000_000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.commit(again)
 
 	m, d = market(h)
-	sale, err := h.b.Markets().Trade(ctx, bob, Trade{Spend: spendOf(bob), Pool: m, Datum: d, Amount: 2_000})
+	sale, err := h.b.Markets().Trade(ctx, bob, Trade{Spend: spendOf(h, bob), Pool: m, Datum: d, Amount: 2_000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.commit(sale)
-
-	m, d = market(h)
-	if _, err := h.b.Markets().OpenMarket(ctx, bob, MarketOpen{Spend: spendOf(bob), Ada: 1_000_000, Tokens: 10, Pool: &m, Datum: d}); err == nil {
-		t.Fatal("someone other than the owner provided")
+	if _, after := market(h); after.Shares != d.Shares {
+		t.Fatalf("a trade moved the shares from %d to %d", d.Shares, after.Shares)
 	}
-	more, err := h.b.Markets().OpenMarket(ctx, h.alice, MarketOpen{Spend: h.spend(), Ada: 20_000_000, Tokens: 1_000, Pool: &m, Datum: d})
+}
+
+// The opener holds the pool's shares less the locked minimum; anyone may
+// deposit at the pool's ratio for shares in proportion and redeem them
+// for their part of both reserves.
+func TestMarketLiquidity(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	bob := h.store.Wallet(2)
+	h.fund(bob, 200_000_000)
+	openMarket(h, 100_000_000, 1_000_000)
+	m, d := market(h)
+
+	// sqrt(1e8 * 1e6) = 1e7.
+	if d.Shares != 10_000_000 {
+		t.Fatalf("opened with %d shares, want 10000000", d.Shares)
+	}
+	if got := sharesOf(h, h.alice, d); got != uint64(d.Shares)-MinimumShares {
+		t.Fatalf("opener holds %d shares, want %d", got, uint64(d.Shares)-MinimumShares)
+	}
+
+	dep, err := h.b.Markets().Deposit(ctx, bob, Deposit{Spend: spendOf(h, bob), Pool: m, Datum: d, Ada: 50_000_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.commit(more)
-	if _, after := market(h); after.Ada != d.Ada+20_000_000 || after.Tokens != d.Tokens+1_000 {
-		t.Fatalf("after providing %+v, before %+v", after, d)
+	h.commit(dep)
+	m, after := market(h)
+	if after.Ada != d.Ada+50_000_000 || after.Tokens != d.Tokens+500_000 || after.Shares != d.Shares+5_000_000 {
+		t.Fatalf("after a half deposit %+v, before %+v", after, d)
 	}
+	if got := sharesOf(h, bob, after); got != 5_000_000 {
+		t.Fatalf("depositor holds %d shares, want 5000000", got)
+	}
+
+	wd, err := h.b.Markets().Withdraw(ctx, bob, Withdraw{Spend: spendOf(h, bob), Pool: m, Datum: after, Shares: 2_000_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.commit(wd)
+	_, last := market(h)
+	if last.Ada != after.Ada-20_000_000 || last.Tokens != after.Tokens-200_000 || last.Shares != after.Shares-2_000_000 {
+		t.Fatalf("after a withdrawal %+v, before %+v", last, after)
+	}
+	if got := sharesOf(h, bob, last); got != 3_000_000 {
+		t.Fatalf("after burning, depositor holds %d shares, want 3000000", got)
+	}
+}
+
+// A withdrawal of more shares than the wallet's inputs hold cannot be
+// built, and a deposit too small for one share is refused.
+func TestMarketLiquidityBounds(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	bob := h.store.Wallet(2)
+	h.fund(bob, 60_000_000)
+	openMarket(h, 100_000_000, 1_000_000)
+	m, d := market(h)
+
+	if _, err := h.b.Markets().Withdraw(ctx, bob, Withdraw{Spend: spendOf(h, bob), Pool: m, Datum: d, Shares: 1}); !errors.Is(err, ErrNoShares) {
+		t.Fatalf("withdrew shares bob does not hold: %v", err)
+	}
+	if _, err := h.b.Markets().Deposit(ctx, bob, Deposit{Spend: spendOf(h, bob), Pool: m, Datum: d, Ada: 1}); !errors.Is(err, ErrMarketDrained) {
+		t.Fatalf("deposited for no share: %v", err)
+	}
+}
+
+func TestLiquidityArithmetic(t *testing.T) {
+	t.Parallel()
+	d := contract.MarketDatum{Ada: 1_000, Tokens: 4_000, Shares: 2_000}
+	cases := []struct {
+		ada            uint64
+		tokens, shares uint64
+	}{
+		{ada: 100, tokens: 400, shares: 200},
+		// 33 * 4000 / 1000 = 132 tokens, rounded up so the token side
+		// never bounds the shares below the ADA side's 66.
+		{ada: 33, tokens: 132, shares: 66},
+		{ada: 1, tokens: 4, shares: 2},
+	}
+	for _, c := range cases {
+		tok, sh := Shares(d, c.ada)
+		if tok != c.tokens || sh != c.shares {
+			t.Errorf("Shares(%d) = %d tokens, %d shares; want %d, %d", c.ada, tok, sh, c.tokens, c.shares)
+		}
+	}
+
+	if ada, tok := Redeem(d, 500); ada != 250 || tok != 1_000 {
+		t.Errorf("Redeem(500) = %d, %d; want 250, 1000", ada, tok)
+	}
+	if ada, tok := Redeem(d, 3); ada != 1 || tok != 6 {
+		t.Errorf("Redeem(3) = %d, %d; want 1, 6 (rounded down)", ada, tok)
+	}
+	for _, c := range []struct{ ada, tokens, root uint64 }{{4_000, 1_000, 2_000}, {10, 10, 10}, {2, 1, 1}, {100_000_000, 1_000_000, 10_000_000}} {
+		if got := Root(c.ada, c.tokens); got != c.root {
+			t.Errorf("Root(%d, %d) = %d, want %d", c.ada, c.tokens, got, c.root)
+		}
+	}
+}
+
+// PoolID must name a pool as the validator does (market.ak pool_id):
+// blake2b-224 of the index byte pushed in front of the transaction id. The
+// vector is pool_id(#"0102", 0), checked in market.ak's test_pool_id.
+func TestPoolID(t *testing.T) {
+	t.Parallel()
+	got := hex.EncodeToString(PoolID([]byte{1, 2}, 0))
+	if got != poolVector {
+		t.Fatalf("PoolID = %s, want %s", got, poolVector)
+	}
+}
+
+// poolVector is market.ak's pool_id(#"0102", 0).
+const poolVector = "495734948024c1ac1cc6dce8d3ab2aad5b8c4194203aaaa460af9437"
+
+// openMarket opens the market from alice with ada and tokens.
+func openMarket(h *harness, ada, tokens uint64) {
+	h.t.Helper()
+	got, err := h.b.Markets().Open(ctx, h.alice, Open{Spend: h.spend(), Ada: ada, Tokens: tokens})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.commit(got)
+}
+
+// spendOf offers every UTxO w holds on h's confirmed chain.
+func spendOf(h *harness, w keys.Wallet) Spend {
+	return Spend{Inputs: h.chain.UtxosAt(w.Address()), TTL: h.chain.Slot() + 1000}
+}
+
+// sharesOf is the quantity of d's share token w holds on h's chain.
+func sharesOf(h *harness, w keys.Wallet, d contract.MarketDatum) uint64 {
+	var n uint64
+	for _, u := range h.chain.UtxosAt(w.Address()) {
+		n += SharesIn(u, d)
+	}
+	return n
 }

@@ -169,17 +169,17 @@ func ParseEscrowDatum(d data.PlutusData) (EscrowDatum, bool) {
 
 // MarketAction is the blueprint type continuum/types/MarketAction.
 //
-// What a market spend does: Trade is Constr 0, Provide 1, Retire 2.
+// What a market spend does: Trade is Constr 0, Deposit 1, Redeem 2.
 type MarketAction uint8
 
 // The MarketAction constructors, in index order.
 const (
 	// Trade is constructor 0 of MarketAction.
 	Trade MarketAction = iota
-	// Provide is constructor 1 of MarketAction.
-	Provide
-	// Retire is constructor 2 of MarketAction.
-	Retire
+	// Deposit is constructor 1 of MarketAction.
+	Deposit
+	// Redeem is constructor 2 of MarketAction.
+	Redeem
 )
 
 // Data encodes v as the validator reads it: Constr <index> with no fields.
@@ -190,10 +190,10 @@ func (v MarketAction) String() string {
 	switch v {
 	case Trade:
 		return "trade"
-	case Provide:
-		return "provide"
-	case Retire:
-		return "retire"
+	case Deposit:
+		return "deposit"
+	case Redeem:
+		return "redeem"
 	}
 	return "MarketAction(" + strconv.Itoa(int(v)) + ")"
 }
@@ -206,13 +206,16 @@ func ParseMarketAction(d data.PlutusData) (MarketAction, bool) {
 
 // MarketDatum is the blueprint type continuum/types/MarketDatum.
 //
-// A constant-product market (a liquidity pool) of ADA and one token: `owner` provides and
+// A constant-product market (a liquidity pool) of ADA and one token:
 //
-//	retires its liquidity; anyone trades against `ada` lovelace and
-//	`tokens` of (`policy`, `name`), which the pool output holds.
+//	anyone trades against `ada` lovelace and `tokens` of (`policy`,
+//	`name`), which the pool output holds beside its identity token, the
+//	market's own token named `pool`. `shares` is the liquidity outstanding
+//	in share tokens (the market's token named "lp" ++ `pool`) plus the
+//	minimum locked at opening, which no one holds.
 type MarketDatum struct {
-	// Owner is the owner field (aiken/crypto/VerificationKeyHash).
-	Owner []byte
+	// Pool is the pool field (ByteArray).
+	Pool []byte
 	// Policy is the policy field (ByteArray).
 	Policy []byte
 	// Name is the name field (ByteArray).
@@ -221,22 +224,25 @@ type MarketDatum struct {
 	Ada int64
 	// Tokens is the tokens field (Int).
 	Tokens int64
+	// Shares is the shares field (Int).
+	Shares int64
 }
 
 // Data encodes v as the validator reads it: Constr 0 with its fields in order.
 func (v MarketDatum) Data() data.PlutusData {
 	return data.NewConstr(0,
-		data.NewByteString(bytes.Clone(v.Owner)),
+		data.NewByteString(bytes.Clone(v.Pool)),
 		data.NewByteString(bytes.Clone(v.Policy)),
 		data.NewByteString(bytes.Clone(v.Name)),
 		data.NewInteger(big.NewInt(v.Ada)),
 		data.NewInteger(big.NewInt(v.Tokens)),
+		data.NewInteger(big.NewInt(v.Shares)),
 	)
 }
 
 // ParseMarketDatum decodes the validator's encoding of MarketDatum.
 func ParseMarketDatum(d data.PlutusData) (MarketDatum, bool) {
-	fs, ok := record(d, 5)
+	fs, ok := record(d, 6)
 	if !ok {
 		return MarketDatum{}, false
 	}
@@ -266,12 +272,63 @@ func ParseMarketDatum(d data.PlutusData) (MarketDatum, bool) {
 		return MarketDatum{}, false
 	}
 
+	f5, ok := intField(fs[5])
+	if !ok {
+		return MarketDatum{}, false
+	}
+
 	return MarketDatum{
-		Owner:  f0,
+		Pool:   f0,
 		Policy: f1,
 		Name:   f2,
 		Ada:    f3,
 		Tokens: f4,
+		Shares: f5,
+	}, true
+}
+
+// MarketMint is the blueprint type continuum/types/MarketMint.
+//
+// The market's minting redeemer. Opening a pool names the output
+//
+//	reference (`tx`, `index`) the transaction spends, whose hash names the
+//	pool; every other mint under the market follows the market spend in
+//	the same transaction and ignores both fields.
+type MarketMint struct {
+	// Tx is the tx field (ByteArray).
+	Tx []byte
+	// Index is the index field (Int).
+	Index int64
+}
+
+// Data encodes v as the validator reads it: Constr 0 with its fields in order.
+func (v MarketMint) Data() data.PlutusData {
+	return data.NewConstr(0,
+		data.NewByteString(bytes.Clone(v.Tx)),
+		data.NewInteger(big.NewInt(v.Index)),
+	)
+}
+
+// ParseMarketMint decodes the validator's encoding of MarketMint.
+func ParseMarketMint(d data.PlutusData) (MarketMint, bool) {
+	fs, ok := record(d, 2)
+	if !ok {
+		return MarketMint{}, false
+	}
+
+	f0, ok := bytesField(fs[0])
+	if !ok {
+		return MarketMint{}, false
+	}
+
+	f1, ok := intField(fs[1])
+	if !ok {
+		return MarketMint{}, false
+	}
+
+	return MarketMint{
+		Tx:    f0,
+		Index: f1,
 	}, true
 }
 

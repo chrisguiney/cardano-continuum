@@ -3,6 +3,7 @@ package intent
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
@@ -102,16 +103,16 @@ func (m *Maker) Attempt(ctx context.Context, at sched.Time, p *wire.Pending) (bu
 	a := population.ActorID(p.Actor)
 	avail := m.env.Flight.Coins(a, plan.IntentID(p.ID))
 	need := sp.need(&m.core, p) + sp.headroom
-	coins := m.spec.Selector.Select(avail, need)
-	if coins == nil {
-		return build.Built{}, nil, 0, fmt.Sprintf("spendable %d below %d", wire.SumCoins(avail), need), nil
+	w := m.env.Roster.Wallet(a)
+	coins, why := m.coins(sp, w, avail, need, p)
+	if why != "" {
+		return build.Built{}, nil, 0, why, nil
 	}
 	guarded := sp.guarded || sp.closing != nil && sp.closing(&m.core, at, p)
 	ttl := m.TTL(at, guarded, sp.script)
 	if ttl == 0 {
 		return build.Built{}, nil, 0, "too close to the epoch boundary", nil
 	}
-	w := m.env.Roster.Wallet(a)
 	// Only the first attempt is built before any send; it samples the
 	// intent's mistake.
 	first := p.M.Attempts == 0
@@ -144,6 +145,25 @@ func (m *Maker) Attempt(ctx context.Context, at sched.Time, p *wire.Pending) (bu
 		inputs[i] = c.Ref
 	}
 	return built, inputs, ttl, "", nil
+}
+
+// coins selects an attempt's coins: those the kind must spend for what
+// they hold, then the selector's cover of need from the rest.
+func (m *Maker) coins(sp kind, w keys.Wallet, avail []wire.Coin, need uint64, p *wire.Pending) ([]wire.Coin, string) {
+	var must []wire.Coin
+	if sp.holds != nil {
+		must = sp.holds(&m.core, w, avail, p)
+	}
+
+	rest := avail
+	if len(must) > 0 {
+		rest = slices.DeleteFunc(slices.Clone(avail), func(c wire.Coin) bool { return slices.Contains(must, c) })
+	}
+	coins := m.spec.Selector.Select(rest, need)
+	if coins == nil {
+		return nil, fmt.Sprintf("spendable %d below %d", wire.SumCoins(rest), need)
+	}
+	return append(must, coins...), ""
 }
 
 // TTL is an attempt's invalid-hereafter slot. A guarded step's ends with

@@ -35,31 +35,33 @@ import (
 
 // What a script call does, as Args.Call records it.
 const (
-	callLock    = "lock"
-	callClaim   = "claim"
-	callRelease = "release"
-	callRefund  = "refund"
-	callAward   = "award"
-	callDraw    = "draw"
-	callBuy     = "buy"
-	callSell    = "sell"
-	callOpen    = "open"
-	callProvide = "provide"
+	callLock     = "lock"
+	callClaim    = "claim"
+	callRelease  = "release"
+	callRefund   = "refund"
+	callAward    = "award"
+	callDraw     = "draw"
+	callBuy      = "buy"
+	callSell     = "sell"
+	callOpen     = "open"
+	callDeposit  = "deposit"
+	callWithdraw = "withdraw"
 )
 
-// The market: tradeShare of the script calls that unlock nothing trade
-// (buys marketBuys of them), and the market's owner provides in
-// provideShare of its calls. The first script call with no market opens
-// it with openAda lovelace and openTokens tokens. A trade moves at most
+// The market: a market caller holding shares withdraws a drawn part of
+// them in withdrawShare of its calls; otherwise it deposits depositAda in
+// depositShare of them, and tradeShare of the rest trade (buys
+// marketBuys of them). The first script call with no market opens it
+// with openAda lovelace and openTokens tokens. A trade moves at most
 // 1/maxTradeShare of a reserve.
 const (
 	tradeShare    = 0.5
 	marketBuys    = 0.6
-	provideShare  = 0.1
+	depositShare  = 0.1
+	withdrawShare = 0.1
 	openAda       = 100_000_000
 	openTokens    = 1_000_000
-	provideAda    = 20_000_000
-	provideTokens = 200_000
+	depositAda    = 20_000_000
 	minBuy        = 2_000_000
 	maxTradeShare = 20
 )

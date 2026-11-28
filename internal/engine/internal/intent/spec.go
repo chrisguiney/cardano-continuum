@@ -36,8 +36,8 @@ import (
 const (
 	LockKind   = "lock"
 	UnlockKind = "unlock"
-	// TradeKind is a trade at the market, MarketKind the provider's
-	// opening of the market or provision to it.
+	// TradeKind is a trade at the market, MarketKind an opening of it,
+	// a deposit to it or a withdrawal of shares from it.
 	TradeKind  = "trade"
 	MarketKind = "market"
 )
@@ -77,6 +77,10 @@ type kind struct {
 	// contended kinds spend an output other actors race for, so "inputs
 	// spent" is an honest answer to their first send.
 	contended bool
+	// holds, when set, picks the coins an attempt must spend for what
+	// they hold besides lovelace (a withdrawal's shares); the selector
+	// covers the need from the rest.
+	holds func(c *core, w keys.Wallet, avail []wire.Coin, p *wire.Pending) []wire.Coin
 }
 
 var errNoMarket = errors.New("no market open")
@@ -169,7 +173,7 @@ var specs = map[string]kind{
 	// and script witness point at nothing, as a landed unlock's do.
 	TradeKind: {need: tradeNeed, headroom: ScriptHeadroom, deposit: noDeposit, build: buildTrade, script: true, contended: true,
 		again: scriptGone},
-	MarketKind: {need: func(_ *core, p *wire.Pending) uint64 { return p.Amount }, headroom: ScriptHeadroom, deposit: noDeposit,
+	MarketKind: {need: marketNeed, headroom: ScriptHeadroom, deposit: noDeposit, holds: sharesHeld,
 		build: buildMarket, script: true, contended: true,
 		again: scriptGone},
 	string(profile.IntentRegisterPool): {need: poolNeed, headroom: FeeHeadroom, deposit: poolDeposit, build: buildPool},
@@ -440,23 +444,59 @@ func buildTrade(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *
 	return c.spec.Builder.Markets().Trade(ctx, w, build.Trade{Spend: sp, Pool: u, Datum: d, Buy: p.Call == callBuy, Amount: p.Amount})
 }
 
-// buildMarket opens the market with p.Amount lovelace and openTokens
-// tokens, or provides p.Amount and provideTokens to the market the actor
-// owns.
-func buildMarket(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {
-	o := build.MarketOpen{Spend: sp, Ada: p.Amount, Tokens: openTokens}
-	if p.Call == callProvide {
-		o.Tokens = provideTokens
-		u, d, ok := liveMarket(c.env.Chain.View(), c.spec.NetworkID)
-		if !ok {
-			return build.Built{}, errNoMarket
-		}
-
-		ref := wire.Ref{Tx: wire.TxID(u.Id.Id()), Index: u.Id.Index()}
-		p.Locked, p.Held = &ref, u.Output.Amount().Uint64()
-		o.Pool, o.Datum = &u, d
+// marketNeed is the lovelace an opening or a deposit adds; a withdrawal
+// adds none (its Amount counts shares).
+func marketNeed(_ *core, p *wire.Pending) uint64 {
+	if p.Call == callWithdraw {
+		return 0
 	}
-	return c.spec.Builder.Markets().OpenMarket(ctx, w, o)
+	return p.Amount
+}
+
+// sharesHeld is, for a withdrawal, every offered coin holding the live
+// market's share token, in the planner's order.
+func sharesHeld(c *core, w keys.Wallet, avail []wire.Coin, p *wire.Pending) []wire.Coin {
+	if p.Call != callWithdraw {
+		return nil
+	}
+	_, d, ok := liveMarket(c.env.Chain.View(), c.spec.NetworkID)
+	if !ok {
+		return nil
+	}
+
+	var out []wire.Coin
+	for i, u := range c.env.Spend.Utxos(w, avail) {
+		if build.SharesIn(u, d) > 0 {
+			out = append(out, avail[i])
+		}
+	}
+	return out
+}
+
+// buildMarket opens the market with p.Amount lovelace and openTokens
+// tokens, deposits p.Amount lovelace at the market's ratio, or redeems up
+// to p.Amount shares the inputs hold, against the market the view has now.
+func buildMarket(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {
+	if p.Call == callOpen {
+		return c.spec.Builder.Markets().Open(ctx, w, build.Open{Spend: sp, Ada: p.Amount, Tokens: openTokens})
+	}
+
+	u, d, ok := liveMarket(c.env.Chain.View(), c.spec.NetworkID)
+	if !ok {
+		return build.Built{}, errNoMarket
+	}
+
+	ref := wire.Ref{Tx: wire.TxID(u.Id.Id()), Index: u.Id.Index()}
+	p.Locked, p.Held = &ref, u.Output.Amount().Uint64()
+	if p.Call == callDeposit {
+		return c.spec.Builder.Markets().Deposit(ctx, w, build.Deposit{Spend: sp, Pool: u, Datum: d, Ada: p.Amount})
+	}
+
+	var held uint64
+	for _, in := range sp.Inputs {
+		held += build.SharesIn(in, d)
+	}
+	return c.spec.Builder.Markets().Withdraw(ctx, w, build.Withdraw{Spend: sp, Pool: u, Datum: d, Shares: min(p.Amount, held)})
 }
 
 func buildPool(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {

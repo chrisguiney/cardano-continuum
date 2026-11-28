@@ -1,7 +1,6 @@
 package intent
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -317,15 +316,14 @@ func (ch *Chooser) prepareScript(a population.Actor, p *wire.Pending, r *rand.Ra
 	p.To = uint64(to)
 }
 
-// prepareMarket makes the market call a dapp user takes instead of a
-// lock, and reports whether it takes one. With no market open (and none
-// opening) the actor opens it and owns it; the owner sometimes provides
-// more; otherwise tradeShare of calls trade, buying with a payment-sized
-// amount or selling tokens, each at most 1/maxTradeShare of the reserve.
+// prepareMarket makes the market call a market caller takes instead of
+// a lock, and reports whether it takes one. With no market open (and none
+// opening) the actor opens it; an actor holding shares sometimes redeems
+// some of them; any caller sometimes deposits; otherwise tradeShare of
+// calls trade, buying with a payment-sized amount or selling tokens, each
+// at most 1/maxTradeShare of the reserve.
 func (ch *Chooser) prepareMarket(a population.Actor, p *wire.Pending, r *rand.Rand) bool {
-	// Only dapp users trade: an opportunist's script calls stay the locks
-	// and unlocks the adversaries race for.
-	if prof := ch.env.Roster.Profile(a.ID); prof == nil || prof.Agenda != "dapp" {
+	if !marketCaller(ch.env.Roster, a) {
 		return false
 	}
 
@@ -338,9 +336,15 @@ func (ch *Chooser) prepareMarket(a population.Actor, p *wire.Pending, r *rand.Ra
 		return true
 	}
 
-	me := ch.env.Roster.Wallet(a.ID).PaymentKeyHash()
-	if bytes.Equal(d.Owner, me[:]) && r.Float64() < provideShare {
-		p.Kind, p.Call, p.Amount, p.Contract = MarketKind, callProvide, provideAda, build.MarketContract
+	if held := sharesOf(ch.env.Chain.View(), ch.env.Roster.Wallet(a.ID), d); held > 0 && r.Float64() < withdrawShare {
+		// A quarter to all of what it holds.
+		p.Kind, p.Call, p.Contract = MarketKind, callWithdraw, build.MarketContract
+		p.Amount = max(1, uint64(float64(held)*(0.25+0.75*r.Float64())))
+		return true
+	}
+
+	if r.Float64() < depositShare {
+		p.Kind, p.Call, p.Amount, p.Contract = MarketKind, callDeposit, depositAda, build.MarketContract
 		return true
 	}
 
@@ -356,6 +360,26 @@ func (ch *Chooser) prepareMarket(a population.Actor, p *wire.Pending, r *rand.Ra
 	}
 	p.Call, p.Amount = callSell, max(1, uint64(float64(uint64(d.Tokens)/maxTradeShare)*r.Float64()))
 	return true
+}
+
+// marketCaller reports an actor whose script calls go to the market: a
+// script user, or a human's trading wallet. An opportunist's script calls
+// stay the locks and unlocks the adversaries race for.
+func marketCaller(r Roster, a population.Actor) bool {
+	if a.Purpose == population.Trading {
+		return true
+	}
+	prof := r.Profile(a.ID)
+	return prof != nil && prof.Agenda == "dapp"
+}
+
+// sharesOf is the quantity of pool d's share token w holds in v.
+func sharesOf(v *chain.View, w keys.Wallet, d contract.MarketDatum) uint64 {
+	var sum uint64
+	for _, u := range v.UtxosAt(w.Address()) {
+		sum += build.SharesIn(u, d)
+	}
+	return sum
 }
 
 // opening reports an unfinished intent that opens the market.
