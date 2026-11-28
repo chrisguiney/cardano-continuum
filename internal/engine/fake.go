@@ -6,6 +6,7 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 
+	"github.com/chrisguiney/cardano-continuum/internal/build"
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/fakechain"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
@@ -35,9 +36,13 @@ func NewFakeChain(cfg *Config, faults ...fakechain.Scheduled) (*fakechain.Chain,
 		cold, _ := root.Committee(uint32(i))
 		seats = append(seats, fakechain.CommitteeSeat{Cold: common.Blake2b224(cold), Expiry: 1 << 20})
 	}
+	var guardrail *common.Blake2b224
+	if cfg.Guardrail {
+		guardrail = new(build.Guardrail.Hash())
+	}
 	return fakechain.New(fakechain.Config{
-		Committee: seats,
-		Slots:     cfg.Slots, NetworkID: cfg.NetworkID, K: cfg.K, BlockEvery: cfg.BlockEvery, Genesis: append(gs, owners...),
+		Committee: seats, Guardrail: guardrail,
+		Slots: cfg.Slots, NetworkID: cfg.NetworkID, K: cfg.K, BlockEvery: cfg.BlockEvery, Genesis: append(gs, owners...),
 		Faults: faults, Staking: staking, Params: cfg.ChainParams, Treasury: cfg.StartTreasury(),
 	})
 }

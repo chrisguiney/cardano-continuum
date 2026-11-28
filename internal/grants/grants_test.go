@@ -2,6 +2,7 @@ package grants
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,23 @@ func TestDrawOnlyEligible(t *testing.T) {
 	}
 	if got := Draw(rand.New(rand.NewPCG(1, 2)), 1e14, func(string) bool { return false }); len(got) != 0 {
 		t.Fatalf("paid %v with nobody eligible", got)
+	}
+}
+
+// Cap scales an action's asks down together to fit limit, dropping any
+// that round to nothing, and leaves an action within it unchanged.
+func TestCap(t *testing.T) {
+	t.Parallel()
+	asks := []Ask{{Kind: "a", Lovelace: 300}, {Kind: "b", Lovelace: 100}, {Kind: "c", Lovelace: 1}}
+	got := Cap(slices.Clone(asks), 200)
+	var total uint64
+	for _, a := range got {
+		total += a.Lovelace
+	}
+	if total > 200 || len(got) != 2 || got[0].Lovelace != 149 || got[1].Lovelace != 49 {
+		t.Fatalf("capped %v (total %d)", got, total)
+	}
+	if kept := Cap(slices.Clone(asks), 401); !slices.Equal(kept, asks) {
+		t.Fatalf("an action within the cap changed: %v", kept)
 	}
 }

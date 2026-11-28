@@ -140,6 +140,10 @@ type Spec struct {
 	Cover string
 	// Extra are kinds other components build, by kind name.
 	Extra map[string]Extra
+	// Guardrail reports that the constitution names build.Guardrail, so
+	// guarded proposals name and run it and a treasury withdrawal asks at
+	// most its cap.
+	Guardrail bool
 }
 
 // core is what each part of an Intent reads.

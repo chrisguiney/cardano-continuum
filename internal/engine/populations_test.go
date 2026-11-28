@@ -98,7 +98,7 @@ func populationConfig(t testing.TB, seed uint64, f profile.File) Config {
 	}
 	pp := fakechain.DefaultParams()
 	cfg := Config{
-		Seed: SeedFromInt(seed), Profiles: reg, Slots: slots, K: 3, BlockEvery: 4, Build: fullParams(), TTL: 30,
+		Seed: SeedFromInt(seed), Profiles: reg, Slots: slots, K: 3, BlockEvery: 4, Build: fullParams(), Guardrail: true, TTL: 30,
 		BinaryVersion: "test", SimulatedPods: true, NOpt: uint64(pp.NOpt), GovLifetime: pp.GovActionValidityPeriod,
 		Cohorts: []Cohort{{"citizen", 6}, {"scripter", 4}, {"staker", 6}},
 		// Three of the four population pools are genesis pools, as a

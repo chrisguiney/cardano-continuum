@@ -146,6 +146,11 @@ type Chain struct {
 	// (internal/engine/internal/steer ForkStep); the zero value schedules none. It is part of the log
 	// header.
 	HardFork protocol.Schedule
+	// Guardrail reports that the network's constitution names
+	// build.Guardrail as its proposal policy: a fake chain's genesis
+	// constitution names it, and parameter changes and treasury
+	// withdrawals name and run it. It is part of the log header.
+	Guardrail bool
 }
 
 // Submit is how payments are chosen, retried and judged.
@@ -401,7 +406,8 @@ func (c *Config) Header() (eventlog.HeaderBody, error) {
 		Mistakes   bool          `json:"mistakes,omitzero"`
 		Horizon    uint64        `json:"horizon,omitzero"`
 		HardFork   string        `json:"hard_fork,omitempty"`
-	}{HardFork: c.hardFork(), Mistakes: c.Mistakes, Horizon: c.Horizon, Committee: c.Committee, GPools: c.GenesisPools, GStake: c.GenesisPoolStake, NOpt: c.NOpt, GovLife: c.GovLifetime, Floor: c.floor().Floor, Margin: c.floor().Margin, SimPods: c.SimulatedPods, Format: logFormat, K: c.K, BlockEvery: c.BlockEvery, NetworkID: c.NetworkID, SlotMs: c.Slots.SlotStart(1),
+		Guardrail  bool          `json:"guardrail,omitzero"`
+	}{Guardrail: c.Guardrail, HardFork: c.hardFork(), Mistakes: c.Mistakes, Horizon: c.Horizon, Committee: c.Committee, GPools: c.GenesisPools, GStake: c.GenesisPoolStake, NOpt: c.NOpt, GovLife: c.GovLifetime, Floor: c.floor().Floor, Margin: c.floor().Margin, SimPods: c.SimulatedPods, Format: logFormat, K: c.K, BlockEvery: c.BlockEvery, NetworkID: c.NetworkID, SlotMs: c.Slots.SlotStart(1),
 		EpochMs: c.Slots.EpochStart(1), TTL: c.TTL, Build: paramsOf(c.Build), Retry: c.retry(), Refill: c.RefillEvery}
 	if c.Scale != 0 && c.Scale != 1 {
 		g.Scale = c.Scale

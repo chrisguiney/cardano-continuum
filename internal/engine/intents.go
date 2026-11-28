@@ -276,7 +276,7 @@ func intentSpec(e *Engine) intent.Spec {
 	return intent.Spec{
 		Build: cfg.Build, Builder: e.builder, Selector: e.sel, Slots: cfg.Slots, TTL: cfg.TTL, Horizon: cfg.Horizon,
 		NetworkID: cfg.NetworkID, Seed: cfg.Seed, Pool: cfg.population, Contract: cp, DeployRate: deployRate(cfg),
-		Script: scriptActor, Cover: coverTraffic,
+		Script: scriptActor, Cover: coverTraffic, Guardrail: cfg.Guardrail,
 		Extra: map[string]intent.Extra{
 			hotKind: {Headroom: feeHeadroom, Build: func(ctx context.Context, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {
 				return buildHot(ctx, e, w, sp, p)

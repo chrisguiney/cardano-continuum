@@ -74,6 +74,8 @@ func (f *Flags) Config() (engine.Config, error) {
 		// seats internal/genesis's committee, as a devnet's does.
 		GenesisPools: f.Pools, GenesisPoolStake: genesis.Default().PoolStake, Committee: genesis.Default().Committee,
 		Mistakes: mistakes, HardFork: fork, Run: f.Oracle(mistakes, fork),
+		// The fake chain's constitution is the devnet genesis's.
+		Guardrail: genesis.Default().Guardrail,
 	}
 	if err := engine.Populate(&cfg, file); err != nil {
 		return engine.Config{}, err

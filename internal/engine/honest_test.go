@@ -100,7 +100,7 @@ func honestConfig(t testing.TB, seed uint64) Config {
 	}
 	pp := fakechain.DefaultParams()
 	return Config{
-		Seed: SeedFromInt(seed), Profiles: reg, Slots: slots, K: 3, BlockEvery: 4, Build: fullParams(), TTL: 30,
+		Seed: SeedFromInt(seed), Profiles: reg, Slots: slots, K: 3, BlockEvery: 4, Build: fullParams(), Guardrail: true, TTL: 30,
 		BinaryVersion: "test", SimulatedPods: true, NOpt: uint64(pp.NOpt), GovLifetime: pp.GovActionValidityPeriod,
 		GenesisPools: 3, GenesisPoolStake: 10_000_000_000,
 		Committee: 3,

@@ -434,6 +434,9 @@ func TestParameterChangeEnactsThenReverts(t *testing.T) {
 		var s Submitted
 		if rec.Kind == KindSubmitted && eventlog.Decode(rec.Body, &s) == nil && s.Action == "parameter_change" {
 			t.Logf("parameter change %x#0 submitted in epoch %d", s.ID[:4], slots.EpochAt(rec.At))
+			if !namesGuardrail(t, s.Tx) {
+				t.Errorf("parameter change %x names no guardrail policy", s.ID[:4])
+			}
 		}
 	}
 	if len(seen) < 3 || seen[0].a0 != "3/10" || seen[1].a0 != "1/4" || seen[2].a0 != "3/10" {
@@ -442,6 +445,22 @@ func TestParameterChangeEnactsThenReverts(t *testing.T) {
 	if fs := findings(t, p.log); len(fs) > 0 {
 		t.Errorf("%d findings, the first %+v", len(fs), fs[0])
 	}
+}
+
+// namesGuardrail reports that tx's first proposal names the guardrail as
+// its policy.
+func namesGuardrail(t *testing.T, tx []byte) bool {
+	t.Helper()
+	c, err := conway.NewConwayTransactionFromCbor(tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := c.ProposalProcedures()
+	if len(ps) == 0 {
+		return false
+	}
+	a, ok := ps[0].GovAction().(common.GovActionWithPolicy)
+	return ok && bytes.Equal(a.GetPolicyHash(), build.Guardrail.Hash().Bytes())
 }
 
 // selfGovYAML is fittedGovYAML with no citizen delegating its vote, so a

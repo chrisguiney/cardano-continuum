@@ -130,6 +130,7 @@ func liveConfig(sf simflags.Flags, lf Flags, g chain.Genesis, np nodeParams, see
 		NOpt: np.nOpt, GovLifetime: np.govLifetime, GenesisPoolStake: lf.PoolStake, GenesisPools: gpools,
 		Floor: policy.Config{Floor: sf.Floor, Margin: 1}, Committee: genesis.Default().Committee,
 		Mistakes: mistakes, Horizon: g.StabilityWindow(), HardFork: fork, Run: sf.Oracle(mistakes, fork),
+		Guardrail: np.guardrail,
 	}
 	// A live devnet's genesis pools are its own; a fitted file's pools
 	// register themselves.
@@ -439,6 +440,9 @@ func guard(ctx context.Context, log *slog.Logger, q *node.Querier, want chain.Ge
 type nodeParams struct {
 	build             build.Params
 	nOpt, govLifetime uint64
+	// guardrail reports that the node's constitution names
+	// build.Guardrail.
+	guardrail bool
 	// chain is the node's protocol parameters as it answered.
 	chain *conway.ConwayProtocolParameters
 }
@@ -452,8 +456,20 @@ func queryParams(ctx context.Context, q *node.Querier) (nodeParams, error) {
 	if !ok {
 		return nodeParams{}, fmt.Errorf("node is not in Conway: protocol parameters are %T", pp)
 	}
+	bp := build.ParamsFromConway(cp, 0)
+	gr, err := q.Guardrail(ctx)
+	if err != nil {
+		return nodeParams{}, err
+	}
+
+	// A guardrail other than continuum's would refuse every parameter
+	// change and treasury withdrawal the engine builds.
+	if gr != nil && *gr != build.Guardrail.Hash() {
+		return nodeParams{}, fmt.Errorf("the node's constitution names guardrail %x, not continuum's %x", *gr, build.Guardrail.Hash())
+	}
 	return nodeParams{
-		build:       build.ParamsFromConway(cp, 0),
+		build:       bp,
+		guardrail:   gr != nil,
 		nOpt:        uint64(cp.NOpt),
 		govLifetime: cp.GovActionValidityPeriod,
 		chain:       cp,

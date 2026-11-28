@@ -147,3 +147,15 @@ func capped(asks []Ask, total, limit float64) []Ask {
 	}
 	return out
 }
+
+// Cap scales asks down together so their total is at most limit, as Draw
+// holds an action to its share of the treasury; an ask that rounds to
+// nothing drops out. A constitution's guardrail caps what one action may
+// ask, and an action over it is refused.
+func Cap(asks []Ask, limit uint64) []Ask {
+	var total float64
+	for _, a := range asks {
+		total += float64(a.Lovelace)
+	}
+	return capped(asks, total, float64(limit))
+}

@@ -151,7 +151,10 @@ var specs = map[string]kind{
 	string(profile.IntentVote):   {need: none, headroom: FeeHeadroom, closing: lastEpoch, deposit: noDeposit, build: buildVote},
 	string(agenda.CommitteeVote): {need: none, headroom: FeeHeadroom, closing: lastEpoch, deposit: noDeposit, build: buildCommitteeVote},
 	string(agenda.CommitteeAuth): {need: none, headroom: FeeHeadroom, deposit: noDeposit, build: buildCommitteeAuth},
-	string(profile.IntentPropose): {need: func(c *core, _ *wire.Pending) uint64 { return c.spec.Build.GovActionDeposit }, headroom: FeeHeadroom,
+	// A parameter change or treasury withdrawal under the devnet
+	// constitution runs its guardrail script, so every proposal covers a
+	// script transaction's fee and collateral.
+	string(profile.IntentPropose): {need: func(c *core, _ *wire.Pending) uint64 { return c.spec.Build.GovActionDeposit }, headroom: ScriptHeadroom, script: true,
 		deposit: func(c *core, _ *wire.Pending) int64 { return int64(c.spec.Build.GovActionDeposit) }, build: buildPropose},
 	string(profile.IntentRetireDRep): {need: none, headroom: FeeHeadroom,
 		again:   []submit.Class{submit.Class(fakechain.DRepNotRegistered)},
@@ -264,7 +267,7 @@ func buildCommitteeAuth(ctx context.Context, c *core, w keys.Wallet, sp build.Sp
 // buildPropose submits the proposal; a parameter change is the one the
 // plan gives (planParams), or none while one is open.
 func buildPropose(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {
-	prop := build.Proposal{Spend: sp, Action: build.ActionType(p.GovType)}
+	prop := build.Proposal{Spend: sp, Action: build.ActionType(p.GovType), Guardrail: c.spec.Guardrail}
 	if prop.Action == build.ActionTreasuryWithdrawals {
 		prop.Payees = treasuryPayees(c, p)
 	}
@@ -378,8 +381,13 @@ func treasuryPayees(c *core, p *wire.Pending) []build.Payee {
 	}
 
 	r := c.spec.Seed.Derive("grants", strconv.FormatUint(p.ID, 10)).Rand()
+	asks := grants.Draw(r, v.Treasury(), func(name string) bool { _, ok := byProfile[name]; return ok })
+	if c.spec.Guardrail {
+		asks = grants.Cap(asks, build.GuardrailMaxWithdrawal)
+	}
+
 	var out []build.Payee
-	for _, a := range grants.Draw(r, v.Treasury(), func(name string) bool { _, ok := byProfile[name]; return ok }) {
+	for _, a := range asks {
 		out = append(out, build.Payee{To: c.env.Roster.Wallet(byProfile[a.Kind]).StakeAddress(), Amount: a.Lovelace})
 	}
 	return out
