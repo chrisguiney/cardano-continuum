@@ -516,6 +516,22 @@ export interface ProposalRow {
   tally: Record<string, Tally>;
   /** summary is one line on what the action asks for; empty when the explorer has not decoded it. */
   summary?: string;
+  /** title and abstract are the action's CIP-108 metadata, when the explorer holds the document its anchor names. */
+  title?: string;
+  abstract?: string;
+  /** poll is the question an info action asks, with each option's current answers by voter role. */
+  poll?: Poll;
+}
+/** Poll is a governance poll: a question and its options. */
+export interface Poll {
+  question: string;
+  options: PollOption[];
+}
+/** PollOption is one answer to a poll, the vote it stands for, and how many voters of each role give it now. */
+export interface PollOption {
+  label: string;
+  vote: string;
+  votes: Record<string, number>;
 }
 export interface VoteRow {
   slot: number;

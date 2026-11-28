@@ -10,6 +10,8 @@ import (
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 )
 
 // Anchor is a URL with the hash of the document it names.
@@ -81,6 +83,13 @@ type GovAction struct {
 
 	Constitution *Constitution `json:"constitution,omitempty"`
 	Version      *Version      `json:"version,omitempty"`
+
+	// Title and Abstract are the CIP-108 document's, when the anchor
+	// names one govdoc writes from the proposal; empty otherwise.
+	Title    string `json:"title,omitempty"`
+	Abstract string `json:"abstract,omitempty"`
+	// Poll is the question the document asks, nil for none.
+	Poll *govdoc.Poll `json:"poll,omitempty"`
 }
 
 // govDecode reads a proposal procedure. Pure; the transaction and slot are

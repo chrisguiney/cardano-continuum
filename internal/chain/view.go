@@ -200,6 +200,7 @@ func New(cfg Config, s State) (*View, error) {
 			version:     p.Version,
 			withdrawals: p.Withdrawals,
 			ret:         p.Return,
+			nonce:       p.Nonce,
 			enacted:     p.Enacted,
 		}
 	}

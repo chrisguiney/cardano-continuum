@@ -123,7 +123,7 @@ func TestStakedOutputsRestartAndRollback(t *testing.T) {
 // stakeFromGADeposits credits the deposit to.
 func TestProposalReturn(t *testing.T) {
 	t.Parallel()
-	p := proposalOf(GovID{}, conway.ConwayProposalProcedure{PPDeposit: 100, PPRewardAccount: rewardAddr(t, 2)})
+	p := proposalOf(GovID{}, conway.ConwayProposalProcedure{PPDeposit: 100, PPRewardAccount: rewardAddr(t, 2)}, [32]byte{})
 	if p.Return != hash224(2) {
 		t.Fatalf("Return %x, want credential 2", p.Return[:4])
 	}

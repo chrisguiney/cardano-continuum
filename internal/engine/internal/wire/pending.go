@@ -110,6 +110,10 @@ type Gov struct {
 	Action *Ref `json:"action,omitzero"`
 	// Choice is the vote.
 	Choice uint8 `json:"choice,omitzero"`
+	// Option is one more than the index of the poll option a vote on a
+	// poll chose (govdoc.Poll), which its rationale names; zero for a
+	// vote on an action asking none.
+	Option uint8 `json:"option,omitzero"`
 	// GovType is a proposal's governance action type.
 	GovType string `json:"gov_type,omitempty"`
 	// Power is a vote's voting power when it was chosen.

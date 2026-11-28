@@ -80,6 +80,9 @@ type Proposal struct {
 	// deposit counts towards while the action is open
 	// (stakeFromGADeposits).
 	Return common.Blake2b224
+	// Nonce is the proposal's govdoc.Nonce, from which its governance
+	// metadata (govdoc.Proposal) is written.
+	Nonce [32]byte
 }
 
 // ProposalState is a tracked governance action: what it proposes, the
@@ -97,8 +100,9 @@ type ProposalState struct {
 	Version  *protocol.Version
 	// Withdrawals are the Proposal's.
 	Withdrawals []Withdrawal
-	// Return is the Proposal's.
+	// Return and Nonce are the Proposal's.
 	Return common.Blake2b224
+	Nonce  [32]byte
 	// Enacted is set at the epoch boundary that ratified the action: a
 	// parameter change takes effect there, a hard fork at the next
 	// (Fork.At).
@@ -123,12 +127,14 @@ type proposal struct {
 	withdrawals []Withdrawal
 	// ret is the Proposal's Return.
 	ret common.Blake2b224
+	// nonce is the Proposal's Nonce.
+	nonce [32]byte
 	// enacted is set by ratify.
 	enacted bool
 }
 
 // proposalOf reads a proposal procedure.
-func proposalOf(id GovID, p common.ProposalProcedure) Proposal {
+func proposalOf(id GovID, p common.ProposalProcedure, nonce [32]byte) Proposal {
 	typ, pools := actionOf(p.GovAction())
 	prev, gov := changeOf(p.GovAction())
 	ret := p.RewardAccount().StakeKeyHash()
@@ -141,6 +147,7 @@ func proposalOf(id GovID, p common.ProposalProcedure) Proposal {
 			Prev:    fp,
 			Version: v,
 			Return:  ret,
+			Nonce:   nonce,
 		}
 	}
 	return Proposal{
@@ -152,6 +159,7 @@ func proposalOf(id GovID, p common.ProposalProcedure) Proposal {
 		GovGroup:    gov,
 		Withdrawals: withdrawalsOf(p.GovAction()),
 		Return:      ret,
+		Nonce:       nonce,
 	}
 }
 
@@ -298,6 +306,7 @@ func (g *gov) applyGov(tx Tx, expires uint64, u *undo) bool {
 			version:     p.Version,
 			withdrawals: p.Withdrawals,
 			ret:         p.Return,
+			nonce:       p.Nonce,
 		}
 		seen = true
 	}
@@ -410,6 +419,7 @@ func (g *gov) govState() ([]ProposalState, []VoteState) {
 			Version:     p.version,
 			Withdrawals: p.withdrawals,
 			Return:      p.ret,
+			Nonce:       p.nonce,
 			Enacted:     p.enacted,
 		})
 	}
@@ -449,7 +459,7 @@ func (g *gov) open(ep uint64) []agenda.ProposalInfo {
 	var out []agenda.ProposalInfo
 	for _, p := range ps {
 		if p.Expires >= ep && !p.Enacted {
-			out = append(out, agenda.ProposalInfo{ID: agenda.ProposalID(p.ID.String()), Expires: p.Expires, Type: p.Type, Pools: p.Pools})
+			out = append(out, agenda.ProposalInfo{ID: agenda.ProposalID(p.ID.String()), Expires: p.Expires, Type: p.Type, Pools: p.Pools, Nonce: p.Nonce})
 		}
 	}
 	return out

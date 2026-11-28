@@ -8,6 +8,9 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/blinklabs-io/gouroboros/ledger/shelley"
+
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 )
 
 func govAddr(t *testing.T, b byte) common.Address {
@@ -217,5 +220,98 @@ func TestGovFromWire(t *testing.T) {
 	}
 	if _, err := x.GovAction(hash, 0); err == nil {
 		t.Error("proposal outlived its block's rollback")
+	}
+}
+
+// govTx encodes body as a valid transaction and decodes it.
+func govTx(t *testing.T, body conway.ConwayTransactionBody) common.Transaction {
+	t.Helper()
+	bb, err := cbor.Encode(&body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := cbor.Encode([]any{cbor.RawMessage(bb), map[uint]any{}, true, nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conway.NewConwayTransactionFromCbor(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+// TestGovDocuments: the book writes again the CIP-108 document a proposal's
+// anchor names and the rationale a poll vote's anchor names, keeps them by
+// hash while their blocks are on the chain, reads the option off the
+// vote's hash and tallies the latest answer of each voter by role. An
+// anchor naming any other document gets none.
+func TestGovDocuments(t *testing.T) {
+	ins := []shelley.ShelleyTransactionInput{{TxId: [32]byte(fill(9, 32)), OutputIndex: 1}, {TxId: [32]byte(fill(9, 32)), OutputIndex: 0}}
+	ret := govAddr(t, 0x51)
+	facts := govdoc.FactsOf("info", ret, &common.InfoGovAction{}, govdoc.Nonce(ins, 0))
+	poll, _ := facts.Poll()
+	prop, err := conway.NewConwayProposalProcedure(100, ret, &common.InfoGovAction{Type: uint(common.GovActionTypeInfo)}, govdoc.AnchorOf(facts.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ptx := govTx(t, conway.ConwayTransactionBody{TxInputs: conway.NewConwayTransactionInputSet(ins), TxFee: 1, TxProposalProcedures: []conway.ConwayProposalProcedure{*prop}})
+
+	action := common.GovActionId{TransactionId: ptx.Hash(), GovActionIdx: 0}
+	drep := common.Voter{Type: common.VoterTypeDRepKeyHash, Hash: [28]byte(fill(1, 28))}
+	pool := common.Voter{Type: common.VoterTypeStakingPoolKeyHash, Hash: [28]byte(fill(2, 28))}
+	answer := func(v common.Voter, o int) *common.GovAnchor {
+		a := govdoc.AnchorOf(govdoc.Vote{Voter: v.Type, Hash: v.Hash, Action: action.TransactionId, Option: o, Poll: poll}.Bytes())
+		return &a
+	}
+	voteTx := func(n byte, vps common.VotingProcedures) common.Transaction {
+		in := []shelley.ShelleyTransactionInput{{TxId: [32]byte(fill(n, 32))}}
+		return govTx(t, conway.ConwayTransactionBody{TxInputs: conway.NewConwayTransactionInputSet(in), TxFee: 1, TxVotingProcedures: vps})
+	}
+	first := voteTx(20, common.VotingProcedures{
+		&drep: {&action: {Vote: common.GovVoteYes, Anchor: answer(drep, 0)}},
+		&pool: {&action: {Vote: common.GovVoteNo, Anchor: &common.GovAnchor{Url: "x", DataHash: [32]byte{1}}}},
+	})
+	last := len(poll.Options) - 1
+	revote := voteTx(21, common.VotingProcedures{&drep: {&action: {Vote: common.GovVoteAbstain, Anchor: answer(drep, last)}}})
+
+	b := newGovBook()
+	b.add([32]byte{1}, 10, []common.Transaction{ptx})
+	b.add([32]byte{2}, 11, []common.Transaction{first})
+	b.add([32]byte{3}, 12, []common.Transaction{revote})
+
+	k := govKey{action.TransactionId, 0}
+	if g := b.acts[k]; g.Title != facts.Title() || g.Abstract == "" || g.Poll == nil {
+		t.Fatalf("action %+v", g)
+	}
+	if d := b.docs[govdoc.Hash(facts.Bytes())]; d == nil || string(d.raw) != string(facts.Bytes()) {
+		t.Fatal("proposal document not kept")
+	}
+
+	notes := b.notes[k]
+	if len(notes) != 3 {
+		t.Fatalf("notes %+v", notes)
+	}
+	for _, n := range notes {
+		if n.Role == "spo" && n.Option != nil || n.Role == "drep" && n.Option == nil {
+			t.Errorf("note %+v", n)
+		}
+	}
+	tally := b.tally(k)
+	if tally[last]["drep"] != 1 || tally[0]["drep"] != 0 {
+		t.Errorf("tally %v: want the DRep's latest answer, option %d", tally, last)
+	}
+	if len(b.docs) != 3 {
+		t.Errorf("%d documents kept, want the proposal's and two rationales", len(b.docs))
+	}
+
+	b.drop([32]byte{3})
+	b.drop([32]byte{2})
+	if len(b.docs) != 1 {
+		t.Errorf("%d documents after dropping the votes, want the proposal's", len(b.docs))
+	}
+	b.drop([32]byte{1})
+	if len(b.docs) != 0 {
+		t.Errorf("%d documents after dropping every block", len(b.docs))
 	}
 }

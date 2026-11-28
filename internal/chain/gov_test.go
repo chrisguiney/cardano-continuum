@@ -10,6 +10,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 )
 
 // Stake pools may vote on no-confidence, committee updates, hard forks,
@@ -482,4 +483,56 @@ func TestCommitteeTallyIsAcceptedByCC(t *testing.T) {
 // a committee vote counts only once its hot key is authorised.
 func hotAuth(id uint64, hot byte) Tx {
 	return certTx(id, &common.AuthCommitteeHotCertificate{ColdCredential: credOf(hot - 10), HotCredential: credOf(hot)})
+}
+
+// TestProposalNonce: TxFrom gives each proposal govdoc's nonce of the
+// transaction's inputs, which the open list and a restart keep, so a voter
+// can write the poll the proposal's document asks.
+func TestProposalNonce(t *testing.T) {
+	t.Parallel()
+	a1 := addrOf(t, 1)
+	hi, lo := utxo(txid(12), 1, a1, 50_000_000), utxo(txid(12), 0, a1, 50_000_000)
+	v := newView(t, 3, hi, lo)
+	ret, err := rewardAddr(t, 2).Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	proposal := []any{uint64(100), ret, []any{uint64(6)}, []any{"u", make([]byte, 32)}}
+	body := map[uint]any{
+		0:  []any{[]any{hi.Id.Id().Bytes(), uint64(1)}, []any{lo.Id.Id().Bytes(), uint64(0)}},
+		1:  []any{},
+		2:  uint64(200_000),
+		20: []any{proposal},
+	}
+	bb, err := cbor.Encode(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := cbor.Encode([]any{cbor.RawMessage(bb), map[uint]any{}, true, nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ltx, err := conway.NewConwayTransactionFromCbor(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := govdoc.Nonce(ltx.Inputs(), 0)
+	tx := TxFrom(ltx)
+	if len(tx.Proposals) != 1 || tx.Proposals[0].Nonce != want {
+		t.Fatalf("proposals %+v, want nonce %x", tx.Proposals, want)
+	}
+
+	mustApply(t, v, next(nil, 0, tx))
+	if got := v.OpenProposals(); len(got) != 1 || got[0].Nonce != want {
+		t.Fatalf("open %+v", got)
+	}
+	r, err := New(v.cfg, v.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.OpenProposals(); len(got) != 1 || got[0].Nonce != want {
+		t.Fatalf("restored open %+v", got)
+	}
 }

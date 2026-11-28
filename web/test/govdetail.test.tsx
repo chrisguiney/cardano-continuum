@@ -4,7 +4,7 @@ import { groupParams, govPath, securityNames } from "../src/lib/govdetail";
 import { GOV_GLOSSARY, GOV_HELP } from "../src/lib/govhelp";
 import { GLOSSARY } from "../src/lib/help";
 import { parseRoute } from "../src/lib/router";
-import type { GovContent, GovDetail, GovernanceView, ProposalRow, Tally } from "../src/lib/types";
+import type { GovContent, GovDetail, GovernanceView, Poll, ProposalRow, Tally } from "../src/lib/types";
 import { GovBody } from "../src/views/GovAction";
 import { Help } from "../src/views/Help";
 import { ProposalTable } from "../src/views/Governance";
@@ -171,6 +171,30 @@ describe("governance list", () => {
   });
   it("gives every column heading a tip", () => {
     for (const t of ["About Action type", "About Deposit", "About GovLifetime", "About Status", "About DRep", "About SPO", "About Constitutional committee"]) expect(html, t).toContain(t);
+  });
+});
+
+describe("governance list polls", () => {
+  const poll: Poll = {
+    question: "Should the minimum fee constant be lowered?",
+    options: [
+      { label: "Yes, by a quarter", vote: "yes", votes: { drep: 3, spo: 1 } },
+      { label: "No, fees protect the network", vote: "no", votes: { committee: 2 } },
+      { label: "Undecided", vote: "abstain", votes: {} },
+    ],
+  };
+  const html = render(<ProposalTable proposals={[row({ title: "Community poll: lower the minimum fee", abstract: "Asks whether the minimum fee should come down.", poll })]} />);
+  it("shows the CIP-108 title and abstract", () => {
+    expect(html).toContain("Community poll: lower the minimum fee");
+    expect(html).toContain("Asks whether the minimum fee should come down.");
+  });
+  it("tallies each option by voter role", () => {
+    expect(html).toContain("Should the minimum fee constant be lowered?");
+    expect(html).toContain("Yes, by a quarter");
+    expect(html).toContain("DRep 3");
+    expect(html).toContain("SPO 1");
+    expect(html).toContain("Constitutional committee 2");
+    expect(html).toContain("no answers");
   });
 });
 

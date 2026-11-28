@@ -100,6 +100,28 @@ type ProposalRow struct {
 	// Summary is one line on what the action asks for, set by the handler
 	// from the explorer's decoding; the fold knows only the type.
 	Summary string `json:"summary,omitempty"`
+	// Title and Abstract are the action's CIP-108 metadata, set by the
+	// handler when the explorer holds the document its anchor names.
+	Title    string `json:"title,omitempty"`
+	Abstract string `json:"abstract,omitempty"`
+	// Poll is the question an info action asks and its answers so far,
+	// set by the handler like Title; nil for an action asking none.
+	Poll *Poll `json:"poll,omitempty"`
+}
+
+// Poll is a poll's question and each option's current answers.
+type Poll struct {
+	Question string       `json:"question"`
+	Options  []PollOption `json:"options"`
+}
+
+// PollOption is one answer to a poll: its text, the vote it stands for
+// (yes, no or abstain) and the voters giving it now, by role (drep, spo,
+// committee).
+type PollOption struct {
+	Label string         `json:"label"`
+	Vote  string         `json:"vote"`
+	Votes map[string]int `json:"votes"`
 }
 
 // ProposalDetail is /api/governance/{tx}/{index}'s fold side: the

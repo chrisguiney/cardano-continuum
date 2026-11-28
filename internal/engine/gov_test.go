@@ -20,6 +20,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/steer"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
 	"github.com/chrisguiney/cardano-continuum/internal/fakechain"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/oracle"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
@@ -899,5 +900,93 @@ func TestHardForkScheduleMustFollowGenesis(t *testing.T) {
 	cfg.HardFork = protocol.Schedule{To: protocol.Version{Major: 12}, Epoch: 2}
 	if _, err := New(cfg); !errors.Is(err, ErrConfig) {
 		t.Fatalf("New with a schedule to 12.0 from %v: %v, want ErrConfig", cfg.Build.Protocol, err)
+	}
+}
+
+// kindOf names an action's type as profile files do (chain.ActionTypes).
+func kindOf(a common.GovAction) string {
+	switch a.(type) {
+	case *common.InfoGovAction:
+		return "info"
+	case *common.TreasuryWithdrawalGovAction:
+		return "treasury_withdrawals"
+	case common.ParameterChangeGovAction:
+		return "parameter_change"
+	case *common.HardForkInitiationGovAction:
+		return "hard_fork_initiation"
+	case *common.NoConfidenceGovAction:
+		return "no_confidence"
+	case *common.UpdateCommitteeGovAction:
+		return "update_committee"
+	case *common.NewConstitutionGovAction:
+		return "new_constitution"
+	}
+	return ""
+}
+
+// TestPollsOnChain: in a run, every proposal's anchor commits to the
+// CIP-108 document govdoc writes from the transaction, info actions are
+// polls, and each vote on a poll carries a rationale whose hash names an
+// option standing for the vote cast, as a reader of the chain checks it.
+func TestPollsOnChain(t *testing.T) {
+	t.Parallel()
+	cfg := populationConfig(t, 4, populationFile(t, govYAML))
+	p := cleanRun(t, newWorld(t, cfg), 6*3600*1000)
+
+	polls := map[common.GovActionId]govdoc.Poll{}
+	var props, answers int
+	for _, rec := range logRecords(t, p.log) {
+		if rec.Kind != eventlog.KindBlockApplied {
+			continue
+		}
+
+		var ba eventlog.BlockApplied
+		var bc BlockContent
+		if err := eventlog.Decode(rec.Body, &ba); err != nil {
+			t.Fatal(err)
+		}
+		if err := eventlog.Decode(ba.Content, &bc); err != nil {
+			t.Fatal(err)
+		}
+		blk, err := conway.NewConwayBlockFromCbor(bc.Raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, tx := range blk.Transactions() {
+			for i, pp := range tx.ProposalProcedures() {
+				kind := kindOf(pp.GovAction())
+				facts := govdoc.FactsOf(kind, pp.RewardAccount(), pp.GovAction(), govdoc.Nonce(tx.Inputs(), uint32(i)))
+				if govdoc.Hash(facts.Bytes()) != pp.Anchor().DataHash {
+					t.Fatalf("%s proposal %x#%d: anchor %s names no govdoc document", kind, tx.Hash(), i, pp.Anchor().Url)
+				}
+				props++
+				if poll, ok := facts.Poll(); ok {
+					polls[common.GovActionId{TransactionId: tx.Hash(), GovActionIdx: uint32(i)}] = poll
+				}
+			}
+
+			for voter, acts := range tx.VotingProcedures() {
+				for id, vp := range acts {
+					poll, ok := polls[*id]
+					if !ok {
+						continue
+					}
+					if vp.Anchor == nil {
+						t.Fatalf("vote on poll %x#%d carries no rationale", id.TransactionId, id.GovActionIdx)
+					}
+					v := govdoc.Vote{Voter: voter.Type, Hash: voter.Hash, Action: id.TransactionId, Index: id.GovActionIdx, Poll: poll}
+					o, _, ok := v.Match(vp.Anchor.DataHash)
+					if c, _ := poll.Options[o].Choice(); !ok || c != vp.Vote {
+						t.Fatalf("vote %d by %d %x on poll %x#%d: option %d (%v) does not stand for it; anchor %s", vp.Vote, voter.Type, voter.Hash, id.TransactionId, id.GovActionIdx, o, ok, vp.Anchor.Url)
+					}
+					answers++
+				}
+			}
+		}
+	}
+	t.Logf("%d proposals, %d polls, %d answers", props, len(polls), answers)
+	if len(polls) == 0 || answers == 0 {
+		t.Fatalf("%d polls, %d answers: want polls answered", len(polls), answers)
 	}
 }

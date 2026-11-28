@@ -15,6 +15,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/contract"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/grants"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
@@ -81,14 +82,16 @@ func (ch *Chooser) Prepare(at sched.Time, a population.Actor, in agenda.Intent, 
 			return nil, err.Error()
 		}
 		voter, class := Voter(ch.env.Ring, a.ID)
-		p.Action, p.Choice = &ref, voteChoice(r, class, ref, ch.actionType(in.Proposal))
+		p.Action = &ref
+		p.Choice, p.Option = honestVote(ch.env.Chain.View(), r, class, ref, ch.actionType(in.Proposal))
 		p.Power = ch.env.Chain.View().VotingPower(voter)
 	case agenda.CommitteeVote:
 		ref, err := ParseProposal(in.Proposal)
 		if err != nil {
 			return nil, err.Error()
 		}
-		p.Action, p.Choice = &ref, voteChoice(r, voterCommittee, ref, ch.actionType(in.Proposal))
+		p.Action = &ref
+		p.Choice, p.Option = honestVote(ch.env.Chain.View(), r, voterCommittee, ref, ch.actionType(in.Proposal))
 		// The pace sends an unauthorised seat's vote only where the chain
 		// takes it with its authorisation (agenda.Committee JointAuth).
 		p.Auth = !ch.env.Chain.View().HotAuthorized(int(in.Target))
@@ -635,6 +638,39 @@ func voteChoice(r *rand.Rand, class string, id wire.Ref, typ string) uint8 {
 		return common.GovVoteNo
 	}
 	return common.GovVoteAbstain
+}
+
+// honestVote is an honest voter's choice on proposal ref of type typ, and
+// on a poll one more than the option it chose (wire.Gov.Option), else zero.
+func honestVote(v *chain.View, r *rand.Rand, class string, ref wire.Ref, typ string) (uint8, uint8) {
+	id := agenda.ProposalID(chain.GovID{Tx: chain.TxID(ref.Tx), Index: ref.Index}.String())
+	poll, ok := pollOf(v, id)
+	if !ok {
+		return voteChoice(r, class, ref, typ), 0
+	}
+	o, c := pollVote(r, class, ref, typ, poll)
+	return c, uint8(o + 1)
+}
+
+// pollVote is an honest voter's option on a poll and the vote it stands
+// for. The voter's leaning is voteChoice's (its class and the proposal's
+// side), and one draw picks the option (govdoc.Poll.Pick) where
+// voteChoice would pick the vote, so the vote is the same.
+func pollVote(r *rand.Rand, class string, id wire.Ref, typ string, poll govdoc.Poll) (int, uint8) {
+	o := poll.Pick(r.Float64(), voteMix(class, id, typ))
+	c, _ := poll.Options[o].Choice()
+	return o, c
+}
+
+// pollOf is the poll open proposal id asks, false when it asks none or
+// is not open.
+func pollOf(v *chain.View, id agenda.ProposalID) (govdoc.Poll, bool) {
+	for _, p := range v.OpenProposals() {
+		if p.ID == id {
+			return govdoc.PollFor(p.Type, p.Nonce)
+		}
+	}
+	return govdoc.Poll{}, false
 }
 
 // voteMix is the yes, no and abstain shares of a vote by class on

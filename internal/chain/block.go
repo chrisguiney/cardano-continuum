@@ -10,6 +10,7 @@ import (
 	ocommon "github.com/blinklabs-io/gouroboros/protocol/common"
 
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 )
 
 // TxID is a transaction hash.
@@ -127,7 +128,8 @@ func TxFrom(tx common.Transaction) Tx {
 	if tx.IsValid() {
 		out.Certs = tx.Certificates()
 		for i, p := range tx.ProposalProcedures() {
-			out.Proposals = append(out.Proposals, proposalOf(GovID{Tx: out.Hash, Index: uint32(i)}, p))
+			nonce := govdoc.Nonce(tx.Inputs(), uint32(i))
+			out.Proposals = append(out.Proposals, proposalOf(GovID{Tx: out.Hash, Index: uint32(i)}, p, nonce))
 		}
 		out.Votes = votesOf(tx.VotingProcedures())
 		out.Withdrawals = txWithdrawals(tx)

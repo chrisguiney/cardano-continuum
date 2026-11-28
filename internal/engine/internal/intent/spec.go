@@ -17,6 +17,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/contract"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/fakechain"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/grants"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
@@ -226,7 +227,16 @@ func poolDeposit(c *core, p *wire.Pending) int64 { return int64(poolNeed(c, p)) 
 func buildVote(ctx context.Context, c *core, w keys.Wallet, sp build.Spend, p *wire.Pending) (build.Built, error) {
 	act := common.GovActionId{TransactionId: common.Blake2b256(p.Action.Tx), GovActionIdx: p.Action.Index}
 	id := population.ActorID(p.Actor)
-	v := build.Vote{Spend: sp, Voter: c.env.Ring.DRepSigner(id), Role: build.RoleDRep, Action: act, Choice: p.Choice}
+	poll, opt := votePoll(c, p)
+	v := build.Vote{
+		Spend:  sp,
+		Voter:  c.env.Ring.DRepSigner(id),
+		Role:   build.RoleDRep,
+		Action: act,
+		Choice: p.Choice,
+		Poll:   poll,
+		Option: opt,
+	}
 	if _, ok := c.env.Ring.PoolOf(id); ok {
 		cold, err := c.env.Ring.PoolSigner(id)
 		if err != nil {
@@ -248,6 +258,8 @@ func buildCommitteeVote(ctx context.Context, c *core, w keys.Wallet, sp build.Sp
 	if p.Auth {
 		auth = &cold
 	}
+
+	poll, opt := votePoll(c, p)
 	return c.spec.Builder.Gov().Vote(ctx, w, build.Vote{
 		Spend:  sp,
 		Voter:  hot,
@@ -255,7 +267,25 @@ func buildCommitteeVote(ctx context.Context, c *core, w keys.Wallet, sp build.Sp
 		Role:   build.RoleCommittee,
 		Action: act,
 		Choice: p.Choice,
+		Poll:   poll,
+		Option: opt,
 	})
+}
+
+// votePoll is the poll a vote chose an option of and the option, nil when
+// it chose none. A poll no longer open has none: the vote is refused
+// anyway (VotingOnExpiredGovAction), and its rationale cannot be written.
+func votePoll(c *core, p *wire.Pending) (*govdoc.Poll, int) {
+	if p.Option == 0 {
+		return nil, 0
+	}
+
+	id := agenda.ProposalID(chain.GovID{Tx: chain.TxID(p.Action.Tx), Index: p.Action.Index}.String())
+	poll, ok := pollOf(c.env.Chain.View(), id)
+	if !ok || int(p.Option) > len(poll.Options) {
+		return nil, 0
+	}
+	return &poll, int(p.Option) - 1
 }
 
 // buildCommitteeAuth authorises seat p.To's hot key with its cold key.

@@ -43,6 +43,7 @@ func TestPendingRoundTrip(t *testing.T) {
 		Gov: Gov{
 			Action:  &ref,
 			Choice:  1,
+			Option:  2,
 			GovType: "g",
 			Power:   12,
 			Probe:   true,

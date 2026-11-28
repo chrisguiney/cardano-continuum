@@ -12,9 +12,12 @@ import (
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
+	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
 	"github.com/chrisguiney/cardano-continuum/internal/store"
 )
@@ -123,6 +126,18 @@ func voteBody(t *testing.T, action engine.TxID, kind uint8, hash byte, vote uint
 	}
 }
 
+// rigOption is the poll option the rig's DRep answers on the info action.
+const rigOption = 1
+
+// rigInfo is the facts of the rig's info action, the i-th proposal: its
+// transaction spends input i of an all-ones transaction.
+func rigInfo(t *testing.T, i int) govdoc.Proposal {
+	t.Helper()
+	in := []shelley.ShelleyTransactionInput{{TxId: [32]byte(bytes.Repeat([]byte{1}, 32)), OutputIndex: uint32(i)}}
+	act, _ := common.NewInfoGovAction()
+	return govdoc.FactsOf("info", rewardAddr(t, 0x51), act, govdoc.Nonce(in, 0))
+}
+
 func newGovRig(t *testing.T) *govRig {
 	t.Helper()
 	slots := testSlots(t)
@@ -147,7 +162,11 @@ func newGovRig(t *testing.T) *govRig {
 	var txs []engine.TxDigest
 	var raws [][]byte
 	for i, k := range govKinds {
-		proc, err := conway.NewConwayProposalProcedure(100_000_000_000, rewardAddr(t, 0x51), k.act(t), govAnchor("proposal-"+k.name, byte(0x20+i)))
+		anchor := govAnchor("proposal-"+k.name, byte(0x20+i))
+		if k.name == "info" {
+			anchor = govdoc.AnchorOf(rigInfo(t, i).Bytes())
+		}
+		proc, err := conway.NewConwayProposalProcedure(100_000_000_000, rewardAddr(t, 0x51), k.act(t), anchor)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,10 +190,17 @@ func newGovRig(t *testing.T) *govRig {
 	dv, did := txFrom(t, voteBody(t, engine.TxID(first), 2, 8, 0, nil))
 	feed(submitted(t, 11_000, 7, engine.Submitted{Intent: 20, ID: pid, Kind: "vote", Voter: "spo", Choice: "yes", Power: 5000}))
 	feed(submitted(t, 11_000, 8, engine.Submitted{Intent: 21, ID: did, Kind: "vote", Voter: "drep", Choice: "no", Power: 3000}))
-	cbor2, h2 := c.next(nil, 7, pv, dv)
+	info, _ := hex.DecodeString(rig.ids["info"])
+	poll, _ := rigInfo(t, len(govKinds)-1).Poll()
+	ans := govdoc.AnchorOf(govdoc.Vote{Voter: 2, Hash: [28]byte{9}, Action: [32]byte(info), Option: rigOption, Poll: poll}.Bytes())
+	choice, _ := poll.Options[rigOption].Choice()
+	iv, iid := txFrom(t, voteBody(t, engine.TxID(info), 2, 9, choice, []any{ans.Url, ans.DataHash[:]}))
+	feed(submitted(t, 11_000, 9, engine.Submitted{Intent: 22, ID: iid, Kind: "vote", Voter: "drep", Choice: "yes", Power: 1000}))
+	cbor2, h2 := c.next(nil, 7, pv, dv, iv)
 	feed(blockRecord(t, 12_000, cbor2, h2, c.slot, []engine.TxDigest{
 		{ID: pid, Votes: []engine.VoteDigest{{Kind: 4, Hash: [28]byte{7}, Tx: engine.TxID(first), Choice: 1}}},
 		{ID: did, Votes: []engine.VoteDigest{{Kind: 2, Hash: [28]byte{8}, Tx: engine.TxID(first), Choice: 0}}},
+		{ID: iid, Votes: []engine.VoteDigest{{Kind: 2, Hash: [28]byte{9}, Tx: engine.TxID(info), Choice: choice}}},
 	}))
 
 	src := NewLogSource(LogSourceConfig{Projection: proj, Slots: &slots, GovLifetime: 6, Names: names})
@@ -288,3 +314,55 @@ func TestGovernanceListSummaries(t *testing.T) {
 	}
 }
 func up(v uint) *uint { return &v }
+
+// TestPollsAndAnchors: the list shows the info action's CIP-108 title and
+// abstract and its poll's answers by role, the detail names the vote's
+// option, and the API serves both documents by the hash on chain.
+func TestPollsAndAnchors(t *testing.T) {
+	rig := newGovRig(t)
+	facts := rigInfo(t, len(govKinds)-1)
+	var g GovernanceView
+	code, body := get(t, rig.srv.URL+"/api/governance")
+	if code != 200 || json.Unmarshal(body, &g) != nil {
+		t.Fatalf("%d %s", code, body)
+	}
+
+	var row *view.ProposalRow
+	for i := range g.Proposals {
+		if g.Proposals[i].ID == rig.ids["info"]+"#0" {
+			row = &g.Proposals[i]
+		}
+	}
+	if row == nil || row.Title != facts.Title() || row.Abstract != facts.Abstract() || row.Poll == nil {
+		t.Fatalf("info row %+v", row)
+	}
+	for i, o := range row.Poll.Options {
+		if want := map[bool]int{true: 1}[i == rigOption]; o.Votes["drep"] != want || o.Label == "" {
+			t.Errorf("option %d %+v, want %d DRep answer", i, o, want)
+		}
+	}
+
+	var d GovDetail
+	code, body = get(t, rig.srv.URL+"/api/governance/"+rig.ids["info"]+"/0")
+	if code != 200 || json.Unmarshal(body, &d) != nil {
+		t.Fatalf("%d %s", code, body)
+	}
+	if len(d.Votes) != 1 || d.Votes[0].Option == nil || *d.Votes[0].Option != rigOption || d.Votes[0].Anchor == nil {
+		t.Fatalf("votes %+v", d.Votes)
+	}
+
+	for _, url := range []string{govdoc.AnchorOf(facts.Bytes()).Url, d.Votes[0].Anchor.URL} {
+		code, doc := get(t, rig.srv.URL+url)
+		if h := govdoc.Hash(doc); code != 200 || !strings.HasSuffix(url, hex.EncodeToString(h[:])) {
+			t.Errorf("%s: %d, document hash %x", url, code, h)
+		}
+	}
+	for path, want := range map[string]int{
+		govdoc.URLPrefix + strings.Repeat("0", 64): 404,
+		govdoc.URLPrefix + "xyz":                   400,
+	} {
+		if code, body := get(t, rig.srv.URL+path); code != want {
+			t.Errorf("%s: %d %s, want %d", path, code, body, want)
+		}
+	}
+}

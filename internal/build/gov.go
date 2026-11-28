@@ -10,6 +10,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/protocol"
 )
@@ -46,8 +47,14 @@ type Vote struct {
 	Action common.GovActionId
 	// Choice is the vote.
 	Choice uint8
-	// Anchor is the vote's rationale, nil for none.
+	// Anchor is the vote's rationale, nil for none. With Poll it is
+	// the rationale naming Option instead.
 	Anchor *common.GovAnchor
+	// Poll is the action's poll, nil when it asks none. Choice must be
+	// the vote of its option Option.
+	Poll *govdoc.Poll
+	// Option is the option of Poll the voter chose.
+	Option int
 	// Auth is a committee member's cold key, when the vote carries the
 	// authorisation of its hot key (Voter); nil for none. Only from
 	// protocol version 11 does a node take such a vote (fakechain
@@ -62,7 +69,8 @@ type Proposal struct {
 	Spend
 	// Action is the action type.
 	Action ActionType
-	// Anchor is the proposal's rationale.
+	// Anchor is the proposal's rationale. When it is zero, the proposal
+	// publishes its CIP-108 document (govdoc.Proposal).
 	Anchor common.GovAnchor
 	// Change is what a parameter change proposes; it is required for one.
 	Change *ParamChange
@@ -200,6 +208,11 @@ func (f Gov) Vote(ctx context.Context, w keys.Wallet, v Vote) (Built, error) {
 		return Built{}, fmt.Errorf("build: unknown vote %d", v.Choice)
 	}
 	voter := common.Voter{Type: t, Hash: v.Voter.KeyHash()}
+	anchor, err := voteAnchor(voter, v)
+	if err != nil {
+		return Built{}, err
+	}
+
 	signers := []keys.Signer{v.Voter}
 
 	var certs []common.Certificate
@@ -216,7 +229,7 @@ func (f Gov) Vote(ctx context.Context, w keys.Wallet, v Vote) (Built, error) {
 	return f.b.finish(ctx, w, spec{
 		sp: v.Spend, signers: signers, certs: certs,
 		add: func(a *apollo.Apollo) (*apollo.Apollo, error) {
-			return a.AddVote(voter, v.Action, common.VotingProcedure{Vote: v.Choice, Anchor: v.Anchor}), nil
+			return a.AddVote(voter, v.Action, common.VotingProcedure{Vote: v.Choice, Anchor: anchor}), nil
 		},
 	})
 }
@@ -231,6 +244,10 @@ func (f Gov) Propose(ctx context.Context, w keys.Wallet, p Proposal) (Built, err
 	act, err := f.govAction(w, p)
 	if err != nil {
 		return Built{}, err
+	}
+
+	if p.Anchor == (common.GovAnchor{}) {
+		p.Anchor = proposalAnchor(w, p, act)
 	}
 	proc := conway.ConwayProposalProcedure{
 		PPDeposit:       f.b.params.GovActionDeposit,
@@ -257,6 +274,41 @@ func (f Gov) Propose(ctx context.Context, w keys.Wallet, p Proposal) (Built, err
 			return a.AddCollateral(col).SetCollateralAmount(collateralAmount), nil
 		},
 	})
+}
+
+// proposalAnchor is the anchor of the proposal's CIP-108 document, written
+// from what the transaction shows, so a reader of the chain writes the
+// same bytes (govdoc.FactsOf).
+func proposalAnchor(w keys.Wallet, p Proposal, act conway.ConwayGovAction) common.GovAnchor {
+	kind := string(p.Action)
+	if kind == "" {
+		kind = string(ActionInfo)
+	}
+
+	ins := make([]common.TransactionInput, len(p.Inputs))
+	for i, u := range p.Inputs {
+		ins[i] = u.Id
+	}
+	facts := govdoc.FactsOf(kind, w.StakeAddress(), act.Action, govdoc.Nonce(ins, 0))
+	return govdoc.AnchorOf(facts.Bytes())
+}
+
+// voteAnchor is a vote's anchor: v.Anchor, or with a poll the voter's
+// rationale naming its option.
+func voteAnchor(voter common.Voter, v Vote) (*common.GovAnchor, error) {
+	if v.Poll == nil {
+		return v.Anchor, nil
+	}
+
+	if v.Option < 0 || v.Option >= len(v.Poll.Options) {
+		return nil, fmt.Errorf("build: poll option %d of %d", v.Option, len(v.Poll.Options))
+	}
+	if c, ok := v.Poll.Options[v.Option].Choice(); !ok || c != v.Choice {
+		return nil, fmt.Errorf("build: vote %d is not poll option %d's", v.Choice, v.Option)
+	}
+	doc := govdoc.Vote{Voter: voter.Type, Hash: voter.Hash, Action: v.Action.TransactionId, Index: v.Action.GovActionIdx, Option: v.Option, Poll: *v.Poll}
+	a := govdoc.AnchorOf(doc.Bytes())
+	return &a, nil
 }
 
 func (f Gov) govAction(w keys.Wallet, p Proposal) (conway.ConwayGovAction, error) {

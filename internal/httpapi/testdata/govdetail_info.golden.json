@@ -24,10 +24,10 @@
       },
       "drep": {
         "yes": 0,
-        "no": 0,
+        "no": 1,
         "abstain": 0,
         "yes_power": 0,
-        "no_power": 0,
+        "no_power": 1000,
         "abstain_power": 0
       },
       "spo": {
@@ -49,8 +49,27 @@
     "return_address": "stake_test1upg4z52329g4z52329g4z52329g4z52329g4z52329g4z5gnxdtg0",
     "deposit": 100000000000,
     "anchor": {
-      "url": "https://example.test/proposal-info",
-      "hash": "2727272727272727272727272727272727272727272727272727272727272727"
+      "url": "/api/anchors/f65f19084c303dbb1ff219ee8f7b25d857372bfb2d9aaea6968b481f4dd5b961",
+      "hash": "f65f19084c303dbb1ff219ee8f7b25d857372bfb2d9aaea6968b481f4dd5b961"
+    },
+    "title": "Community poll: a governance education programme",
+    "abstract": "Asks whether the treasury should fund courses explaining how to vote and delegate.",
+    "poll": {
+      "question": "Should the treasury fund a governance education programme?",
+      "options": [
+        {
+          "label": "Yes",
+          "vote": "yes"
+        },
+        {
+          "label": "No, leave it to the community",
+          "vote": "no"
+        },
+        {
+          "label": "Abstain",
+          "vote": "abstain"
+        }
+      ]
     },
     "return_actor": {
       "id": 5,
@@ -78,5 +97,23 @@
       "rule": "isCommitteeVotingAllowed, Governance/Internal.hs"
     }
   ],
-  "votes": []
+  "votes": [
+    {
+      "slot": 10,
+      "at": 12000,
+      "tx": "6c20a906253d6cc9dba70d3b60ff633313112f2210e7828381a5c768576273cb",
+      "proposal": "TX#0",
+      "type": "info",
+      "voter": "drep",
+      "voter_id": "09000000000000000000000000000000000000000000000000000000",
+      "actor": 9,
+      "choice": "no",
+      "power": 1000,
+      "anchor": {
+        "url": "/api/anchors/2b8f8cab6acbf9a654f996cca98c606a5a2d05721530e2ba04c776072f2200b8",
+        "hash": "2b8f8cab6acbf9a654f996cca98c606a5a2d05721530e2ba04c776072f2200b8"
+      },
+      "option": 1
+    }
+  ]
 }

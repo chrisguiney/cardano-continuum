@@ -43,6 +43,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/check"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
 )
 
@@ -349,12 +350,18 @@ func viewTx(d wire.TxDigest) (chain.Tx, error) {
 		}
 		t.Certs = append(t.Certs, w.Certificate)
 	}
+	ins := make([]input, len(d.Inputs))
+	for i, r := range d.Inputs {
+		ins[i] = input{r}
+	}
+
 	for i := range d.Proposals {
 		var g wire.ProposalDigest
 		if int(i) < len(d.Gov) {
 			g = d.Gov[i]
 		}
-		t.Proposals = append(t.Proposals, viewProposal(chain.GovID{Tx: t.Hash, Index: i}, g))
+		p := viewProposal(chain.GovID{Tx: t.Hash, Index: i}, g, govdoc.Nonce(ins, i))
+		t.Proposals = append(t.Proposals, p)
 	}
 	for _, v := range d.Votes {
 		t.Votes = append(t.Votes, chain.Vote{
@@ -368,7 +375,7 @@ func viewTx(d wire.TxDigest) (chain.Tx, error) {
 
 // viewProposal is proposal id as its digest g describes it; a digest
 // without the proposal's details (an older log) gives only the ID.
-func viewProposal(id chain.GovID, g wire.ProposalDigest) chain.Proposal {
+func viewProposal(id chain.GovID, g wire.ProposalDigest, nonce [32]byte) chain.Proposal {
 	var prev *chain.GovID
 	if g.Prev != nil {
 		prev = &chain.GovID{Tx: chain.TxID(g.Prev.Tx), Index: g.Prev.Index}
@@ -383,8 +390,20 @@ func viewProposal(id chain.GovID, g wire.ProposalDigest) chain.Proposal {
 		Version:     g.Version,
 		Withdrawals: wire.Withdrawals(g.Withdrawals),
 		Return:      g.Return,
+		Nonce:       nonce,
 	}
 }
+
+// input is a digest input as govdoc.Nonce reads it. A proposal's
+// transaction is valid, so its digest inputs are its body's inputs
+// (chain.TxFrom) and the nonce is the one TxFrom gives.
+type input struct{ ref wire.Ref }
+
+// Id is the input's transaction.
+func (i input) Id() common.Blake2b256 { return common.Blake2b256(i.ref.Tx) }
+
+// Index is the input's output index.
+func (i input) Index() uint32 { return i.ref.Index }
 
 // outputUtxo rebuilds a digest output. One with its CBOR keeps its assets
 // and datum; one without (a test digest) is plain lovelace.

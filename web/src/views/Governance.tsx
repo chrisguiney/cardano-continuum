@@ -7,7 +7,7 @@ import { GOV_HELP } from "../lib/govhelp";
 import { FIELD_HELP, VIEW_BLURB } from "../lib/help";
 import { optionsOf, useEnums } from "../lib/meta";
 import { usePoll } from "../lib/hooks";
-import type { Decision, GovernanceView, ProposalRow, VoteRow } from "../lib/types";
+import type { Decision, GovernanceView, Poll, ProposalRow, VoteRow } from "../lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "../lib/utils";
@@ -76,6 +76,21 @@ function ColHead({ k, label, id, className }: { k: string; label?: string; id: s
 
 const CLASS_TERM: Record<string, string> = { drep: "drep", spo: "spo", committee: "committee" };
 
+/** PollTally is a poll's question and each option's answers by voter role. */
+function PollTally({ poll }: { poll: Poll }) {
+  return (
+    <div className="mt-1">
+      <div className="font-medium">{poll.question}</div>
+      <ul className="text-muted-foreground">
+        {poll.options.map((o) => {
+          const by = CLASSES.filter((c) => (o.votes[c] ?? 0) > 0).map((c) => `${CLASS_LABEL[c]} ${o.votes[c]}`);
+          return <li key={o.label}><span>{o.label}</span> ({o.vote}): {by.length > 0 ? by.join(", ") : "no answers"}</li>;
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** ProposalTable lists proposals, each linking to its page with a one-line summary of what it asks for. */
 export function ProposalTable({ proposals }: { proposals: ProposalRow[] }) {
   return (
@@ -92,7 +107,12 @@ export function ProposalTable({ proposals }: { proposals: ProposalRow[] }) {
           {proposals.map((p) => (
             <TableRow key={p.id} className={cn(p.status === "expired" && "opacity-60")}>
               <TableCell><ProposalLink id={p.id} /></TableCell>
-              <TableCell className="min-w-48 whitespace-normal">{p.type || "unknown"}{p.summary && <div className="text-muted-foreground">{p.summary}</div>}</TableCell>
+              <TableCell className="min-w-48 whitespace-normal">
+                {p.title && <div className="font-medium">{p.title}</div>}
+                {p.type || "unknown"}{p.summary && <div className="text-muted-foreground">{p.summary}</div>}
+                {p.abstract && <div className="text-muted-foreground">{p.abstract}</div>}
+                {p.poll && <PollTally poll={p.poll} />}
+              </TableCell>
               <TableCell><Actor id={p.proposer} profile={p.profile} /></TableCell>
               <TableCell className="text-right tabular-nums">{ada(p.deposit_lovelace)}</TableCell>
               <TableCell className="text-right tabular-nums">{p.expires_epoch === undefined ? "–" : `epoch ${p.expires_epoch}`}</TableCell>

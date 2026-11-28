@@ -10,6 +10,7 @@ import (
 
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/explorer"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
 )
 
@@ -58,13 +59,18 @@ type VoterRule struct {
 type GovVote struct {
 	view.VoteRow
 	Anchor *explorer.Anchor `json:"anchor,omitempty"`
+	// Option is the poll option the anchor's rationale names, nil for
+	// none.
+	Option *int `json:"option,omitempty"`
 }
 
 // govRoutes serves the governance action detail.
 type govRoutes struct{ *api }
 
-// register adds GET /api/governance/{tx}/{index}.
+// register adds GET /api/governance/{tx}/{index} and GET
+// /api/anchors/{hash}.
 func (g govRoutes) register(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+govdoc.URLPrefix+"{hash}", g.anchor)
 	mux.HandleFunc("GET /api/governance/{tx}/{index}", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := exQuery(r); err != nil {
 			g.fail(w, err)
@@ -85,6 +91,33 @@ func (g govRoutes) register(mux *http.ServeMux) {
 	})
 }
 
+// anchor serves the document an anchor on chain names by its hash, as the
+// exact bytes the hash commits to, so a reader can check it.
+func (g govRoutes) anchor(w http.ResponseWriter, r *http.Request) {
+	if _, err := exQuery(r); err != nil {
+		g.fail(w, err)
+		return
+	}
+
+	raw, err := hex.DecodeString(r.PathValue("hash"))
+	if err != nil || len(raw) != 32 {
+		g.fail(w, badf("an anchor is named by its 64-digit hash"))
+		return
+	}
+
+	var doc []byte
+	ok := false
+	if g.Explorer != nil {
+		doc, ok = g.Explorer.idx.Anchor([32]byte(raw))
+	}
+	if !ok {
+		g.fail(w, fmt.Errorf("%w: no document for anchor %s", view.ErrNotFound, r.PathValue("hash")))
+		return
+	}
+	w.Header().Set("Content-Type", "application/ld+json")
+	_, _ = w.Write(doc)
+}
+
 func govDetail(ctx context.Context, src Source, ex *Explorer, tx string, idx uint32) (GovDetail, error) {
 	id := fmt.Sprintf("%s#%d", hexLower(tx), idx)
 	pd, err := src.Proposal(ctx, id)
@@ -102,7 +135,7 @@ func govDetail(ctx context.Context, src Source, ex *Explorer, tx string, idx uin
 	for _, v := range pd.Votes {
 		gv := GovVote{VoteRow: v}
 		if i := slices.IndexFunc(anchors, func(a explorer.VoteAnchor) bool { return a.Tx == v.Tx && a.VoterHash == v.VoterID }); i >= 0 {
-			gv.Anchor = &anchors[i].Anchor
+			gv.Anchor, gv.Option = &anchors[i].Anchor, anchors[i].Option
 		}
 		d.Votes = append(d.Votes, gv)
 	}
@@ -140,10 +173,32 @@ func fillSummaries(ex *Explorer, g *view.GovernanceView) {
 		if !ok {
 			continue
 		}
-		if a, err := ex.idx.GovAction(tx, idx); err == nil {
-			g.Proposals[i].Summary = explorer.Summary(explorer.WithCurrent(a, ex.opt.Params))
+		a, err := ex.idx.GovAction(tx, idx)
+		if err != nil {
+			continue
+		}
+
+		p := &g.Proposals[i]
+		p.Summary = explorer.Summary(explorer.WithCurrent(a, ex.opt.Params))
+		p.Title, p.Abstract = a.Title, a.Abstract
+		if a.Poll != nil {
+			p.Poll = pollView(*a.Poll, ex.idx.PollTally(tx, idx))
 		}
 	}
+}
+
+// pollView is poll with each option's answers from tally, the explorer's
+// counts by option then role.
+func pollView(poll govdoc.Poll, tally []map[string]int) *view.Poll {
+	out := &view.Poll{Question: poll.Question}
+	for i, o := range poll.Options {
+		votes := map[string]int{}
+		if i < len(tally) {
+			votes = tally[i]
+		}
+		out.Options = append(out.Options, view.PollOption{Label: o.Label, Vote: o.Vote, Votes: votes})
+	}
+	return out
 }
 
 func splitID(id string) (string, uint32, bool) {

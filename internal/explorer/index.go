@@ -164,6 +164,32 @@ func (x *Index) GovVotes(tx string, idx uint32) []VoteAnchor {
 	return append([]VoteAnchor(nil), x.st.gov.notes[govKey{h, idx}]...)
 }
 
+// Anchor is the document an anchor on chain names by hash h, false when
+// the index holds none: only documents govdoc writes from the chain's
+// facts, whose hash the index checked against the anchor.
+func (x *Index) Anchor(h [32]byte) ([]byte, bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	d, ok := x.st.gov.docs[h]
+	if !ok {
+		return nil, false
+	}
+	return d.raw, true
+}
+
+// PollTally counts the current answers to the poll action idx of
+// transaction tx asks, by option then voter role; nil when it asks none
+// or the index does not hold it.
+func (x *Index) PollTally(tx string, idx uint32) []map[string]int {
+	h, err := parseHash(tx)
+	if err != nil {
+		return nil
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.st.gov.tally(govKey{h, idx})
+}
+
 // Pools lists every pool the chain shows, by id: each block issuer and each
 // pool a certificate names.
 func (x *Index) Pools() []PoolStat {

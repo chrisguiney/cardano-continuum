@@ -9,6 +9,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 )
 
 // mix is the share of yes, no and abstain votes over many proposals.
@@ -74,5 +75,37 @@ func TestVoteChoiceIsCorrelatedPerProposal(t *testing.T) {
 	}
 	if split > 20 {
 		t.Errorf("%d of 200 proposals split their votes evenly: votes are not correlated", split)
+	}
+}
+
+// TestPollVoteFollowsOption: on a poll the draw picks an option and the
+// vote is the option's, the vote the same draw gives without a poll, so
+// polls keep the mainnet mix; equal draws pick equal options.
+func TestPollVoteFollowsOption(t *testing.T) {
+	poll, ok := govdoc.PollFor("info", [32]byte{5})
+	if !ok {
+		t.Fatal("an info action asks no poll")
+	}
+
+	plain, polled, again := rand.New(rand.NewPCG(7, 8)), rand.New(rand.NewPCG(7, 8)), rand.New(rand.NewPCG(7, 8))
+	seen := map[int]bool{}
+	for i := range 500 {
+		var b [8]byte
+		binary.BigEndian.PutUint64(b[:], uint64(i))
+		id := wire.Ref{Tx: wire.TxID(sha256.Sum256(b[:]))}
+		for _, class := range []string{voterDRep, voterSPO, voterCommittee} {
+			want := voteChoice(plain, class, id, "info")
+			o, got := pollVote(polled, class, id, "info", poll)
+			if o2, _ := pollVote(again, class, id, "info", poll); o2 != o {
+				t.Fatalf("%s on %d: options %d and %d from equal draws", class, i, o, o2)
+			}
+			if c, _ := poll.Options[o].Choice(); got != want || c != got {
+				t.Fatalf("%s on %d: option %d votes %d (option's %d), want %d", class, i, o, got, c, want)
+			}
+			seen[o] = true
+		}
+	}
+	if len(seen) != len(poll.Options) {
+		t.Errorf("options chosen %v of %d", seen, len(poll.Options))
 	}
 }

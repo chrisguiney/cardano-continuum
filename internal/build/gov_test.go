@@ -10,6 +10,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 
 	"github.com/chrisguiney/cardano-continuum/internal/fakechain"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/protocol"
 )
@@ -177,6 +178,10 @@ func TestProposeActionTypes(t *testing.T) {
 		}
 		if typ, ok := actionTypeOf(procs[0].GovAction()); !ok || typ != a {
 			t.Fatalf("%s: built a %v action", a, procs[0].GovAction())
+		}
+		facts := govdoc.FactsOf(string(a), procs[0].RewardAccount(), procs[0].GovAction(), govdoc.Nonce(tx.Inputs(), 0))
+		if got, want := procs[0].Anchor(), govdoc.AnchorOf(facts.Bytes()); got != want {
+			t.Fatalf("%s: anchor %s %x, want the CIP-108 document %s", a, got.Url, got.DataHash, want.Url)
 		}
 		h.commit(got)
 		deposits += h.pp.GovActionDeposit
@@ -440,4 +445,51 @@ func TestProposeWithoutPolicyRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.rejects(got.Tx, fakechain.InvalidPolicyHash)
+}
+
+// TestPollVote: a vote on a poll carries the voter's rationale naming its
+// option, and a choice the option does not stand for is refused.
+func TestPollVote(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	drep := h.store.DRepSigner(1)
+	h.registerStake()
+	got, err := h.b.Gov().RegisterDRep(ctx, h.alice, DRepRegistration{Spend: h.spend(), DRep: drep})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.commit(got)
+	if got, err = h.b.Gov().Propose(ctx, h.alice, Proposal{Spend: h.spend(), Action: ActionInfo}); err != nil {
+		t.Fatal(err)
+	}
+	h.commit(got)
+
+	poll, _ := govdoc.PollFor("info", [32]byte{1})
+	action := common.GovActionId{TransactionId: got.ID, GovActionIdx: 0}
+	choice, _ := poll.Options[1].Choice()
+	vote := Vote{Spend: h.spend(), Voter: drep, Role: RoleDRep, Action: action, Choice: choice, Poll: &poll, Option: 1}
+	if got, err = h.b.Gov().Vote(ctx, h.alice, vote); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conway.NewConwayTransactionFromCbor(got.Tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc := govdoc.Vote{Voter: common.VoterTypeDRepKeyHash, Hash: drep.KeyHash(), Action: action.TransactionId, Index: 0, Option: 1, Poll: poll}
+	want := govdoc.AnchorOf(doc.Bytes())
+	for _, acts := range tx.VotingProcedures() {
+		for _, vp := range acts {
+			if vp.Anchor == nil || *vp.Anchor != want {
+				t.Fatalf("vote anchor %+v, want %s", vp.Anchor, want.Url)
+			}
+		}
+	}
+	h.commit(got)
+
+	wrong := vote
+	wrong.Spend, wrong.Choice = h.spend(), common.GovVoteAbstain
+	if _, err := h.b.Gov().Vote(ctx, h.alice, wrong); err == nil {
+		t.Error("a vote against its option was built")
+	}
 }

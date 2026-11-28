@@ -42,6 +42,9 @@ type ProposalInfo struct {
 	Type string
 	// Pools reports that stake pools may vote on the action.
 	Pools bool
+	// Nonce is the proposal's govdoc.Nonce, from which a voter writes
+	// the poll the proposal asks.
+	Nonce [32]byte
 }
 
 // Governance is the Conway governance state the civic agenda reads.

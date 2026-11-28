@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
+	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/govdoc"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
 	"github.com/chrisguiney/cardano-continuum/internal/protocol"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
@@ -216,5 +218,32 @@ func TestViewRecordKeepsHotKeys(t *testing.T) {
 	}
 	if len(got.Hot) != 2 || got.Hot[0] != s.Hot[0] || got.Hot[1] != s.Hot[1] {
 		t.Fatalf("hot keys %v after the record, want %v", got.Hot, s.Hot)
+	}
+}
+
+// The view gives a proposal from a digest the nonce TxFrom gives it from
+// the transaction (govdoc.Nonce of its inputs), so the engine's voters
+// write the poll the proposal's document asks.
+func TestDigestKeepsNonce(t *testing.T) {
+	t.Parallel()
+	ins := []chain.Ref{{Tx: chain.TxID{7}, Index: 2}, {Tx: chain.TxID{7}, Index: 1}}
+	nonce := govdoc.Nonce([]shelley.ShelleyTransactionInput{{TxId: common.Blake2b256{7}, OutputIndex: 2}, {TxId: common.Blake2b256{7}, OutputIndex: 1}}, 0)
+	want := chain.Proposal{ID: chain.GovID{Tx: chain.TxID{9}}, Type: "info", Deposit: 100, Nonce: nonce}
+	raw, err := wire.DigestOf(chain.Block{Txs: []chain.Tx{{Hash: want.ID.Tx, Spends: ins, Proposals: []chain.Proposal{want}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var c wire.BlockContent
+	if err := eventlog.Decode(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := viewTx(c.Txs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tx.Proposals[0].Nonce; got != nonce {
+		t.Fatalf("nonce %x after the digest, want %x", got[:4], nonce[:4])
 	}
 }
