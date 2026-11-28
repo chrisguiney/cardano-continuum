@@ -26,7 +26,7 @@ var bisectDeps = []string{devbuild.Dingo, devbuild.Gouroboros, devbuild.Plutigo,
 
 // findingKinds are the oracle kinds a --check may name.
 var findingKinds = []oracle.Kind{
-	oracle.UnexpectedAccept, oracle.UnexpectedReject, oracle.WrongClass, oracle.Unclassified, oracle.VerdictSplit,
+	oracle.UnexpectedAccept, oracle.UnexpectedReject, oracle.WrongClass, oracle.Unclassified, oracle.VerdictSplit, oracle.MempoolSplit,
 	oracle.ValueNotConserved, oracle.PaidTwice, oracle.ReservationLeaked, oracle.ReservationDouble, oracle.Unreserved,
 	oracle.SettledBack, oracle.ViewMismatch, oracle.Frozen, oracle.DeepFork, oracle.FloorBreached,
 }

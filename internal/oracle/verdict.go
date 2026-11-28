@@ -158,31 +158,53 @@ func verdictFinding(a Attempt, ans Answer, j judgement) Finding {
 // transaction and the protocol parameters (submit.Intrinsic). A rejection
 // naming only state-dependent classes beside an acceptance is what an
 // implementation answers when the transaction, or one it conflicts with,
-// reached it first, so it is not a split. Pools of one implementation are
-// not compared with each other.
+// reached it first, so it is not a split. A mempool's policy refusal
+// (submit.PolicyRefusal) beside an acceptance is a MempoolSplit, reported
+// only when no ledger split is. Pools of one implementation are not
+// compared with each other.
 func Differential(a Attempt, r Run) (Finding, bool) {
-	var acc, rej []Answer
+	acc := answersWhere(a, func(o submit.Outcome) bool { return o.Verdict == submit.Accepted })
+	if f, ok := splitFinding(a, r, acc, answersWhere(a, intrinsic), VerdictSplit, Fatal); ok {
+		return f, true
+	}
+
+	return splitFinding(a, r, acc, answersWhere(a, policyRefused), MempoolSplit, Warn)
+}
+
+// answersWhere are a's answers whose outcome satisfies keep.
+func answersWhere(a Attempt, keep func(submit.Outcome) bool) []Answer {
+	var out []Answer
 	for _, ans := range a.Answers {
-		switch {
-		case ans.Outcome.Verdict == submit.Accepted:
-			acc = append(acc, ans)
-		case ans.Outcome.Verdict == submit.Rejected && intrinsic(ans.Outcome):
-			rej = append(rej, ans)
+		if keep(ans.Outcome) {
+			out = append(out, ans)
 		}
 	}
+
+	return out
+}
+
+// splitFinding is a finding of kind k when an implementation in acc differs
+// from one in rej.
+func splitFinding(a Attempt, r Run, acc, rej []Answer, k Kind, sev Severity) (Finding, bool) {
 	accImpls, rejImpls := impls(acc), impls(rej)
 	if !split(accImpls, rejImpls) {
 		return Finding{}, false
 	}
+
 	var nodes []Node
-	for _, ans := range append(acc, rej...) {
+	for _, ans := range append(slices.Clone(acc), rej...) {
 		nodes = append(nodes, ans.Node)
 	}
+
 	f := Finding{
-		Kind: VerdictSplit, Severity: Fatal,
+		Kind:     k,
+		Severity: sev,
 		Summary: fmt.Sprintf("tx %s accepted by %s, rejected by %s",
 			short(a.ID), strings.Join(accImpls, ","), strings.Join(rejImpls, ",")),
-		Tx: a.Tx, TxHash: slices.Clone(a.ID[:]), Verdicts: verdicts(a.Answers), Nodes: nodes,
+		Tx:       a.Tx,
+		TxHash:   slices.Clone(a.ID[:]),
+		Verdicts: verdicts(a.Answers),
+		Nodes:    nodes,
 		Facts: []Fact{
 			key("tx", hex.EncodeToString(a.ID[:])),
 			key("accepted_by", strings.Join(accImpls, ",")),
@@ -193,11 +215,17 @@ func Differential(a Attempt, r Run) (Finding, bool) {
 		e := expectation(*a.Expected)
 		f.Expected = &e
 	}
+
 	return seal(f, r, a.Seq), true
 }
 
 func intrinsic(o submit.Outcome) bool {
-	return slices.ContainsFunc(o.Failures, func(f submit.Failure) bool { return submit.Intrinsic(f.Class) })
+	return o.Verdict == submit.Rejected &&
+		slices.ContainsFunc(o.Failures, func(f submit.Failure) bool { return submit.Intrinsic(f.Class) })
+}
+
+func policyRefused(o submit.Outcome) bool {
+	return o.Verdict == submit.Rejected && slices.ContainsFunc(o.Failures, submit.PolicyRefusal)
 }
 
 // impls are the sorted distinct implementations of answers.

@@ -185,6 +185,20 @@ func Intrinsic(c Class) bool {
 	return false
 }
 
+// inputsSpent starts the one ConwayMempoolFailure text that reads the UTXO
+// set (cardano-ledger eras/conway/impl/src/Cardano/Ledger/Conway/Rules/
+// Mempool.hs, mempoolTransition): "All inputs are spent. Transaction has
+// probably already been included". It is matched without case.
+const inputsSpent = "all inputs are spent"
+
+// PolicyRefusal reports a mempool refusal for any reason but spent inputs:
+// a node's mempool policy, which block validation does not apply. A
+// refusal whose text was lost counts, so a policy difference is not taken
+// for timing.
+func PolicyRefusal(f Failure) bool {
+	return f.Class == MempoolFailure && !strings.Contains(strings.ToLower(f.Detail), inputsSpent)
+}
+
 // Aggregate is the answer to one send across every target. An attempt is
 // rejected only when every target rejected it, with the union of their
 // failures; one Accepted or Unreached answer means it may be at a node.

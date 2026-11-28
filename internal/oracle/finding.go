@@ -97,6 +97,11 @@ const (
 	// VerdictSplit: two implementations disagree on accepting the same
 	// transaction for a reason no timing explains.
 	VerdictSplit Kind = "verdict_split"
+	// MempoolSplit: one implementation's mempool refused, by mempool
+	// policy, a transaction another admitted. Block validation does not
+	// apply the policy, so every node adopts a block carrying it: a
+	// difference in what reaches blocks, not in the ledger.
+	MempoolSplit Kind = "mempool_policy_split"
 )
 
 // Monitor kinds.
@@ -283,7 +288,7 @@ func Severities() []Severity { return []Severity{Warn, Error, Fatal} }
 // Kinds returns every finding kind, verdict-oracle kinds first.
 func Kinds() []Kind {
 	return []Kind{
-		UnexpectedAccept, UnexpectedReject, WrongClass, Unclassified, VerdictSplit,
+		UnexpectedAccept, UnexpectedReject, WrongClass, Unclassified, VerdictSplit, MempoolSplit,
 		ValueNotConserved, PaidTwice, ReservationLeaked, ReservationDouble, Unreserved,
 		SettledBack, ViewMismatch, Frozen, DeepFork, FloorBreached, RogueAdopted, BlockOverBudget,
 		ProtocolMismatch,

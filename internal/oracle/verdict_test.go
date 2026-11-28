@@ -182,14 +182,70 @@ func TestDifferentialAgreement(t *testing.T) {
 // splitting the verdict is a disagreement.
 func TestDifferentialIgnoresTiming(t *testing.T) {
 	t.Parallel()
-	for _, c := range []submit.Class{submit.BadInputs, submit.MempoolFailure} {
+	spent := submit.Outcome{Verdict: submit.Rejected, Failures: []submit.Failure{{
+		Class:  submit.MempoolFailure,
+		Detail: "text=All inputs are spent. Transaction has probably already been included",
+	}}}
+	for name, o := range map[string]submit.Outcome{"bad inputs": rejected(submit.BadInputs), "mempool, inputs spent": spent} {
 		a := attempt(nil,
 			Answer{Node: node("cardano-node", "p1"), Outcome: accepted()},
-			Answer{Node: node("dingo", "p2"), Outcome: rejected(c)},
+			Answer{Node: node("dingo", "p2"), Outcome: o},
 		)
 		if f, ok := Differential(a, run); ok {
-			t.Errorf("%s: timing reported as split: %+v", c, f)
+			t.Errorf("%s: timing reported as split: %+v", name, f)
 		}
+	}
+}
+
+func policyRefusal() submit.Outcome {
+	return submit.Outcome{Verdict: submit.Rejected, Failures: []submit.Failure{{
+		Class:  submit.MempoolFailure,
+		Detail: "text=a mempool policy refuses this transaction",
+	}}}
+}
+
+// One implementation's mempool refusing, for a policy reason, what another
+// admitted is recorded as its own kind: block validation does not apply a
+// mempool policy, so it is no ledger disagreement.
+func TestDifferentialMempoolPolicy(t *testing.T) {
+	t.Parallel()
+	a := attempt(nil,
+		Answer{Node: node("cardano-node", "p1"), Outcome: policyRefusal()},
+		Answer{Node: node("dingo", "p2"), Outcome: accepted()},
+	)
+	f, ok := Differential(a, run)
+	if !ok || f.Kind != MempoolSplit || f.Severity != Warn {
+		t.Fatalf("mempool split not reported: %+v %v", f, ok)
+	}
+
+	if !hasFact(f, "accepted_by", "dingo") || !hasFact(f, "rejected_by", "cardano-node") || len(f.Verdicts) != 2 {
+		t.Fatalf("finding = %+v", f)
+	}
+
+	if !strings.Contains(f.Verdicts[0].Detail, "mempool policy") {
+		t.Fatalf("the mempool's reason is lost: %+v", f.Verdicts)
+	}
+}
+
+// A ledger split outranks a mempool one on the same send, and pools of one
+// implementation are not compared.
+func TestDifferentialMempoolPolicyRanking(t *testing.T) {
+	t.Parallel()
+	both := attempt(nil,
+		Answer{Node: node("cardano-node", "p1"), Outcome: policyRefusal()},
+		Answer{Node: node("haskell", "p3"), Outcome: rejected(submit.FeeTooSmall)},
+		Answer{Node: node("dingo", "p2"), Outcome: accepted()},
+	)
+	if f, ok := Differential(both, run); !ok || f.Kind != VerdictSplit {
+		t.Fatalf("want the ledger split, got %+v %v", f, ok)
+	}
+
+	same := attempt(nil,
+		Answer{Node: node("dingo", "p1"), Outcome: policyRefusal()},
+		Answer{Node: node("dingo", "p2"), Outcome: accepted()},
+	)
+	if f, ok := Differential(same, run); ok {
+		t.Fatalf("two pools of one implementation: %+v", f)
 	}
 }
 
