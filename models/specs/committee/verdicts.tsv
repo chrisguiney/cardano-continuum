@@ -1,0 +1,17 @@
+config	verdict	property	distinct	depth	secs
+Committee.cfg	pass	-	83885	27	7
+CommitteeBookSeatsBug.cfg	fails	CommitteeAgrees	-	-	2
+CommitteeBookSeatsFixed.cfg	pass	-	83885	27	5
+CommitteeBundleBug.cfg	fails	SubmitAccepted	-	-	1
+CommitteeBundleFixed.cfg	pass	-	7244	21	3
+CommitteeExpiry.cfg	pass	-	83885	27	5
+CommitteeFork.cfg	pass	-	95334	27	5
+CommitteeNoConfidence.cfg	pass	-	83885	27	8
+CommitteeNoConfidenceBug.cfg	fails	LedgerAccepts	-	-	1
+CommitteeProbeBundleLandsBug.cfg	fails	ProbeNoBundleLands	-	-	1
+CommitteeProbeForkDropBug.cfg	fails	ProbeNoForkDrop	-	-	1
+CommitteeProbeRatifyBug.cfg	fails	ProbeNoRatify	-	-	2
+CommitteeProbeRollbackDropBug.cfg	fails	ProbeNoRollbackDrop	-	-	1
+CommitteeRemove.cfg	pass	-	83885	27	7
+CommitteeRemoveBug.cfg	fails	LedgerAccepts	-	-	1
+CommitteeResignBug.cfg	fails	LedgerAccepts	-	-	1

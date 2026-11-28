@@ -6,6 +6,7 @@ One directory per TLA+ model, each with its `.tla` modules and `.cfg` files;
 | Directory | Models |
 |---|---|
 | `hello` | a toy keep-alive protocol for learning the tools |
+| [`committee`](committee/README.md) | committee hot-key authorisations and votes, the ledger rule and the mempool rule below 11 |
 | [`dex-contention`](dex-contention/README.md) | trades racing for the one market output |
 | [`dex-liquidity`](dex-liquidity/README.md) | deposits and redemptions of market shares against swaps |
 | [`engine-recovery`](engine-recovery/README.md) | engine crash, restart and rollback recovery |
