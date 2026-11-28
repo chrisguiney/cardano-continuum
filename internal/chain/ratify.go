@@ -76,7 +76,7 @@ func ratify(v *View, ep uint64, u *undo) {
 			continue
 		}
 
-		if passes(v, p) {
+		if passes(v, p, ep) {
 			v.enact(p.ID, u)
 		}
 	}
@@ -113,7 +113,7 @@ func ratifyForks(v *View, ep uint64, u *undo) bool {
 // 10, past it.
 func forkPasses(v *View, p ProposalState, ep uint64) bool {
 	t := CountVotes(v, p.ID)
-	if !committeePasses(t) {
+	if !committeeAccepts(v, p.ID, ep) {
 		return false
 	}
 
@@ -126,21 +126,48 @@ func forkPasses(v *View, p ProposalState, ep uint64) bool {
 // bootstrapMajor is the protocol version of the Conway bootstrap phase.
 const bootstrapMajor = 9
 
-// committeePasses reports that the committee's yes seats are two thirds of
-// those that did not abstain, with at least one counted.
-func committeePasses(t Tally) bool {
-	counted := t.CommitteeSeats - t.CommitteeAbstain
-	return counted > 0 && big.NewRat(int64(t.CommitteeYes), int64(counted)).Cmp(committeeQuorum) >= 0
+// committeeAccepts is the ledger's AcceptedByCC for action id at the
+// boundary into ep (formal-ledger-specifications f8059737f1db,
+// src/Ledger/Conway/Specification/Ratify.lagda.md): only active seats
+// count, those whose hot key is authorised and whose term covers ep; an
+// active seat that did not vote is no and an abstention counts nothing;
+// accepted when yes is at least the quorum of yes and no (none counted is
+// zero) and there are at least ccMinSize active seats. The view does not
+// see resignations or committee changes, which the devnet never makes
+// (models/specs/committee, CommitteeBookSeatsFixed; the Env Bug configs).
+func committeeAccepts(v *View, id GovID, ep uint64) bool {
+	var active, yes, counted int
+	for i := range v.cfg.Book.Seats() {
+		if !v.HotAuthorized(i) || (v.cfg.CommitteeTerm > 0 && ep > v.cfg.CommitteeTerm) {
+			continue
+		}
+		active++
+
+		voter := Voter{Kind: common.VoterTypeConstitutionalCommitteeHotKeyHash, Hash: v.cfg.Book.seats[i]}
+		switch c, ok := v.votes[voteKey{id, voter}]; {
+		case ok && c == common.GovVoteAbstain:
+		case ok && c == common.GovVoteYes:
+			yes++
+			counted++
+		default:
+			counted++
+		}
+	}
+
+	if active < v.cfg.CommitteeMinSize || counted == 0 {
+		return false
+	}
+	return big.NewRat(int64(yes), int64(counted)).Cmp(committeeQuorum) >= 0
 }
 
-// passes reports whether p's votes meet every threshold that applies: the
-// committee's two thirds of the seats that did not abstain, the DRep
+// passes reports whether p's votes at the boundary into ep meet every
+// threshold that applies: the committee's (committeeAccepts), the DRep
 // threshold of its groups, and for a security-group change the pools'
 // (Ratify.hs committeeAcceptedRatio, dRepAcceptedRatio and
 // spoAcceptedRatio). No DRep stake ratifies nothing.
-func passes(v *View, p ProposalState) bool {
+func passes(v *View, p ProposalState, ep uint64) bool {
 	t := CountVotes(v, p.ID)
-	if !committeePasses(t) || t.DRepTotal == 0 {
+	if !committeeAccepts(v, p.ID, ep) || t.DRepTotal == 0 {
 		return false
 	}
 

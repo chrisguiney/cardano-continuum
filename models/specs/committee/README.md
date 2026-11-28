@@ -19,8 +19,9 @@ mempool rule as a separate layer, and the proposer's decision, and checks:
 3. **The view's committee judgement is the ledger's.** At each boundary the
    view's verdict on an action is `AcceptedByCC`: only active seats
    (authorised, term not ended) count, an unvoted active seat is no, and
-   fewer active seats than `ccMinSize` accept nothing. **The code does not
-   do this yet** (see [Findings](#findings)).
+   fewer active seats than `ccMinSize` accept nothing
+   (`internal/chain/ratify.go` `committeeAccepts`; before it the view
+   counted every book seat, see [Findings](#findings)).
 
 Run it with `models/scripts/run-model.sh specs/committee` from `models/`;
 `make models-conform` replays its traces against the executable Agda spec
@@ -129,7 +130,7 @@ proposer orders).
 | `CommitteeBundleFixed` | `MaxEpoch = 2`, no rollback | all hold | 7,244 distinct |
 | `CommitteeBookSeatsFixed` | `Committee`'s bounds | all hold | 83,885 distinct |
 | `CommitteeBundleBug` | `Bundle`: every vote carries its authorisation; `CommitteeBundleFixed`'s bounds | `SubmitAccepted` | violated, the refusal `[kind "both", mempool FALSE, ledger TRUE]` |
-| `CommitteeBookSeatsBug` | `BookSeats`: the view counts every book seat, no minimum size (the code) | `CommitteeAgrees` | violated |
+| `CommitteeBookSeatsBug` | `BookSeats`: the view counts every book seat, no minimum size (the code before `committeeAccepts`) | `CommitteeAgrees` | violated |
 | `CommitteeResignBug` | Env resigns seat 1 | `LedgerAccepts` | violated: the re-authorisation is refused (GOVCERT) |
 | `CommitteeNoConfidenceBug` | E a no-confidence that passes, `Life = 3` | `LedgerAccepts` | violated: a vote with no committee (isRegistered) |
 | `CommitteeRemoveBug` | E removes seat 3 and passes, `Life = 3` | `LedgerAccepts` | violated: the removed seat's vote |
@@ -169,10 +170,10 @@ reasons TLC prints:
 
 ## Findings
 
-- **The view's committee tally is not `AcceptedByCC`**
-  (`CommitteeBookSeatsBug`). `internal/chain/ratify.go` `committeePasses`
-  divides yes votes by every book seat less abstentions and has no minimum
-  size. The ledger counts only active seats and accepts nothing with fewer
+- **The view's committee tally was not `AcceptedByCC`**
+  (`CommitteeBookSeatsBug`, fixed). `internal/chain/ratify.go`
+  `committeePasses` divided yes votes by every book seat less abstentions
+  and had no minimum size. The ledger counts only active seats and accepts nothing with fewer
   than `ccMinSize` (3 on the devnet). TLC's trace: seats 1 and 2 authorised
   and voted yes, seat 3's authorisation not yet in a block at the boundary:
   the view passes A (2 of 3), the ledger does not (2 active seats). The
@@ -181,8 +182,12 @@ reasons TLC prints:
   a predecessor the ledger refuses. The split of `04a78e9` made the window
   real: authorisations and votes now land one by one. The proposed rule is
   `CommitteeBookSeatsFixed` (the view's `AcceptedByCC` over the seats whose
-  authorisation it has seen, the genesis terms and `ccMinSize`). Not fixed
-  here.
+  authorisation it has seen, the genesis terms and `ccMinSize`), which
+  `committeeAccepts` now is, with `chain.Config.CommitteeMinSize` (the
+  engine passes its committee size, as the genesis sets `ccMinSize`) and
+  `CommitteeTerm`. `TestCommitteeTallyIsAcceptedByCC`
+  (`internal/chain/committee_test.go`) fails on `committeePasses` for the
+  minimum size, an unauthorised seat and an ended term.
 - **The view does not see committee changes** (the Env Bug configs). It
   records hot keys by book (`chain/certs.go` `authHot`) and ignores
   resignations, no-confidence and committee updates, so after any of them
@@ -208,7 +213,7 @@ Models cardano-continuum at `5c3edd5`.
 | auth transaction | `internal/engine/internal/intent/spec.go:153` (`committee_auth`), `:262` (`buildCommitteeAuth`), `internal/build/gov.go:177` (`Gov.AuthorizeHot`) | |
 | vote transaction | `internal/engine/internal/intent/spec.go:152` (`committee_vote`), `:243` (`buildCommitteeVote`), `internal/engine/internal/intent/choose.go:94` (`p.Auth`), `internal/build/gov.go:194` (`Gov.Vote`) | bundled when `Auth` |
 | `Due` | `internal/engine/internal/pace/pop.go:177` (`committeeDue`), `internal/chain/gov.go:205` (`MayVote`), `:321` (`gov.CommitteeVoted`) | |
-| `ViewAccepts` (`BookSeats`) | `internal/chain/ratify.go:131` (`committeePasses`) over `internal/chain/view.go:308` (`CountVotes`) | the code is the mutation |
+| `ViewAccepts` | `internal/chain/ratify.go:138` (`committeeAccepts`), `chain.Config` `CommitteeMinSize`, `CommitteeTerm` (`internal/chain/view.go`) set by `internal/engine/engine.go` | `BookSeats` is the code before it |
 | `MempoolOk`, `Submit` | the node; the fake chain `internal/fakechain/txpool.go:20` (`txpool.submit`), `:54` (`unelected`) | |
 | `LedgerOk`, `Boundary` | the node; the fake chain `internal/fakechain/state.go:295` (certificates), `internal/fakechain/ratify.go:243` (`committeeTally`) | not continuum code |
 | `Forge`, `NextEpoch`, `Rollback`, `Follow`, `Resign`, `Done` | the node and the run | not code |

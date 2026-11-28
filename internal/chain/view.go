@@ -44,6 +44,13 @@ type Config struct {
 	// Version is the protocol version at genesis; hard forks the view
 	// ratifies move it (forks).
 	Version protocol.Version
+	// CommitteeMinSize is ccMinSize: with fewer active committee seats the
+	// committee accepts nothing. Zero means no minimum.
+	CommitteeMinSize int
+	// CommitteeTerm is the last epoch the genesis committee's terms cover:
+	// from the boundary after it no seat is active. Zero means the terms
+	// outlast the run, as the devnet's genesis sets them.
+	CommitteeTerm uint64
 }
 
 // View is the engine's knowledge of the chain: the UTxOs, stake, pools and

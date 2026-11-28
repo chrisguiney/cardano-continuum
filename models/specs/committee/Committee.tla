@@ -56,8 +56,8 @@
 (*      guard on the committee_vote clock);                              *)
 (*   3. the view's committee judgement (internal/chain ratify.go         *)
 (*      committeePasses) is the ledger's AcceptedByCC: active seats and   *)
-(*      the minimum size. THE CODE DOES NOT DO THIS YET: it counts every *)
-(*      seat the book names; Mutation BookSeats is the code.             *)
+(*      the minimum size (committeeAccepts); Mutation BookSeats is the   *)
+(*      code before it, which counted every seat the book names.         *)
 (*                                                                         *)
 (* Each *Bug.cfg replaces one rule (Mutation), lets the environment do    *)
 (* what the devnet assumes it never does (Env), or denies a state that    *)
@@ -69,7 +69,7 @@
 (*   Auth tx     internal/engine/internal/intent/spec.go buildCommitteeAuth*)
 (*   Vote tx     internal/engine/internal/intent/spec.go buildCommitteeVote*)
 (*   view        internal/chain/certs.go authHot, gov.go CommitteeVoted   *)
-(*   tally       internal/chain/ratify.go committeePasses                 *)
+(*   tally       internal/chain/ratify.go committeeAccepts                *)
 (*   Submit      internal/fakechain/txpool.go submit, unelected           *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
@@ -214,7 +214,7 @@ CCAccepts(cc, hot, votes, e) ==
        /\ tot > 0 /\ 3 * yes >= 2 * tot
 
 \* In English: "The view's committee judgement on A from the votes it has
-\* followed: BookSeats is the code (chain/ratify.go committeePasses):
+\* followed: BookSeats is the code before committeeAccepts (committeePasses):
 \* yes over every book seat less the abstentions, two thirds. Otherwise the
 \* proposed rule: AcceptedByCC over what the view knows, every seat a
 \* member, the terms from genesis, a seat active once the view has seen

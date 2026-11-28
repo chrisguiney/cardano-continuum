@@ -86,7 +86,7 @@ func ratifyWithdrawals(v *View, ep uint64, u *undo) {
 	slices.SortFunc(ps, func(a, b ProposalState) int { return a.ID.Compare(b.ID) })
 
 	for _, p := range ps {
-		if p.Enacted || p.Expires+1 < ep || !withdrawalPasses(v, p) {
+		if p.Enacted || p.Expires+1 < ep || !withdrawalPasses(v, p, ep) {
 			continue
 		}
 
@@ -101,9 +101,9 @@ func ratifyWithdrawals(v *View, ep uint64, u *undo) {
 	}
 }
 
-func withdrawalPasses(v *View, p ProposalState) bool {
+func withdrawalPasses(v *View, p ProposalState, ep uint64) bool {
 	t := CountVotes(v, p.ID)
-	return committeePasses(t) && t.DRepTotal > 0 && ratio(t.DRepYes, t.DRepTotal).Cmp(drepTreasury) >= 0
+	return committeeAccepts(v, p.ID, ep) && t.DRepTotal > 0 && ratio(t.DRepYes, t.DRepTotal).Cmp(drepTreasury) >= 0
 }
 
 func enactWithdrawal(v *View, p ProposalState, u *undo) {

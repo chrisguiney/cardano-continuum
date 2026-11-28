@@ -185,7 +185,7 @@ func newEmpty(cfg Config) (*Engine, error) {
 		cfg: cfg, builder: build.New(cfg.Build), sel: sel,
 		pay: pay.New(),
 		win: window.New(chain.Config{K: cfg.K, Slots: cfg.Slots, NOpt: cfg.NOpt, GovLifetime: cfg.GovLifetime,
-			Version: cfg.Build.Protocol}),
+			Version: cfg.Build.Protocol, CommitteeMinSize: cfg.Committee}),
 	}
 	e.retry = pay.NewRetry(pay.Spec{Policy: cfg.retry(), Diagnoser: diag}, e.pay,
 		pay.Env{Actors: hooks{e}, Builder: hooks{e}, Journal: &e.jr, Sched: evsched{&e.clk}, Chain: e.win})

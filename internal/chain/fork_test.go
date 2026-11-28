@@ -23,6 +23,7 @@ func forkWorld(t *testing.T, pool bool) (*View, Block, GovID, GovID) {
 	d := hash224(8)
 	b2 := nextAt(&blocks[0], 2, 2,
 		certTx(70, &common.RegistrationDrepCertificate{DrepCredential: credOf(8)}),
+		hotAuth(69, 50),
 		certTx(71, &common.VoteDelegationCertificate{
 			StakeCredential: credOf(2), Drep: common.Drep{Type: common.DrepTypeAddrKeyHash, Credential: d[:]},
 		}))
