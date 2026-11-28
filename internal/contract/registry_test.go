@@ -99,6 +99,7 @@ func TestRegistryEntries(t *testing.T) {
 		"disbursement":    {Spend},
 		"escrow":          {Spend},
 		"free_mint":       {Mint},
+		"guardrail":       {Propose},
 		"market":          {Spend, Mint},
 		"vesting":         {Spend},
 	}
