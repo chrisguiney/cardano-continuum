@@ -50,6 +50,9 @@ type curve struct {
 	// dt is a step in hours, stepMs in milliseconds.
 	dt     float64
 	stepMs sched.Time
+	// shocks is the scheduled log move of the exogenous walk at each step
+	// that has one (profile.Shock).
+	shocks map[int]float64
 	// marks are the checkpoints: marks[i] is the state after i*block steps.
 	marks []point
 	// recent are whole blocks, most recently used last.
@@ -61,11 +64,18 @@ func newCurve(seed rng.Seed, m profile.Markets) *curve {
 	for i, c := range m.Currencies {
 		start.fx[i] = math.Log(c.USD)
 	}
+
+	stepMs := max(1, sched.Time(math.Round(m.Step*1000)))
+	shocks := map[int]float64{}
+	for _, s := range m.ADA.Shocks {
+		shocks[int(sched.Time(math.Round(s.At*1000))/stepMs)] += s.Log
+	}
 	return &curve{
 		m:      m,
 		seed:   seed.Derive("market"),
 		dt:     m.Step / 3600,
-		stepMs: max(1, sched.Time(math.Round(m.Step*1000))),
+		stepMs: stepMs,
+		shocks: shocks,
 		marks:  []point{start},
 	}
 }
@@ -132,6 +142,7 @@ func (c *curve) step(k int, s point) point {
 	if n := poisson(r, a.JumpRate*c.dt); n > 0 {
 		next.ada += float64(n)*a.JumpMean + a.JumpSD*math.Sqrt(float64(n))*r.NormFloat64()
 	}
+	next.ada += c.shocks[k+1]
 
 	for i, cur := range c.m.Currencies {
 		next.fx[i] = c.fx(r, i, cur, s.fx[i], k)

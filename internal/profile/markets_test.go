@@ -49,7 +49,7 @@ func TestMarketsEmptyTakesDefaults(t *testing.T) {
 func TestMarketsRoundTrip(t *testing.T) {
 	in := marketsHead + `markets:
   step: 5
-  ada: {start: 1.5, vol: 0.2}
+  ada: {start: 1.5, vol: 0.2, shocks: [{at: 3600, log: -0.693}]}
   currencies:
     - {code: USD, share: 0.6, usd: 1}
     - {code: EUR, share: 0.4, usd: 1.1}
@@ -61,7 +61,7 @@ func TestMarketsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := f.Markets
-	if m.Step != 5 || m.ADA.Start != 1.5 || m.ADA.Vol != 0.2 || m.ADA.JumpRate != DefaultMarkets().ADA.JumpRate {
+	if m.Step != 5 || m.ADA.Start != 1.5 || m.ADA.Vol != 0.2 || m.ADA.JumpRate != DefaultMarkets().ADA.JumpRate || len(m.ADA.Shocks) != 1 || m.ADA.Shocks[0] != (Shock{At: 3600, Log: -0.693}) {
 		t.Fatalf("ada = %+v step %v: explicit values kept, the rest defaulted", m.ADA, m.Step)
 	}
 	raw, err := MarshalFile(f)
@@ -110,6 +110,8 @@ func TestMarketsRejects(t *testing.T) {
 		"impact":           "  ada: {impact: -0.1}\n",
 		"kappa":            "  ada: {kappa: .inf}\n",
 		"trend":            "  ada: {trend: .nan}\n",
+		"shock at":         "  ada: {shocks: [{at: -1, log: -0.5}]}\n",
+		"shock log":        "  ada: {shocks: [{at: 60, log: .nan}]}\n",
 	} {
 		if _, err := ParseFile(strings.NewReader(marketsHead + "markets:\n" + body)); err == nil {
 			t.Errorf("%s: parsed", name)

@@ -219,3 +219,23 @@ func TestPriceStaysBounded(t *testing.T) {
 		}
 	}
 }
+
+// A shock moves the exogenous walk at its step by its log size, and
+// nothing before it: the price at the shock's step is the unshocked one
+// times exp(log), the fundamental stays where it was.
+func TestShockMovesItsStep(t *testing.T) {
+	m := profile.DefaultMarkets()
+	at := 30 * stepMs
+	m.ADA.Shocks = []profile.Shock{{At: float64(at+4_000) / 1000, Log: -0.693}}
+	a, b := New(seed(3), m), path(3)
+	for k := sched.Time(0); k <= 30; k++ {
+		a.Price().Advance(k * stepMs)
+		b.Price().Advance(k * stepMs)
+		if k < 30 && a.ADA(k*stepMs) != b.ADA(k*stepMs) {
+			t.Fatalf("step %d: shocked %v before its step, unshocked %v", k, a.ADA(k*stepMs), b.ADA(k*stepMs))
+		}
+	}
+	if got := math.Log(a.ADA(at) / b.ADA(at)); !near(got, -0.693) {
+		t.Fatalf("shock moved log price %v at its step, want -0.693", got)
+	}
+}

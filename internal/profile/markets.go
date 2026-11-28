@@ -83,6 +83,19 @@ type ADAPath struct {
 	Kappa *float64 `yaml:"kappa"`
 	// Trend is the fundamental's log drift per hour.
 	Trend float64 `yaml:"trend"`
+	// Shocks are scheduled moves of the exogenous walk, such as a crash to
+	// test recovery against; none by default.
+	Shocks []Shock `yaml:"shocks,omitempty"`
+}
+
+// Shock is one scheduled move of ADA/USD's exogenous walk: at the step At
+// falls in, log rate moves by Log on top of the walk's own step. The
+// fundamental does not move, so a shock opens a gap the feedback closes.
+type Shock struct {
+	// At is the seconds of simulated time the shock lands in.
+	At float64 `yaml:"at"`
+	// Log is the shock's log size: -0.693 halves the price.
+	Log float64 `yaml:"log"`
 }
 
 // Feedback is the impact and kappa, zero where unset.
@@ -336,6 +349,12 @@ func (m Markets) validate() error {
 	if math.IsNaN(m.ADA.Drift) || math.IsNaN(m.ADA.JumpMean) || math.IsNaN(m.Births.Beta) || math.IsNaN(m.ADA.Trend) || math.IsInf(m.ADA.Trend, 0) {
 		return fieldErr("markets", "drift, jump_mean, ada.trend and births.beta must be numbers")
 	}
+	for i, sh := range m.ADA.Shocks {
+		if !(sh.At >= 0) || math.IsInf(sh.At, 0) || math.IsNaN(sh.Log) || math.IsInf(sh.Log, 0) {
+			return fieldErr(fmt.Sprintf("markets.ada.shocks[%d]", i), "need a finite at >= 0 and a finite log, got %+v", sh)
+		}
+	}
+
 	if !(m.ADA.Depth > 0) {
 		return fieldErr("markets.ada.depth", "must be > 0, got %s", ff(m.ADA.Depth))
 	}
