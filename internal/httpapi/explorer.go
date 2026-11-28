@@ -19,6 +19,7 @@ type exRoutes struct{ *api }
 // register registers the chain explorer's endpoints:
 //
 //	GET /api/explorer/status
+//	GET /api/explorer/dex
 //	GET /api/explorer/blocks?limit&offset&pool
 //	GET /api/explorer/blocks/{hash|height}
 //	GET /api/explorer/txs/{hash}
@@ -38,6 +39,13 @@ func (a exRoutes) register(mux *http.ServeMux) {
 			return
 		}
 		a.json(w, http.StatusOK, ex.Status())
+	})
+	mux.HandleFunc("GET /api/explorer/dex", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := exQuery(r); err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.reply(w, func() (any, error) { return ex.Dex(r.Context()) })
 	})
 	mux.HandleFunc("GET /api/explorer/blocks", func(w http.ResponseWriter, r *http.Request) {
 		q, err := parseBlockQuery(r)

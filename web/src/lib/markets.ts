@@ -1,3 +1,4 @@
+import type { DexPool } from "./extypes";
 import type { MarketFlow, MarketPoint, MarketsView, Position } from "./types";
 
 /** currencies lists the currencies the quotes carry, in code order. */
@@ -132,4 +133,27 @@ const DASHES = [undefined, "6 3", "2 3", "8 3 2 3", "1 2"];
 /** dashFor is the dash pattern of line i: the colours repeat every three lines, so each lap of them gets its own dashes. */
 export function dashFor(i: number, colours: number): string | undefined {
   return DASHES[Math.floor(i / colours) % DASHES.length];
+}
+
+/** ShareRow is one holder of a pool's shares, or the locked minimum, and what its shares redeem for. */
+export interface ShareRow {
+  label: string;
+  address?: string;
+  actor?: number;
+  shares: number;
+  part: number;
+  lovelace: number;
+  tokens: number;
+}
+
+/** shareRows lists a pool's holders, then the minimum its opening locked, each with its part of both reserves rounded down as a redemption pays it. */
+export function shareRows(p: DexPool): ShareRow[] {
+  const row = (label: string, shares: number, extra: Partial<ShareRow>): ShareRow => ({
+    label, shares, part: shares / p.shares,
+    lovelace: Math.floor((shares * p.ada) / p.shares), tokens: Math.floor((shares * p.tokens) / p.shares), ...extra,
+  });
+  return [
+    ...p.holders.map((h) => row(h.actor?.name || h.address, h.shares, { address: h.address, actor: h.actor?.id })),
+    row("locked at opening", p.locked, {}),
+  ];
 }

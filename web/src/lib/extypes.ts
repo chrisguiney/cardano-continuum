@@ -248,3 +248,32 @@ export interface SearchResult {
   id: string;
   route: string;
 }
+
+/** DexHolder is one address's shares in a market pool. */
+export interface DexHolder {
+  address: string;
+  actor?: ActorRef;
+  shares: number;
+  /** part is shares over the pool's shares. */
+  part: number;
+}
+
+/** DexPool is one market pool: its output, reserves and shares. */
+export interface DexPool {
+  tx: string;
+  index: number;
+  pool: string;
+  ada: number;
+  tokens: number;
+  /** shares counts every share outstanding plus locked, which no one holds. */
+  shares: number;
+  locked: number;
+  /** price is lovelace per token. */
+  price: number;
+  holders: DexHolder[];
+}
+
+/** DexView is /api/explorer/dex. */
+export interface DexView {
+  pools: DexPool[];
+}

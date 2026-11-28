@@ -3,6 +3,8 @@ package explorer
 import (
 	"fmt"
 	"sync"
+
+	"github.com/blinklabs-io/gouroboros/ledger/common"
 )
 
 // maxScan bounds the outputs one address request decodes.
@@ -92,6 +94,22 @@ func (x *Index) Address(s string, p Page) (AddressView, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return addressOf(x.st, s, p)
+}
+
+// Holders sums the unspent quantity of asset (policy, name) by address,
+// largest first, address breaking ties; at most maxScan outputs are read.
+func (x *Index) Holders(policy common.Blake2b224, name []byte) []Holding {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.st.utxos.holders(policy, name)
+}
+
+// Unspent lists the unspent outputs whose payment credential is pay, by
+// reference.
+func (x *Index) Unspent(pay common.Blake2b224) []common.Utxo {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.st.utxos.paying(pay)
 }
 
 // Epoch summarises epoch n.

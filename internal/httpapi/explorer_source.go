@@ -16,6 +16,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 
 	"github.com/chrisguiney/cardano-continuum/api/v1alpha1"
+	"github.com/chrisguiney/cardano-continuum/internal/build"
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
@@ -232,6 +233,39 @@ func (e *Explorer) Address(ctx context.Context, addr string, p explorer.Page) (A
 		}
 	}
 	return d, nil
+}
+
+// Dex is every market pool on chain with its share holders and the
+// actors they belong to.
+func (e *Explorer) Dex(ctx context.Context) (DexView, error) {
+	v := DexView{Pools: []DexPool{}}
+	for _, u := range e.idx.Unspent(build.Market.Hash()) {
+		d, ok := build.MarketDatumOf(u)
+		if !ok || d.Shares <= 0 || d.Tokens <= 0 {
+			continue
+		}
+
+		p := DexPool{
+			Tx:      u.Id.Id().String(),
+			Index:   u.Id.Index(),
+			Pool:    hex.EncodeToString(d.Pool),
+			Ada:     d.Ada,
+			Tokens:  d.Tokens,
+			Shares:  d.Shares,
+			Locked:  build.MinimumShares,
+			Price:   float64(d.Ada) / float64(d.Tokens),
+			Holders: []DexHolder{},
+		}
+		for _, h := range e.idx.Holders(build.Market.Hash(), build.ShareName(d.Pool)) {
+			a, err := e.actors.ofAddress(ctx, h.Address)
+			if err != nil {
+				return DexView{}, err
+			}
+			p.Holders = append(p.Holders, DexHolder{Address: h.Address, Actor: a, Shares: h.Quantity, Part: float64(h.Quantity) / float64(d.Shares)})
+		}
+		v.Pools = append(v.Pools, p)
+	}
+	return v, nil
 }
 
 // Epoch summarises an epoch.

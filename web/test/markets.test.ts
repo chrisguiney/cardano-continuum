@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bids, bounds, dashFor, currencies, flowRows, indexed, latestMid, linePath, positionLine, splitShare } from "../src/lib/markets";
+import { bids, bounds, dashFor, currencies, flowRows, indexed, latestMid, linePath, positionLine, shareRows, splitShare } from "../src/lib/markets";
+import type { DexPool } from "../src/lib/extypes";
 import { navGroups } from "../src/lib/nav";
 import { parseRoute } from "../src/lib/router";
 import type { MarketPoint, MarketsView } from "../src/lib/types";
@@ -60,5 +61,22 @@ describe("markets view", () => {
     expect(positionLine({ currency: "EUR", gain: -0.2, trend: 0.015 })).toBe("In EUR: -20.0% on cost, ADA +1.5% over the window.");
     expect(splitShare(3, 1)).toBe(0.25);
     expect(splitShare(0, 0)).toBeNull();
+  });
+});
+
+describe("dex pool", () => {
+  const pool: DexPool = {
+    tx: "aa", index: 0, pool: "5a", ada: 100_000_000, tokens: 1_000_000, shares: 10_000_000, locked: 1_000, price: 100,
+    holders: [
+      { address: "addr_a", actor: { id: 7, name: "alice", role: "wallet" }, shares: 6_000_000, part: 0.6 },
+      { address: "addr_b", shares: 3_999_000, part: 0.3999 },
+    ],
+  };
+
+  it("lists the holders, then the locked minimum, with each one's part of both reserves", () => {
+    const rows = shareRows(pool);
+    expect(rows.map((r) => r.label)).toEqual(["alice", "addr_b", "locked at opening"]);
+    expect(rows[0]).toMatchObject({ shares: 6_000_000, lovelace: 60_000_000, tokens: 600_000, actor: 7 });
+    expect(rows[2]).toMatchObject({ shares: 1_000, lovelace: 10_000, tokens: 100 });
   });
 });

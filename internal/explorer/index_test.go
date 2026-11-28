@@ -383,3 +383,39 @@ func TestTxMetadataRendersAsJSON(t *testing.T) {
 		t.Fatalf("metadata json: %s", js)
 	}
 }
+
+// Holders sums an asset by address, largest first; Unspent lists the
+// outputs paying one payment credential.
+func TestHoldersAndUnspent(t *testing.T) {
+	g := newGen(t, 7)
+	x := newIndex(t, 100)
+	policy := fill(0x33, 28)
+	value := func(q int64) []any {
+		return []any{uint64(2_000_000), map[cbor.ByteString]map[cbor.ByteString]int64{cbor.NewByteString(policy): {cbor.NewByteString([]byte("tok")): q}}}
+	}
+	tx := txSpec{body: map[uint]any{
+		0: []any{[]any{fill(0x01, 32), uint32(0)}},
+		1: []any{
+			map[uint]any{0: shelleyAddr(0xB1), 1: value(7)},
+			map[uint]any{0: shelleyAddr(0xB2), 1: value(12)},
+			map[uint]any{0: shelleyAddr(0xB1), 1: value(6)},
+			map[uint]any{0: shelleyAddr(0xB3), 1: uint64(1_000_000)},
+		},
+		2: uint64(170_000),
+		3: uint64(9_999),
+	}}.cbor(t)
+	mustAdd(t, x, g.next(tx))
+
+	b1, _ := common.NewAddressFromBytes(shelleyAddr(0xB1))
+	b2, _ := common.NewAddressFromBytes(shelleyAddr(0xB2))
+	got := x.Holders(common.Blake2b224(policy), []byte("tok"))
+	want := []Holding{{Address: b1.String(), Quantity: 13}, {Address: b2.String(), Quantity: 12}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("holders %+v, want %+v", got, want)
+	}
+
+	us := x.Unspent(common.Blake2b224(fill(0xB3, 28)))
+	if len(us) != 1 || us[0].Output.Amount().Uint64() != 1_000_000 || us[0].Id.Index() != 3 {
+		t.Fatalf("unspent %+v", us)
+	}
+}

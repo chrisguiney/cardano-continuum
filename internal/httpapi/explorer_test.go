@@ -16,6 +16,7 @@ import (
 	"github.com/blinklabs-io/ouroboros-mock/fixtures"
 
 	"github.com/chrisguiney/cardano-continuum/api/v1alpha1"
+	"github.com/chrisguiney/cardano-continuum/internal/build"
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/contract"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
@@ -571,5 +572,72 @@ func TestContractInstanceEndpoint(t *testing.T) {
 		if code := r.get(path, &e); code != want {
 			t.Errorf("%s: status %d, want %d", path, code, want)
 		}
+	}
+}
+
+// /api/explorer/dex shows each market pool its datum and identity token
+// make genuine, its reserves and price, and who holds its shares.
+func TestExplorerDex(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	pool := bytes.Repeat([]byte{0x5a}, 28)
+	d := contract.MarketDatum{Pool: pool, Policy: build.FreeMint.Hash().Bytes(), Name: build.MarketToken, Ada: 100_000_000, Tokens: 1_000_000, Shares: 10_000_000}
+	market := build.Market.Hash()
+	assets := func(lovelace uint64, q map[common.Blake2b224]map[string]int64) []any {
+		m := map[cbor.ByteString]map[cbor.ByteString]int64{}
+		for pol, names := range q {
+			m[cbor.NewByteString(pol.Bytes())] = map[cbor.ByteString]int64{}
+			for n, v := range names {
+				m[cbor.NewByteString(pol.Bytes())][cbor.NewByteString([]byte(n))] = v
+			}
+		}
+		return []any{lovelace, m}
+	}
+	datum, err := cbor.Encode(common.Datum{Data: d.Data()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := build.Market.Address(0).Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := func(b byte) []byte { return append([]byte{0x60}, bytes.Repeat([]byte{b}, 28)...) }
+	share := string(build.ShareName(pool))
+	body, err := cbor.Encode(map[uint]any{
+		0: []any{[]any{bytes.Repeat([]byte{2}, 32), uint32(0)}},
+		1: []any{
+			map[uint]any{0: addr, 1: assets(100_000_000, map[common.Blake2b224]map[string]int64{
+				market: {string(pool): 1}, build.FreeMint.Hash(): {string(build.MarketToken): 1_000_000},
+			}), 2: []any{uint(1), cbor.Tag{Number: 24, Content: datum}}},
+			map[uint]any{0: holder(0xC1), 1: assets(2_000_000, map[common.Blake2b224]map[string]int64{market: {share: 6_000_000}})},
+			map[uint]any{0: holder(0xC2), 1: assets(2_000_000, map[common.Blake2b224]map[string]int64{market: {share: 3_999_000}})},
+			// Not the pool: no identity token.
+			map[uint]any{0: addr, 1: uint64(5_000_000), 2: []any{uint(1), cbor.Tag{Number: 24, Content: datum}}},
+		},
+		2: uint64(200_000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := cbor.Encode([]any{cbor.RawMessage(body), map[uint]any{}, true, nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := (&xchain{t: t, prev: r.hashes[2], number: 3, slot: 15}).next(nil, 7, tx)
+	r.feed(raw)
+
+	var v DexView
+	if code := r.get("/api/explorer/dex", &v); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	if len(v.Pools) != 1 {
+		t.Fatalf("%d pools, want the one holding its identity token: %+v", len(v.Pools), v.Pools)
+	}
+	p := v.Pools[0]
+	if p.Ada != d.Ada || p.Tokens != d.Tokens || p.Shares != d.Shares || p.Locked != build.MinimumShares || p.Price != 100 {
+		t.Fatalf("pool %+v", p)
+	}
+	if len(p.Holders) != 2 || p.Holders[0].Shares != 6_000_000 || p.Holders[0].Part != 0.6 || p.Holders[1].Shares != 3_999_000 {
+		t.Fatalf("holders %+v", p.Holders)
 	}
 }

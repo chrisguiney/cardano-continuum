@@ -2,12 +2,14 @@ import { useMemo, useState } from "react";
 import { ada, count, simTime } from "../lib/format";
 import { VIEW_BLURB } from "../lib/help";
 import { usePoll } from "../lib/hooks";
-import { bids, bounds, currencies, dashFor, flowRows, indexed, linePath, splitShare, type Series } from "../lib/markets";
+import { bids, bounds, currencies, dashFor, flowRows, indexed, linePath, shareRows, splitShare, type Series } from "../lib/markets";
+import type { DexView } from "../lib/extypes";
 import type { MarketsView, PeopleView } from "../lib/types";
 import { flowCurrencies, flowSeries, outShare } from "../lib/people";
 import { HUMAN_HELP } from "../lib/humanhelp";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyRow, ErrorNote, Heading, Muted, Note, Stat, Stats, TableFrame, Title } from "./common";
+import { EmptyRow, ErrorNote, Heading, Link, Muted, Note, Stat, Stats, TableFrame, Title } from "./common";
+import { Addr } from "./exparts";
 import { Blurb, HelpTip } from "./fields";
 
 const W = 720;
@@ -76,6 +78,56 @@ function FiatFlows() {
   );
 }
 
+/** Liquidity is the on-chain market pool: its reserves, price and who holds its shares. It shows nothing without the chain explorer. */
+function Liquidity() {
+  const { data } = usePoll<DexView>("/api/explorer/dex", 5000);
+  const p = data?.pools[0];
+  if (!data) return null;
+  return (
+    <>
+      <Heading>Liquidity pool</Heading>
+      <Muted>
+        The constant-product ADA/token market script users and trading wallets trade at. Depositors get shares in proportion to
+        what they add; a share redeems for its part of both reserves, and the opening locked a minimum no one holds.
+      </Muted>
+      {!p && <Note>No pool is open yet.</Note>}
+      {p && (
+        <>
+          <Stats>
+            <Stat label="ADA reserve" value={ada(p.ada)} />
+            <Stat label="Token reserve" value={count(p.tokens)} />
+            <Stat label="Price" value={`${(p.price / 1_000_000).toPrecision(4)} ADA`} sub="per token" />
+            <Stat label="Shares" value={count(p.shares)} sub={`${count(p.holders.length)} holders`} />
+          </Stats>
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Holder</TableHead><TableHead className="text-right">Shares</TableHead><TableHead className="text-right">Part</TableHead>
+                  <TableHead className="text-right">Redeems ADA</TableHead><TableHead className="text-right">Redeems tokens</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shareRows(p).map((r) => (
+                  <TableRow key={r.address ?? r.label}>
+                    <TableCell>
+                      {r.actor !== undefined ? <Link to={`/actors/${r.actor}`}>{r.label}</Link> : r.address ? <Addr value={r.address} /> : <Muted>{r.label}</Muted>}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{count(r.shares)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{(100 * r.part).toFixed(2)}%</TableCell>
+                    <TableCell className="text-right tabular-nums">{ada(r.lovelace)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{count(r.tokens)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </>
+      )}
+    </>
+  );
+}
+
 export function Markets() {
   const { data, error } = usePoll<MarketsView>("/api/markets", 5000);
   const quotes = useMemo(() => data?.quotes ?? [], [data]);
@@ -140,6 +192,8 @@ export function Markets() {
       </TableFrame>
 
       <FiatFlows />
+
+      <Liquidity />
 
       <Heading>Births by currency</Heading>
       <TableFrame>

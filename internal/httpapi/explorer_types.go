@@ -168,3 +168,42 @@ type RecentRun struct {
 	// Error is why it failed.
 	Error string `json:"error,omitempty"`
 }
+
+// DexView is /api/explorer/dex: each market pool on chain (an output at
+// the market holding its datum's reserves and its identity token), with
+// its share holders.
+type DexView struct {
+	// Pools are the pools by output reference; the engine trades at the
+	// first.
+	Pools []DexPool `json:"pools"`
+}
+
+// DexPool is one market pool: its output, reserves and shares.
+type DexPool struct {
+	// Tx and Index are the pool's output.
+	Tx    string `json:"tx"`
+	Index uint32 `json:"index"`
+	// Pool is the pool's name (its identity token), in hex.
+	Pool string `json:"pool"`
+	// Ada and Tokens are the reserves, in lovelace and token units.
+	Ada    int64 `json:"ada"`
+	Tokens int64 `json:"tokens"`
+	// Shares is every share outstanding plus Locked, the minimum the
+	// opening locked, which no one holds.
+	Shares int64 `json:"shares"`
+	Locked int64 `json:"locked"`
+	// Price is the pool's lovelace per token.
+	Price float64 `json:"price"`
+	// Holders hold the pool's shares, largest first.
+	Holders []DexHolder `json:"holders"`
+}
+
+// DexHolder is one address's shares in a pool.
+type DexHolder struct {
+	// Address is the holder and Actor the actor it belongs to, if any.
+	Address string    `json:"address"`
+	Actor   *ActorRef `json:"actor,omitempty"`
+	// Shares is what it holds and Part that over the pool's shares.
+	Shares uint64  `json:"shares"`
+	Part   float64 `json:"part"`
+}
