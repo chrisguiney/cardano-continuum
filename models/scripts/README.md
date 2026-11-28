@@ -25,3 +25,9 @@
   the commit its README pins (`Models cardano-continuum at <sha>`) and
   `REV`. Each listed file is a model to re-read against the code and
   re-pin. `make models-drift`.
+- `conform.sh [WALKS]`: replays the governance models' TLC traces (`WALKS`
+  simulation walks per passing config, each Bug config's counterexample)
+  against the executable Agda ledger spec in the pinned image of
+  [`../conform`](../conform/README.md), after checking that the image
+  reports every known disagreement in `conform/testdata/negative.script`.
+  Needs Docker; takes the TLC lock. `make models-conform`.

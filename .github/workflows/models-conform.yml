@@ -1,0 +1,47 @@
+name: models-conform
+
+# Replays the governance models' TLC traces against the executable formal
+# ledger spec (make models-conform, models/conform/README.md). Manual
+# dispatch only: the image build compiles the extracted spec (about four
+# minutes on a laptop, longer on a runner). To run it nightly, add
+#   schedule:
+#     - cron: "47 4 * * *"
+# under on.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: models-conform-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  conform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TLC_REQUIRE_PINNED_JAVA: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Restore the TLA+ tools
+        id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/.tools
+          key: tla-tools-${{ runner.os }}-${{ hashFiles('models/scripts/install-tla.sh') }}
+
+      - name: make models-install
+        run: make models-install
+
+      - name: make models-conform
+        run: make models-conform

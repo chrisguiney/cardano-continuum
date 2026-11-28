@@ -15,7 +15,7 @@ GOLANGCI_LINT_VERSION := v2.15.0
 CONTROLLER_GEN_VERSION := v0.23.0
 CONTROLLER_GEN := go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION)
 
-.PHONY: web web-test lab lab-image lab-test profiles-index help build test test-race vet fmt-check lint check check-static check-manifests manifests generate determinism models models-changed models-drift models-install harvest vectors scenarios
+.PHONY: web web-test lab lab-image lab-test profiles-index help build test test-race vet fmt-check lint check check-static check-manifests manifests generate determinism models models-changed models-drift models-install models-conform harvest vectors scenarios
 
 help: ## Show this list
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -230,6 +230,13 @@ models-changed: ## Check only the TLA+ models a change since BASE can affect (it
 
 models-drift: ## List the code each TLA+ model maps that changed since the commit it models
 	@cd models && scripts/drift.sh
+
+# WALKS is how many random walks of each passing config models-conform
+# replays; each Bug config replays its counterexample. Needs Docker.
+WALKS ?= 10
+
+models-conform: ## Replay the governance models' TLC traces against the executable Agda ledger spec (Docker)
+	@cd models && scripts/conform.sh '$(WALKS)'
 
 # TLA+ harvester. TLA_REPO and TLA_REF name the model repository and the commit
 # to pin; the clone lives in the user cache directory, never in this checkout.

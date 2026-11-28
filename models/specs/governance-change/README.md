@@ -358,6 +358,13 @@ at `f8059737f1db`, `src/Ledger/Conway/Specification/`.
 | H6 | the fake chain enacts a parameter change at the ratifying boundary, a hard fork at the next | the ledger enacts both at the next | the fake's parameter-change shortcut is `ParamChange.tla`'s G1 | all |
 | H7 | `ConwayBootstrap.md`: P4 and the DRep votes count only after the bootstrap phase (major 9) | not modelled | the devnet starts at 10 | - |
 
+`make models-conform` replays `HardFork.tla`'s traces (random walks of the
+passing configs, the Bug configs' counterexamples) against the Haskell
+extracted from the spec at this pin, and requires every proposal verdict,
+enactment and removal to be the model's
+([`models/conform`](../../conform/README.md)). `ParamChange.tla` is not
+replayed: its ledger is the fake chain's by design (G1).
+
 ## Reading a formula literally
 
 The "In English" comments use the house readings from

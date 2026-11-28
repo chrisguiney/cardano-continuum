@@ -1,0 +1,37 @@
+# Known disagreements: the replay must report every one of them, so a
+# replay that accepts everything fails `make models-conform`. Each trace
+# also states a step the spec agrees with, which must not be counted.
+# disagreements: 6
+config seats=3 minsize=3 life=2 terms=100,100,100 env=none passes=0
+trace neg/vote-before-auth
+block vote 1 yes
+trace neg/bundle-is-ledger-valid
+refuse both 1 0
+trace neg/min-size
+block auth 1 -
+block vote 1 yes
+block auth 2 -
+block vote 2 yes
+tick 1 1 - 1 1,2,3 1 1,2,3
+trace pos/all-active
+block auth 1 -
+block vote 1 yes
+block auth 2 -
+block vote 2 yes
+block auth 3 -
+block vote 3 yes
+tick 1 1 1 1 1,2,3 1 1,2,3
+hfconfig start=10 life=1
+trace neg/version-skip
+land hf 0 12 1
+trace neg/wrong-root
+land pc 1 10 1
+trace neg/early-enact
+land hf 0 11 1
+approve 1
+boundary 11 1 0 11 1 0 1
+trace pos/fork
+land hf 0 11 1
+approve 1
+boundary 10 0 0 11 1 0 1
+boundary 11 1 0 11 1 0 -

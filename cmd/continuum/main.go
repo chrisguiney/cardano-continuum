@@ -17,6 +17,7 @@
 //	continuum scenario run ID|FILE|DIR ... [--lib DIR] [--target fake] [--seed N]
 //	continuum scenario harvest --repo URL|PATH --ref SHA --out DIR [--walks N]
 //	continuum scenario vectors FILE.vectors.jsonl ... [--sample N]
+//	continuum conform [--model committee|hardfork] --cfg X.cfg [--out FILE] TRACE.json ...
 //
 // replay takes the same population and chain flags as run; the log header's
 // fingerprints refuse a log recorded under different ones.
@@ -38,6 +39,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/cli/attack"
 	"github.com/chrisguiney/cardano-continuum/internal/cli/bisect"
 	"github.com/chrisguiney/cardano-continuum/internal/cli/build"
+	"github.com/chrisguiney/cardano-continuum/internal/cli/conform"
 	"github.com/chrisguiney/cardano-continuum/internal/cli/export"
 	"github.com/chrisguiney/cardano-continuum/internal/cli/harvest"
 	"github.com/chrisguiney/cardano-continuum/internal/cli/image"
@@ -59,7 +61,7 @@ func main() {
 	}
 }
 
-var errUsage = errors.New("usage: continuum run|replay|compare|export|image|build|bisect|serve|harvest|vectors|scenario|profiles [flags]")
+var errUsage = errors.New("usage: continuum run|replay|compare|export|image|build|bisect|serve|harvest|vectors|scenario|profiles|conform [flags]")
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
@@ -90,6 +92,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return harvest.Vectors(ctx, args[1:], out)
 	case "scenario":
 		return scenario.Run(ctx, args[1:], out)
+	case "conform":
+		return conform.Run(ctx, args[1:], out)
 	}
 	return fmt.Errorf("%w: unknown command %q", errUsage, args[0])
 }

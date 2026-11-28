@@ -1,0 +1,11 @@
+-- Built inside the Dockerfile's image: spec/ is the generated
+-- cardano-ledger-executable-spec package the Dockerfile fetches.
+packages:
+    replay
+    spec
+
+-- The Hackage index is pinned so the plan cannot drift; ieee is the one
+-- package the generated spec needs from Hackage, everything else ships
+-- with GHC 9.6.7.
+index-state: hackage.haskell.org 2026-11-01T00:00:00Z
+constraints: ieee ==0.7
