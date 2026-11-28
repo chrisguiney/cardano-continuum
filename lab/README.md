@@ -41,6 +41,16 @@ spans 50 slots, so pass `--slot-seconds` to match the slot length.
 engine tables are a prefix of the seed-7 fake run, the chain tables are 100
 preview transactions.
 
+The [price notebook](price.ipynb) teaches the ADA price as a stochastic
+differential equation: the wallets' net order flow moves it
+(`internal/market/price.go`), and the notebook derives the mean-field ODE,
+its fixed point and the recovery half-life as a function of impact, kappa
+and the dip-buyer share, simulates the SDE with Euler-Maruyama, and fits
+the flow rule of a fake run's Price records
+(`tests/fixtures/price/run.json`, written by `price_run.py` from
+`continuum run --fake --seed 7 --epochs 24`; set `PRICE_RUN` to another
+summary). `make lab-test` runs it top to bottom.
+
 The [guide notebook](guide.ipynb) explains the ideas behind all of this with
 sliders, the real preview and preprod fits side by side, and a placeholder for
 mainnet that fills in when `profiles/mainnet.yaml` exists. `make lab-test`
@@ -84,6 +94,8 @@ has a comment saying why that value and how sensitive results are to it.
 | `actor_fit.py` | those rows to the non-wallet populations (head counts, rates, distributions), pure |
 | `export_guide_data.py` | one small JSON per network for the guide pages (`docs/guide-data/`) |
 | `humans_run.py` | a fake run's humans (log and store) to one small JSON for the guide; standard library only |
+| `price_lib.py` | the ADA price's SDE: mean-field ODE, fixed point, eigenvalue and half-life, Euler-Maruyama paths, a run's flow fit; pure but for `load_run` |
+| `price_run.py` | a fake run's Quote and Price records to one small JSON for the price notebook; standard library only |
 | `profile_yaml.py` | fitted numbers to profile YAML and target JSON, pure |
 | `cluster.py` | segments, Gaussian mixture, BIC, elbow, names, pure |
 | `compare.py` | KS distance, total variation, pass bounds, pure |

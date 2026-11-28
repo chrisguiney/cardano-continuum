@@ -482,10 +482,11 @@ def _ou(x: float, level: float, theta: float, vol: float, dt: float, z: float) -
 
 
 def rate_path(seed: int, hours: float, params: dict | None = None) -> RatePath:
-    """ADA/USD as a regime-switching log random walk with jumps, each
-    currency as a log Ornstein-Uhlenbeck process around a level that trends
-    at its own drift (USD stays put), and each
-    exchange's basis as one around zero: internal/market's curve."""
+    """ADA/USD as a regime-switching log random walk with jumps and the
+    pull to the fundamental, with no trades to move it (price.ipynb adds
+    the flow), each currency as a log Ornstein-Uhlenbeck process around a
+    level that trends at its own drift (USD stays put), and each exchange's
+    basis as one around zero: internal/market's curve and price."""
     p = params or markets_params()
     rng = np.random.default_rng(seed)
     a, dt = p["ada"], p["step"] / 3600
@@ -498,7 +499,8 @@ def rate_path(seed: int, hours: float, params: dict | None = None) -> RatePath:
         usd[c["code"]][0] = np.log(c["usd"])
     for k in range(1, n):
         drift = a["drift"] if bull else -a["drift"]
-        ada[k] = ada[k - 1] + (drift - a["vol"] ** 2 / 2) * dt + a["vol"] * np.sqrt(dt) * rng.standard_normal()
+        pull = a.get("kappa", 0.0) * (np.log(a["start"]) + a.get("trend", 0.0) * (k - 1) * dt - ada[k - 1]) * dt
+        ada[k] = ada[k - 1] + drift * dt + pull + a["vol"] * np.sqrt(dt) * rng.standard_normal()
         bull = bull != (rng.random() < 1 - np.exp(-a["regime_rate"] * dt))
         jumps = rng.poisson(a["jump_rate"] * dt)
         if jumps:

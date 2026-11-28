@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -102,6 +102,15 @@ def test_explore_runs_the_fit_and_grade_loop_on_fixtures():
     assert "test fixtures" in printed
     assert "profiles:" in printed
     assert images(notebook) >= 2
+
+
+def test_price_runs_on_the_run_fixture():
+    """The price notebook derives the mean field, simulates the SDE and
+    reads the fixture run's Price records, drawing every figure."""
+    notebook = run_notebook("price.ipynb", {})
+    printed = text_of(notebook)
+    assert "half-life" in printed and "fit over" in printed
+    assert images(notebook) >= 6
 
 
 def test_guide_runs_on_real_data_when_asked(request):
