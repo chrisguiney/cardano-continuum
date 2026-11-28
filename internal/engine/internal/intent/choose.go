@@ -627,11 +627,7 @@ var neverFavoured = map[string]bool{"no_confidence": true, "new_constitution": t
 // sees the same one; a class with a larger favoured share favours every
 // proposal a smaller one does.
 func voteChoice(r *rand.Rand, class string, id wire.Ref, typ string) uint8 {
-	side := float64(binary.BigEndian.Uint32(id.Tx[:4])) / (1 << 32)
-	m := contestedMix
-	if !neverFavoured[typ] && (alwaysFavoured[typ] || side < favoured[class]) {
-		m = favouredMix
-	}
+	m := voteMix(class, id, typ)
 	switch x := r.Float64(); {
 	case x < m[0]:
 		return common.GovVoteYes
@@ -639,6 +635,16 @@ func voteChoice(r *rand.Rand, class string, id wire.Ref, typ string) uint8 {
 		return common.GovVoteNo
 	}
 	return common.GovVoteAbstain
+}
+
+// voteMix is the yes, no and abstain shares of a vote by class on
+// proposal id of type typ: its side's mix.
+func voteMix(class string, id wire.Ref, typ string) [3]float64 {
+	side := float64(binary.BigEndian.Uint32(id.Tx[:4])) / (1 << 32)
+	if !neverFavoured[typ] && (alwaysFavoured[typ] || side < favoured[class]) {
+		return favouredMix
+	}
+	return contestedMix
 }
 
 // ParseProposal reads agenda.ProposalID's "txhash#index".
