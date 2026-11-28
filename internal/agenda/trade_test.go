@@ -124,6 +124,23 @@ func TestRallyBuysAndProfitTaking(t *testing.T) {
 	}
 }
 
+// A holder under water buys the dip, more the deeper it is, even in a
+// slide that holds other buyers back; a trader does not. Holders' dip
+// buying is the flow that lifts the price out of a crash
+// (models/specs/price-feedback).
+func TestHodlBuysTheDip(t *testing.T) {
+	a := trader(1, 0.5)
+	buy := func(name profile.AgendaName, gain float64) float64 {
+		return value(mustFor(t, name).Score(a, market(Position{Gain: gain, Trend: -0.1})), profile.IntentBuyADA)
+	}
+	if !(buy("hodl", -0.5) > buy("hodl", -0.3) && buy("hodl", -0.3) > 2*buy("hodl", 0)) {
+		t.Fatalf("hodl buys %v %v %v at gains -0.5 -0.3 0", buy("hodl", -0.5), buy("hodl", -0.3), buy("hodl", 0))
+	}
+	if buy("profit", -0.5) != buy("profit", 0) {
+		t.Fatal("a trader's buys follow its loss")
+	}
+}
+
 func why(ss []Score, k profile.IntentKind) string {
 	for _, s := range ss {
 		if s.Kind == k {

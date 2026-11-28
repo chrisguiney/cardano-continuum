@@ -39,7 +39,9 @@ type Trading interface {
 // its buying (rallies draw buyers), a gain past takeGain draws profit
 // taking, and a loss past LossGain is where traits split sellers from
 // holders: the sale grows with loss aversion, impatience and the depth of
-// the loss, while a hodl wallet holds for the recovery.
+// the loss, while a hodl wallet holds for the recovery and buys the dip:
+// under water its buying scales by exp(-trendGain * gain) instead, up to
+// trendCeil, so holders are the flow that lifts a crashed price.
 const (
 	buyScore   = 0.02
 	sellScore  = 0.01
@@ -75,6 +77,10 @@ func trade(a population.Actor, v View, bal purse, hodl bool) []Score {
 	pull := min(trendCeil, max(trendFloor, math.Exp(trendGain*finite0(pos.Trend))))
 	buy := Score{Kind: profile.IntentBuyADA, Value: buyScore * pull,
 		Why: fmt.Sprintf("ADA %+.1f%% in %s over the window: buys at %.2fx", 100*pos.Trend, pos.Currency, pull)}
+	if dip := min(trendCeil, math.Exp(-trendGain*finite0(pos.Gain))); hodl && pos.Gain < 0 && dip > pull {
+		buy.Value = buyScore * dip
+		buy.Why = fmt.Sprintf("down %.0f%% on cost in %s: hodl, buys the dip at %.2fx", -100*pos.Gain, pos.Currency, dip)
+	}
 	switch {
 	case pos.Dry:
 		buy = off(profile.IntentBuyADA, "no exchange has free ADA to pay a buy out")
