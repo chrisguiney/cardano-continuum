@@ -13,8 +13,10 @@ import (
 // venues read from them. Currencies and exchanges are indexes into the
 // parameters' lists.
 type Path struct {
-	// c is the memoised walk.
+	// c is the memoised exogenous walk.
 	c *curve
+	// px is ADA/USD, the walk moved by the wallets' trades.
+	px *Price
 	// codes indexes the currencies by code.
 	codes map[string]int
 	// quotes is, per exchange, which currencies it quotes.
@@ -35,8 +37,18 @@ func New(seed rng.Seed, m profile.Markets) *Path {
 			quotes[i][codes[c]] = true
 		}
 	}
-	return &Path{c: newCurve(seed, m), codes: codes, quotes: quotes}
+	c := newCurve(seed, m)
+	return &Path{
+		c:      c,
+		px:     newPrice(c),
+		codes:  codes,
+		quotes: quotes,
+	}
 }
+
+// Price is ADA/USD's engine state, which the engine advances, fills and
+// snapshots.
+func (p *Path) Price() *Price { return p.px }
 
 // Params are the market's parameters.
 func (p *Path) Params() profile.Markets { return p.c.m }
@@ -49,16 +61,16 @@ func (p *Path) Currency(code string) int {
 	return -1
 }
 
-// ADA is ADA/USD at t.
-func (p *Path) ADA(t sched.Time) float64 { return math.Exp(p.c.at(t).ada) }
+// ADA is ADA/USD at t: the realised price up to the step the engine has
+// reached, a forecast after it.
+func (p *Path) ADA(t sched.Time) float64 { return math.Exp(p.px.log(p.c.step0(t))) }
 
 // USD is the USD one unit of currency c buys at t.
 func (p *Path) USD(c int, t sched.Time) float64 { return math.Exp(p.c.at(t).fx[c]) }
 
 // Mid is the mid rate of ADA in currency c at t: units of c per ADA.
 func (p *Path) Mid(c int, t sched.Time) float64 {
-	s := p.c.at(t)
-	return math.Exp(s.ada - s.fx[c])
+	return math.Exp(p.px.log(p.c.step0(t)) - p.c.at(t).fx[c])
 }
 
 // Quote is exchange x's bid and ask for ADA in currency c at t, in units of
@@ -68,7 +80,7 @@ func (p *Path) Quote(x, c int, t sched.Time) (bid, ask float64, ok bool) {
 		return 0, 0, false
 	}
 	s := p.c.at(t)
-	mid := math.Exp(s.ada - s.fx[c] + s.basis[x])
+	mid := math.Exp(p.px.log(p.c.step0(t)) - s.fx[c] + s.basis[x])
 	half := p.c.m.Exchanges[x].Spread / 2
 	return mid * (1 - half), mid * (1 + half), true
 }

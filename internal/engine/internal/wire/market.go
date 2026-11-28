@@ -9,6 +9,21 @@ type Quote struct {
 	Venues []VenueQuote `json:"venues"`
 }
 
+// Price is the body of a Price decision: ADA/USD's move to Step, recorded
+// for every step whose predecessor had trades. Buy and Sell are the ADA
+// the wallets' orders bought and sold in the step before; Impact is the
+// log move their net flow made and Pull the fundamental's, beside the
+// exogenous walk's (internal/market). ADA is ADA/USD at Step. Replaying the
+// flows onto the seed's walk reproduces every quote.
+type Price struct {
+	Step   int     `json:"step"`
+	ADA    float64 `json:"ada"`
+	Buy    float64 `json:"buy"`
+	Sell   float64 `json:"sell"`
+	Impact float64 `json:"impact"`
+	Pull   float64 `json:"pull"`
+}
+
 // Mid is one currency's mid rate.
 type Mid struct {
 	Currency string  `json:"currency"`

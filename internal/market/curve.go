@@ -19,9 +19,10 @@ const block = 64
 // now and one birth window back.
 const cached = 4
 
-// point is the state of every path after some steps.
+// point is the state of every exogenous path after some steps.
 type point struct {
-	// ada is log ADA/USD.
+	// ada is the exogenous walk of log ADA/USD; the price (price) adds the
+	// wallets' feedback to its moves.
 	ada float64
 	// bull is the ADA drift regime.
 	bull bool
@@ -70,10 +71,13 @@ func newCurve(seed rng.Seed, m profile.Markets) *curve {
 }
 
 // at is the state at time t: after floor(t/step) steps.
-func (c *curve) at(t sched.Time) point {
-	k := int(max(0, t) / c.stepMs)
-	return c.block(k / block)[k%block]
-}
+func (c *curve) at(t sched.Time) point { return c.point(c.step0(t)) }
+
+// step0 is the step time t falls in.
+func (c *curve) step0(t sched.Time) int { return int(max(0, t) / c.stepMs) }
+
+// point is the state after k steps.
+func (c *curve) point(k int) point { return c.block(k / block)[k%block] }
 
 // block returns block i's points, computing the checkpoints up to it.
 func (c *curve) block(i int) []point {
@@ -110,7 +114,8 @@ func (c *curve) walk(i int, from point) []point {
 
 // step moves the state after k steps to the state after k+1. Its draws are
 // step k's own stream, in a fixed order: ADA, regime, jumps, each currency,
-// each exchange.
+// each exchange. Log ADA takes no -Vol²/2 term: it is the exogenous part of
+// a log price that is driftless without regime and flow (profile.ADAPath).
 func (c *curve) step(k int, s point) point {
 	r := c.seed.Derive(strconv.Itoa(k)).Rand()
 	a := c.m.ADA
@@ -119,7 +124,7 @@ func (c *curve) step(k int, s point) point {
 		drift = -drift
 	}
 	next := point{
-		ada:   s.ada + (drift-a.Vol*a.Vol/2)*c.dt + a.Vol*math.Sqrt(c.dt)*r.NormFloat64(),
+		ada:   s.ada + drift*c.dt + a.Vol*math.Sqrt(c.dt)*r.NormFloat64(),
 		bull:  s.bull != (r.Float64() < 1-math.Exp(-a.RegimeRate*c.dt)),
 		fx:    make([]float64, len(s.fx)),
 		basis: make([]float64, len(s.basis)),

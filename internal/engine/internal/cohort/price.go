@@ -1,0 +1,86 @@
+package cohort
+
+import (
+	"fmt"
+
+	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
+	"github.com/chrisguiney/cardano-continuum/internal/market"
+	"github.com/chrisguiney/cardano-continuum/internal/profile"
+	"github.com/chrisguiney/cardano-continuum/internal/sched"
+)
+
+// Price is ADA/USD as the engine moves it (market.Price): advanced to
+// every event, filled with every submitted trade, logged as Price records
+// and snapshotted. Without a market every method does nothing.
+type Price struct {
+	// px is the market's price; nil when off.
+	px *market.Price
+	// emit logs the Price records.
+	emit Emitter
+}
+
+func newPrice(m *Market, emit Emitter) *Price {
+	if !m.On() {
+		return &Price{emit: emit}
+	}
+	return &Price{
+		px:   m.path.Price(),
+		emit: emit,
+	}
+}
+
+// Advance moves ADA/USD to at's step, logging a Price record for each
+// step a trade moved. The engine calls it before every event, so whatever
+// reads the market at at reads the price quoted for at's step.
+func (p *Price) Advance(at sched.Time) {
+	if p.px == nil {
+		return
+	}
+
+	for _, mv := range p.px.Advance(at) {
+		p.emit.Emit(at, wire.KindPrice, 0, wire.Price{
+			Step:   mv.Step,
+			ADA:    mv.ADA,
+			Buy:    mv.Buy,
+			Sell:   mv.Sell,
+			Impact: mv.Impact,
+			Pull:   mv.Pull,
+		})
+	}
+}
+
+// Fill adds a submitted exchange trade to at's flow: a buy's gross ADA
+// (what the wallet bought, the withdrawal fee included), or a sale's.
+// Other intents add nothing.
+func (p *Price) Fill(at sched.Time, pd *wire.Pending) {
+	if p.px == nil || pd.Order == nil {
+		return
+	}
+	buy := pd.Kind == string(profile.IntentBuyADA)
+	gross := pd.Amount
+	if buy {
+		gross += pd.Order.Fee
+	}
+	p.px.Fill(at, buy, float64(gross)/lovelace)
+}
+
+// Save is ADA/USD's state, the price's snapshot section; nil without a
+// market.
+func (p *Price) Save() *market.State {
+	if p.px == nil {
+		return nil
+	}
+	s := p.px.Save()
+	return &s
+}
+
+// Load sets ADA/USD's state to a snapshot's.
+func (p *Price) Load(s *market.State) error {
+	switch {
+	case p.px == nil && s == nil:
+		return nil
+	case p.px == nil || s == nil:
+		return fmt.Errorf("engine: snapshot has price state %v, run has a market %v", s != nil, p.px != nil)
+	}
+	return p.px.Load(*s)
+}

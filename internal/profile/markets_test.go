@@ -106,6 +106,10 @@ func TestMarketsRejects(t *testing.T) {
 		"currency revert":  "  currencies: [{code: USD, share: 1, usd: 1, reversion: -1}]\n",
 		"currency drift":   "  currencies: [{code: USD, share: 1, usd: 1, drift: .nan}]\n",
 		"drift scale":      "  fx: {drift_scale: -1}\n",
+		"depth":            "  ada: {depth: -1}\n",
+		"impact":           "  ada: {impact: -0.1}\n",
+		"kappa":            "  ada: {kappa: .inf}\n",
+		"trend":            "  ada: {trend: .nan}\n",
 	} {
 		if _, err := ParseFile(strings.NewReader(marketsHead + "markets:\n" + body)); err == nil {
 			t.Errorf("%s: parsed", name)
@@ -249,5 +253,24 @@ func TestFXOfFallsBack(t *testing.T) {
 	vol, drift, rev = m.FXOf(Currency{Vol: 0.3, Drift: -0.2, Reversion: 4})
 	if vol != 0.3 || drift != -0.1 || rev != 4 {
 		t.Fatalf("own = %v %v %v, want drift scaled by 0.5", vol, drift, rev)
+	}
+}
+
+// The price's feedback terms default to the documented values, and an
+// explicit zero impact or kappa is kept: zero impact is an exogenous path,
+// zero kappa a price with no fundamental.
+func TestMarketsFeedbackDefaults(t *testing.T) {
+	d := DefaultMarkets().ADA
+	if d.Depth <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
+		t.Fatalf("defaults %+v: want depth, impact and kappa positive, symmetric jumps", d)
+	}
+
+	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {impact: 0, kappa: 0, trend: 0.1}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := f.Markets.ADA
+	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.Depth != d.Depth {
+		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth defaulted", a)
 	}
 }

@@ -244,20 +244,12 @@ func TestDeterminismMarkets(t *testing.T) {
 	ref.run(until, 15, func(int) bool { hooks++; return false })
 	want := ref.logBytes()
 
-	path := market.New(cfg.Seed, *cfg.Markets)
 	var quotes []sched.Time
-	for _, rec := range logRecords(t, ref.log) {
-		if rec.Kind != KindQuote {
-			continue
+	for _, q := range replayQuotes(t, cfg, logRecords(t, ref.log)) {
+		if len(q.Mids) != len(cfg.Markets.Currencies) || len(q.Venues) < len(cfg.Markets.Exchanges) {
+			t.Fatalf("quote at %d: %+v", q.at, q)
 		}
-		var q Quote
-		if err := eventlog.Decode(rec.Body, &q); err != nil {
-			t.Fatal(err)
-		}
-		if q.ADA != path.ADA(rec.At) || len(q.Mids) != len(cfg.Markets.Currencies) || len(q.Venues) < len(cfg.Markets.Exchanges) {
-			t.Fatalf("quote at %d: %+v", rec.At, q)
-		}
-		quotes = append(quotes, rec.At)
+		quotes = append(quotes, q.at)
 	}
 	if !slices.Equal(quotes, []sched.Time{60_000, 120_000, 180_000}) {
 		t.Fatalf("quotes at %v, want every 60s", quotes)
@@ -332,6 +324,22 @@ func TestDeterminismMarketsTrades(t *testing.T) {
 	if sides["buy"] == 0 || sides["sell"] == 0 {
 		t.Fatalf("trades settled %v, want buys and sells", sides)
 	}
+
+	var buy, sell float64
+	for _, rec := range logRecords(t, w.log) {
+		if rec.Kind != KindPrice {
+			continue
+		}
+		var pr Price
+		if err := eventlog.Decode(rec.Body, &pr); err != nil {
+			t.Fatal(err)
+		}
+		buy, sell = buy+pr.Buy, sell+pr.Sell
+	}
+	if !(buy > 0 && sell > 0) {
+		t.Fatalf("price records carry $%.2f bought, $%.2f sold: want the trades' flow", buy, sell)
+	}
+	replayQuotes(t, cfg, logRecords(t, w.log))
 	if n := countKinds(t, w.log)["Finding"]; n > 0 {
 		t.Fatalf("the oracle raised %d findings in a markets run", n)
 	}
@@ -438,4 +446,49 @@ func TestDeterminismHumans(t *testing.T) {
 	if s := r.Summary(); s.Fiat != s.Fiat0+flow || kinds[KindIncome] == 0 || kinds[KindInvested] == 0 {
 		t.Fatalf("fiat %d, want start %d + flows %d; records %v", s.Fiat, s.Fiat0, flow, kinds)
 	}
+}
+
+// quoteAt is a Quote record's body and time.
+type quoteAt struct {
+	Quote
+	// at is the record's time.
+	at sched.Time
+}
+
+// replayQuotes rebuilds ADA/USD from the log alone, the seed's walk moved
+// by each Price record's flow, and requires every Quote record to quote
+// it: the log carries every input the endogenous price depends on.
+func replayQuotes(t *testing.T, cfg Config, recs []eventlog.Record) []quoteAt {
+	t.Helper()
+	path := market.New(cfg.Seed, *cfg.Markets)
+	px := path.Price()
+	step := sched.Time(cfg.Markets.Step * 1000)
+	var out []quoteAt
+
+	for _, rec := range recs {
+		switch rec.Kind {
+		case KindPrice:
+			var pr Price
+			if err := eventlog.Decode(rec.Body, &pr); err != nil {
+				t.Fatal(err)
+			}
+			at := sched.Time(pr.Step-1) * step
+			px.Advance(at)
+			px.Fill(at, true, pr.Buy)
+			px.Fill(at, false, pr.Sell)
+			if px.Advance(at + step); path.ADA(at+step) != pr.ADA {
+				t.Fatalf("price record %+v, replayed %v", pr, path.ADA(at+step))
+			}
+		case KindQuote:
+			var q Quote
+			if err := eventlog.Decode(rec.Body, &q); err != nil {
+				t.Fatal(err)
+			}
+			if px.Advance(rec.At); q.ADA != path.ADA(rec.At) {
+				t.Fatalf("quote at %d: ADA %v, replayed %v", rec.At, q.ADA, path.ADA(rec.At))
+			}
+			out = append(out, quoteAt{Quote: q, at: rec.At})
+		}
+	}
+	return out
 }

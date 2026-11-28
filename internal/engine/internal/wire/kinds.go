@@ -21,6 +21,7 @@ const (
 	KindDeployed     = "Deployed"
 	KindProtocol     = "Protocol"
 	KindQuote        = "Quote"
+	KindPrice        = "Price"
 	KindTraded       = "Traded"
 	KindTreasury     = "Treasury"
 	// KindHumanBorn and KindHumanLeft are a human's founding and leaving,
@@ -40,7 +41,7 @@ func DecisionKinds() []string {
 	return []string{
 		KindSpawned, KindTransition, KindIntentChosen, KindSubmitted, KindSkipped, KindReleased,
 		KindConfirmed, KindRefused, KindGaveUp, KindRefill, KindGuarded, KindPoolTier, KindRepair,
-		KindIncident, KindControlled, KindImageChange, KindDeployed, KindProtocol, KindQuote, KindTraded,
+		KindIncident, KindControlled, KindImageChange, KindDeployed, KindProtocol, KindQuote, KindPrice, KindTraded,
 		KindTreasury, KindHumanBorn, KindHumanLeft, KindIncome, KindExpense, KindEmployment, KindInvested,
 	}
 }

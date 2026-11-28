@@ -37,6 +37,7 @@ func bodies() map[string]any {
 		KindImageChange:    &ImageChange{},
 		KindDeployed:       &Deployed{},
 		KindQuote:          &Quote{},
+		KindPrice:          &Price{},
 		KindTraded:         &Traded{},
 		KindAttack:         &Attack{},
 		KindProtocol:       &Protocol{},

@@ -13,6 +13,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/market"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
 )
 
@@ -40,6 +41,7 @@ type (
 	ProposalDigest  = wire.ProposalDigest
 	Fork            = wire.Fork
 	Quote           = wire.Quote
+	Price           = wire.Price
 	Mid             = wire.Mid
 	Traded          = wire.Traded
 	HumanBorn       = wire.HumanBorn
@@ -82,6 +84,7 @@ const (
 	KindProtocol     = wire.KindProtocol
 	KindTreasury     = wire.KindTreasury
 	KindQuote        = wire.KindQuote
+	KindPrice        = wire.KindPrice
 	KindTraded       = wire.KindTraded
 	KindHumanBorn    = wire.KindHumanBorn
 	KindHumanLeft    = wire.KindHumanLeft
@@ -110,7 +113,7 @@ func DecisionKinds() []string { return wire.DecisionKinds() }
 func Digest(blockCbor []byte) ([]byte, error) { return wire.Digest(blockCbor) }
 
 // snapshotVersion is bumped whenever snapshot's shape changes.
-const snapshotVersion = 15
+const snapshotVersion = 16
 
 // snapshotHumanless is the last snapshot version without humans: it loads
 // as a run whose wallets are their own owners.
@@ -119,7 +122,7 @@ const snapshotHumanless = 11
 // logFormat is the version of the engine's input and decision bodies. It is
 // part of the log header's genesis fingerprint, so a log written in another
 // format is refused at the header rather than failing on its first body.
-const logFormat = 11
+const logFormat = 12
 
 // snapshot is the engine state in canonical form, every slice sorted so
 // equal states encode to equal bytes. It is one section per component, in
@@ -133,6 +136,9 @@ type snapshot struct {
 	Market pace.Market `json:"market"`
 	// Contracts is the deployed contracts and the next deployment.
 	Contracts intent.State `json:"contracts"`
+	// Price is ADA/USD's state, which the wallets' trades move; nil
+	// without a market.
+	Price *market.State `json:"price,omitempty"`
 	// Steer is the operator controls and upgrade waves.
 	Steer steer.Saved `json:"steer"`
 	// Floor is the pool plan and pod state.

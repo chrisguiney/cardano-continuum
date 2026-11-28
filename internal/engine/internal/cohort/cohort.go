@@ -121,6 +121,8 @@ type Cohort struct {
 	Idents *Idents
 	// Market is the ADA market the wallets trade in.
 	Market *Market
+	// Price is ADA/USD as the wallets' trades move it.
+	Price *Price
 	// Desk is the wallets' positions and trades on it.
 	Desk *Desk
 	// People is the humans who own the wallets.
@@ -148,6 +150,7 @@ func New(sp Spec, v Env) *Cohort {
 		Births: &Births{life: l, seed: sp.Seed, sched: v.Sched, emit: v.Emit},
 		Idents: &Idents{r: r, proposer: sp.Proposer, att: v.Att, chain: v.Chain, desk: desk, money: mo},
 		Market: m,
+		Price:  newPrice(m, v.Emit),
 		Desk:   desk,
 	}
 }

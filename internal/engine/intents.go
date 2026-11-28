@@ -76,6 +76,7 @@ func (s starter) start(ctx context.Context, at sched.Time, p *wire.Pending) (str
 		}
 	}
 	e.pc.Excite(at)
+	e.co.Price.Fill(at, p)
 	e.in.Submitted(at, p, built, inputs)
 	return "", e.adv.React(ctx, at, p, built.Fee)
 }

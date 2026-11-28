@@ -75,8 +75,8 @@ func foldDecision(p *Projection, r eventlog.Record) error {
 	switch r.Kind {
 	case oracle.KindFinding:
 		return p.findings.Load(r)
-	case engine.KindQuote, engine.KindHumanBorn, engine.KindHumanLeft, engine.KindIncome, engine.KindExpense, engine.KindEmployment:
-		// A Quote is the market's and the household records a human's
+	case engine.KindQuote, engine.KindPrice, engine.KindHumanBorn, engine.KindHumanLeft, engine.KindIncome, engine.KindExpense, engine.KindEmployment:
+		// A Quote and a Price are the market's and the household records a human's
 		// (internal/httpapi/people), not an actor's.
 		return nil
 	case engine.KindSpawned:

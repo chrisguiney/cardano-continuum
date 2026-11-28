@@ -41,12 +41,23 @@ type Markets struct {
 	Deaths DeathResponse `yaml:"deaths"`
 }
 
-// ADAPath is a regime-switching log random walk with jumps: per step of dt
-// hours, log rate moves by (Drift*regime - Vol²/2) dt + Vol √dt z, regime
-// is +1 (bull) or -1 (bear) and flips at RegimeRate per hour, and jumps of
-// log size N(JumpMean, JumpSD) arrive at JumpRate per hour.
+// ADAPath is ADA/USD: an exogenous regime-switching log random walk with
+// jumps, plus the feedback of the wallets' own trades. Per step of dt
+// hours, log rate moves by
+//
+//	(Drift*regime + Kappa*(ln F - ln P)) dt + Vol √dt z + jumps + Impact*tanh(flow/Depth)
+//
+// where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
+// jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, F is
+// the fundamental (Start trending at Trend per hour) and flow is the ADA
+// the wallets bought less what they sold in the step before. Flow and
+// Depth are in ADA: a book's USD depth scales with the price, so this is
+// USD flow over a USD depth that moves with the price. There
+// is no -Vol²/2 term: ln P, not P, is driftless without regime and flow, so
+// the median price holds its level instead of decaying at Vol²/2 an hour.
+// internal/market implements it; lab/price.ipynb derives its dynamics.
 type ADAPath struct {
-	// Start is ADA/USD at time zero.
+	// Start is ADA/USD at time zero, and the fundamental's starting level.
 	Start float64 `yaml:"start"`
 	// Vol is the volatility per √hour.
 	Vol float64 `yaml:"vol"`
@@ -56,9 +67,33 @@ type ADAPath struct {
 	RegimeRate float64 `yaml:"regime_rate"`
 	// JumpRate is jumps per hour.
 	JumpRate float64 `yaml:"jump_rate"`
-	// JumpMean and JumpSD are a jump's log size.
+	// JumpMean is a jump's mean log size; 0 makes jumps symmetric.
 	JumpMean float64 `yaml:"jump_mean"`
-	JumpSD   float64 `yaml:"jump_sd"`
+	// JumpSD is a jump's log size spread.
+	JumpSD float64 `yaml:"jump_sd"`
+	// Depth is the ADA of one step's net flow that moves log rate by
+	// Impact. Flow saturates through tanh, so no step moves it by more than
+	// Impact. Scale it with the population's trade volume.
+	Depth float64 `yaml:"depth"`
+	// Impact is the log move one Depth of net buying makes; 0 leaves the
+	// path exogenous. Nil takes the default, so 0 can be set.
+	Impact *float64 `yaml:"impact"`
+	// Kappa is the pull of log rate back to the fundamental per hour; 0 is
+	// no fundamental. Nil takes the default, so 0 can be set.
+	Kappa *float64 `yaml:"kappa"`
+	// Trend is the fundamental's log drift per hour.
+	Trend float64 `yaml:"trend"`
+}
+
+// Feedback is the impact and kappa, zero where unset.
+func (a ADAPath) Feedback() (impact, kappa float64) {
+	if a.Impact != nil {
+		impact = *a.Impact
+	}
+	if a.Kappa != nil {
+		kappa = *a.Kappa
+	}
+	return impact, kappa
 }
 
 // FXPath moves each currency's USD rate as a log Ornstein-Uhlenbeck
@@ -157,6 +192,18 @@ type DeathResponse struct {
 
 const ada = 1_000_000
 
+// The price feedback's defaults (ADAPath), synthetic, not fitted: sized so
+// the default population's busiest steps move ADA by a few percent and a
+// crash's dip buying recovers it within run hours; lab/price.ipynb derives
+// the half-life they give.
+const (
+	defaultDepth  = 2000
+	defaultImpact = 0.01
+	defaultKappa  = 0.5
+)
+
+func ptr(v float64) *float64 { return &v }
+
 // DefaultMarkets is the market a bare markets section gets.
 func DefaultMarkets() Markets {
 	snap := LoadSnapshot()
@@ -171,7 +218,17 @@ func DefaultMarkets() Markets {
 
 	return Markets{
 		Step: 10, QuoteEvery: 60,
-		ADA:        ADAPath{Start: snap.ADA.USD, Vol: 0.8, Drift: 0.4, RegimeRate: 2, JumpRate: 3, JumpMean: -0.02, JumpSD: 0.08},
+		ADA: ADAPath{
+			Start:      snap.ADA.USD,
+			Vol:        0.8,
+			Drift:      0.4,
+			RegimeRate: 2,
+			JumpRate:   3,
+			JumpSD:     0.08,
+			Depth:      defaultDepth,
+			Impact:     ptr(defaultImpact),
+			Kappa:      ptr(defaultKappa),
+		},
 		FX:         FXPath{Vol: 0.02, Reversion: 1, DriftScale: 0.2},
 		Currencies: cs,
 		Exchanges: []Exchange{
@@ -219,6 +276,13 @@ func (m Markets) fill() Markets {
 	or(&m.ADA.JumpRate, d.ADA.JumpRate)
 	or(&m.ADA.JumpMean, d.ADA.JumpMean)
 	or(&m.ADA.JumpSD, d.ADA.JumpSD)
+	or(&m.ADA.Depth, d.ADA.Depth)
+	if m.ADA.Impact == nil {
+		m.ADA.Impact = d.ADA.Impact
+	}
+	if m.ADA.Kappa == nil {
+		m.ADA.Kappa = d.ADA.Kappa
+	}
 	or(&m.FX.Vol, d.FX.Vol)
 	or(&m.FX.Reversion, d.FX.Reversion)
 	or(&m.FX.DriftScale, d.FX.DriftScale)
@@ -257,6 +321,7 @@ func (m Markets) validate() error {
 	}{
 		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.vol", m.ADA.Vol},
 		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
+		{"ada.depth", m.ADA.Depth}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
 		{"venue.loyalty", m.Venue.Loyalty}, {"venue.noise", m.Venue.Noise}, {"births.window", m.Births.Window},
 		{"births.min", m.Births.Min},
@@ -268,8 +333,11 @@ func (m Markets) validate() error {
 	if m.Step <= 0 || m.QuoteEvery < m.Step {
 		return fieldErr("markets.quote_every", "must be at least step (%s), got %s", ff(m.Step), ff(m.QuoteEvery))
 	}
-	if math.IsNaN(m.ADA.Drift) || math.IsNaN(m.ADA.JumpMean) || math.IsNaN(m.Births.Beta) {
-		return fieldErr("markets", "drift, jump_mean and births.beta must be numbers")
+	if math.IsNaN(m.ADA.Drift) || math.IsNaN(m.ADA.JumpMean) || math.IsNaN(m.Births.Beta) || math.IsNaN(m.ADA.Trend) || math.IsInf(m.ADA.Trend, 0) {
+		return fieldErr("markets", "drift, jump_mean, ada.trend and births.beta must be numbers")
+	}
+	if !(m.ADA.Depth > 0) {
+		return fieldErr("markets.ada.depth", "must be > 0, got %s", ff(m.ADA.Depth))
 	}
 	if !(m.Extra >= 0 && m.Extra < 1) {
 		return fieldErr("markets.extra", "must be in [0, 1), got %s", ff(m.Extra))

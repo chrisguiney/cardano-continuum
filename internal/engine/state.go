@@ -65,6 +65,10 @@ func Restore(cfg Config, raw []byte) (*Engine, error) {
 		return nil, err
 	}
 
+	// Before the cohort: a revived wallet reads the price at its birth.
+	if err := e.co.Price.Load(s.Price); err != nil {
+		return nil, err
+	}
 	e.st.Load(s.Steer)
 	e.fl.Load(s.Floor)
 	e.co.People.Load(s.Cohort.Humans)

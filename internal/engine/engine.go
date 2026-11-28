@@ -260,6 +260,7 @@ func (e *Engine) Snapshot() ([]byte, error) {
 		Contracts: e.in.Save(),
 		Steer:     e.st.Save(),
 		Floor:     e.fl.Save(),
+		Price:     e.co.Price.Save(),
 		Cohort:    cohortRec{Actors: actors, Births: births, Quote: e.co.Market.Save(), Humans: e.co.People.Save()},
 		RefillAt:  e.fc.Save(),
 		Attack:    attackRec{Charges: charges, Contested: contested, Sandwiches: sandwiches},
@@ -403,6 +404,7 @@ func (e *Engine) tick(ctx context.Context, t sched.Time) error {
 }
 
 func (e *Engine) run(ctx context.Context, at sched.Time, ev clock.Event) error {
+	e.co.Price.Advance(at)
 	switch ev.Kind {
 	case clock.Birth:
 		e.co.Births.Run(at, ev.Birth)

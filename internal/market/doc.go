@@ -1,13 +1,20 @@
 // Package market is the ADA market a run's wallets trade in: an ADA/USD
-// path, each currency's USD rate, and each exchange's quotes, as pure
-// functions of the run seed and simulated time, with the draws a wallet
-// makes against them (its currencies, its venue). The population's own
-// trades do not move the paths: they are exogenous, so a birth stream can
-// thin against them and a restore recomputes them instead of storing them.
+// price, each currency's USD rate, and each exchange's quotes, with the
+// draws a wallet makes against them (its currencies, its venue).
 //
-// Every path moves once per profile.Markets.Step and is constant in
-// between. Step k's draws come from seed.Derive("market", k), so the value
-// at a time depends on nothing but the seed, the parameters and the time,
-// whatever order the times are read in. A Path memoises checkpoints; it is
-// not safe for concurrent use.
+// The currencies' rates, the exchanges' bases and the exogenous part of
+// ADA/USD (a regime-switching walk with jumps) are pure functions of the
+// run seed and simulated time: they move once per profile.Markets.Step,
+// step k's draws come from seed.Derive("market", k), and a Path memoises
+// checkpoints of them. ADA/USD itself is engine state: each step's net
+// flow of the wallets' trades (Fill) moves the next step's price, as does a
+// weak pull to a fundamental (profile.ADAPath has the equation). The engine
+// advances the price to each event's time (Advance), snapshots it (Save,
+// Load) and logs each move that had flow; models/specs/price-feedback
+// checks the loop and lab/price.ipynb derives its dynamics. A read past the
+// step the engine has reached is a forecast that moves nothing.
+//
+// A Path is not safe for concurrent use.
+//
+//	quote (step k) -> intents and fills (step k) -> flow -> price (step k+1)
 package market

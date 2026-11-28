@@ -80,8 +80,15 @@ markets:
   step: 10
   quote_every: 60
   # ADA/USD: a log random walk whose drift flips between bull and bear,
-  # with downward-leaning jumps. start is ADA/USD in the snapshot dated 2026-11-27.
-  ada: {start: 0.146596, vol: 0.8, drift: 0.4, regime_rate: 2, jump_rate: 3, jump_mean: -0.02, jump_sd: 0.08}
+  # with symmetric jumps, moved by the wallets' own trades. start is ADA/USD
+  # in the snapshot dated 2026-11-27 and the fundamental's starting level.
+  # Each step's net buying (USD bought less sold) moves log price by
+  # impact * tanh(flow / depth): depth is the USD that moves it by impact,
+  # so scale depth with the population's trade volume. kappa pulls log
+  # price back to the fundamental per hour (0: none) and trend is the
+  # fundamental's log drift per hour. lab/price.ipynb derives the recovery
+  # these give.
+  ada: {start: 0.146596, vol: 0.8, drift: 0.4, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.08, depth: 2000, impact: 0.01, kappa: 0.5, trend: 0}
   # The fallback for a currency that sets no vol or reversion of its own;
   # drift_scale multiplies each currency's yearly drift down to a run's span.
   fx: {vol: 0.02, reversion: 1, drift_scale: 0.2}
