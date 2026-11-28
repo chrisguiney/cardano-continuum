@@ -158,7 +158,11 @@ func TestPlanParamsIgnoresStakeMovedAfterEnactment(t *testing.T) {
 	t.Parallel()
 	g := newGovChain(t, 800, 200)
 	change := chain.GovID{Tx: txHash(10)}
-	g.block(101, chain.Tx{
+	// The seat's vote counts only once its hot key is authorised.
+	auth := chain.Tx{Hash: txHash(9), Certs: []common.Certificate{
+		&common.AuthCommitteeHotCertificate{ColdCredential: cred(40), HotCredential: cred(50)},
+	}}
+	g.block(101, auth, chain.Tx{
 		Hash:      txHash(10),
 		Proposals: []chain.Proposal{{ID: change, Type: "parameter_change"}},
 		Votes: []chain.Vote{

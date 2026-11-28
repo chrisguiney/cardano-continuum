@@ -186,7 +186,7 @@ reasons TLC prints:
   `committeeAccepts` now is, with `chain.Config.CommitteeMinSize` (the
   engine passes its committee size, as the genesis sets `ccMinSize`) and
   `CommitteeTerm`. `TestCommitteeTallyIsAcceptedByCC`
-  (`internal/chain/committee_test.go`) fails on `committeePasses` for the
+  (`internal/chain/gov_test.go`) fails on `committeePasses` for the
   minimum size, an unauthorised seat and an ended term.
 - **The view does not see committee changes** (the Env Bug configs). It
   records hot keys by book (`chain/certs.go` `authHot`) and ignores
