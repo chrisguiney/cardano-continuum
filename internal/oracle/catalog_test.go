@@ -87,7 +87,8 @@ func newWorld(t testing.TB) *world {
 		script: redeemerScript(t), funds: c.UtxosAt(alice.Address())}
 }
 
-// newChain is a fake chain funding addr. Two chains made from it are equal
+// newChain is a fake chain funding addr, enough for a proposal's deposit,
+// under the devnet constitution's guardrail. Two chains made from it are equal
 // block for block until they are handed different transactions.
 func newChain(t testing.TB, addr common.Address) *fakechain.Chain {
 	t.Helper()
@@ -97,7 +98,8 @@ func newChain(t testing.TB, addr common.Address) *fakechain.Chain {
 	}
 	c, err := fakechain.New(fakechain.Config{
 		Slots: slots, K: k, BlockEvery: 2,
-		Genesis: []fakechain.GenesisOutput{{Address: addr, Lovelace: 1_000_000_000}},
+		Genesis:   []fakechain.GenesisOutput{{Address: addr, Lovelace: 300_000_000_000}},
+		Guardrail: new(build.Guardrail.Hash()),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +146,16 @@ func (wd *world) prepare(t *testing.T) {
 	}
 	wd.land(t, lock.Tx)
 	wd.locked = lock.Outputs[0]
+
+	// A proposal's deposit returns to a registered reward account.
+	reg, err := wd.b.Stake().RegisterStake(context.Background(), wd.w, wd.spend())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := wd.send(reg.Tx); o.Verdict != submit.Accepted {
+		t.Fatalf("register stake: %+v", o)
+	}
+	wd.land(t, reg.Tx)
 }
 
 func (wd *world) base(t *testing.T, k mistake.Kind) build.Built {
@@ -152,12 +164,19 @@ func (wd *world) base(t *testing.T, k mistake.Kind) build.Built {
 		b   build.Built
 		err error
 	)
-	if mistake.Script(k) {
+	switch {
+	case k == mistake.GuardrailBreach:
+		b, err = wd.b.Gov().Propose(context.Background(), wd.w, build.Proposal{
+			Spend: wd.spend(), Action: build.ActionParameterChange,
+			Change:    &build.ParamChange{Update: conway.ConwayProtocolParameterUpdate{A0: &cbor.Rat{Rat: big.NewRat(1, 4)}}},
+			Guardrail: true,
+		})
+	case mistake.Script(k):
 		b, err = wd.b.Plutus().Unlock(context.Background(), wd.w, build.Unlock{
 			Spend: wd.spend(), Script: wd.script, Locked: wd.locked,
 			Redeemer: common.Datum{Data: data.NewInteger(big.NewInt(7))},
 		})
-	} else {
+	default:
 		b, err = wd.b.Pay(context.Background(), wd.w, build.Payment{
 			Inputs: wd.funds, To: wd.dest, Amount: 5_000_000, TTL: wd.c.Slot() + 1000,
 		})
