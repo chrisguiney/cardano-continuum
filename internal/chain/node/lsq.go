@@ -144,6 +144,15 @@ func govFrom(
 	return out
 }
 
+// guardrailFrom is the constitution's guardrail script hash, nil when it
+// names none (or a hash of the wrong length, which no ledger holds).
+func guardrailFrom(r *localstatequery.ConstitutionResult) *common.Blake2b224 {
+	if len(r.ScriptHash) != common.Blake2b224Size {
+		return nil
+	}
+	return new(common.Blake2b224(r.ScriptHash))
+}
+
 func committeeFrom(r *localstatequery.CommitteeMembersStateResult) map[common.Blake2b224]Member {
 	out := map[common.Blake2b224]Member{}
 	for c, m := range r.Members {

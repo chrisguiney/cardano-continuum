@@ -92,6 +92,11 @@ type Config struct {
 	// Treasury is the treasury's lovelace at genesis, which enacted
 	// treasury withdrawals pay out of. No reserves or fees flow into it.
 	Treasury uint64
+	// Guardrail is the genesis constitution's guardrail script hash, which
+	// every parameter-change and treasury-withdrawal proposal must name as
+	// its policy and run; nil for a constitution without one, whose
+	// proposals name none.
+	Guardrail *common.Blake2b224
 }
 
 // GenesisStake is one genesis pool and the stake credentials delegated to

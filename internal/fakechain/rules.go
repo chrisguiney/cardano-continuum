@@ -73,6 +73,10 @@ const (
 	ProposalDepositIncorrect     Class = "ProposalDepositIncorrect"
 	ProposalReturnAccountMissing Class = "ProposalReturnAccountDoesNotExist"
 	DisallowedVoters             Class = "DisallowedVoters"
+	// InvalidPolicyHash: a parameter change or treasury withdrawal names
+	// a policy other than the constitution's guardrail, or none beside
+	// one (GOV-Propose, actionValid).
+	InvalidPolicyHash Class = "InvalidPolicyHash"
 )
 
 // MempoolFailure is the LEDGER rule's ConwayMempoolFailure, which only a
@@ -144,6 +148,7 @@ var classByError = []errClass{
 	errAs[shelley.WithdrawalFromUnregisteredRewardAccountError](WithdrawalsNotInRewards),
 	errAs[shelley.IncorrectWithdrawalAmountError](WithdrawalsNotInRewards),
 	errAs[conway.WithdrawalNotDelegatedToDRepError](WdrlNotDelegatedToDRep),
+	errAs[conway.InvalidGuardrailsScriptHashError](InvalidPolicyHash),
 }
 
 type errClass struct {

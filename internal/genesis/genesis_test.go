@@ -18,6 +18,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 	"github.com/blinklabs-io/gouroboros/ledger/shelley"
 
+	"github.com/chrisguiney/cardano-continuum/internal/contract"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/rng"
 )
@@ -374,8 +375,21 @@ func TestCommitteeAndConstitution(t *testing.T) {
 	if len(cg.InitialDReps) != 0 {
 		t.Errorf("initial dreps = %d, want a DRep-less start", len(cg.InitialDReps))
 	}
+	gr, _ := contract.Named("guardrail")
+	if cg.Constitution.Script != hex.EncodeToString(gr.Hash[:]) {
+		t.Errorf("constitution guardrail script = %q, want the guardrail %x", cg.Constitution.Script, gr.Hash)
+	}
+
+	s.Guardrail = false
+	b, err = Render(s, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cg, err = conway.NewConwayGenesisFromReader(bytes.NewReader(b.Conway)); err != nil {
+		t.Fatal(err)
+	}
 	if cg.Constitution.Script != "" {
-		t.Errorf("constitution guardrail script = %q, want none", cg.Constitution.Script)
+		t.Errorf("constitution without a guardrail names script %q", cg.Constitution.Script)
 	}
 }
 

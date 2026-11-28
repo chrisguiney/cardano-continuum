@@ -51,6 +51,10 @@ type Spec struct {
 	CostModelLen [numLanguages]int
 	// Allow lists the inconsistencies this devnet carries on purpose.
 	Allow Allow
+	// Guardrail makes the constitution name the guardrail validator
+	// (internal/contract) as its proposal policy, which parameter changes
+	// and treasury withdrawals must then name and run.
+	Guardrail bool
 }
 
 // Default is a Conway PV10 devnet with 500-slot epochs of 1 s slots, k=5,
@@ -69,6 +73,7 @@ func Default() Spec {
 		FaucetLovelace:   1_000_000_000_000_000,
 		Committee:        3,
 		ProtocolVersion:  [2]uint{10, 0},
+		Guardrail:        true,
 		PoolHost:         "pool-%d",
 		PoolPort:         3001,
 		TxExUnits:        mainnetTxExUnits,

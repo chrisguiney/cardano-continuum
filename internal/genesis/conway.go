@@ -4,8 +4,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
+	"github.com/blinklabs-io/gouroboros/ledger/common"
+
+	"github.com/chrisguiney/cardano-continuum/internal/contract"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 )
+
+// guardrail is the hash of the guardrail validator a constitution with one
+// names.
+var guardrail = func() common.Blake2b224 {
+	v, ok := contract.Named("guardrail")
+	if !ok {
+		panic("genesis: no guardrail validator in the contract registry")
+	}
+	return v.Hash
+}()
 
 // committeeExpiry is the epoch at which genesis committee members expire:
 // far enough that a devnet never reaches it.
@@ -36,13 +49,16 @@ type committeeDoc struct {
 	} `json:"threshold"`
 }
 
-// constitutionDoc has no guardrail script, so parameter-change and
-// treasury proposals need no script witness on a devnet.
+// constitutionDoc is the genesis constitution. Script, when set, is the
+// hex hash of its guardrail script, which parameter-change and treasury
+// proposals must name as their policy (cardano-ledger ConwayGenesis
+// ToJSON, "script").
 type constitutionDoc struct {
 	Anchor struct {
 		DataHash string `json:"dataHash"`
 		URL      string `json:"url"`
 	} `json:"anchor"`
+	Script string `json:"script,omitempty"`
 }
 
 type drepThresholds struct {
@@ -107,5 +123,8 @@ func renderConway(s Spec, k *keys.Store) ([]byte, error) {
 	d.CommitteeDoc.Members = members
 	d.CommitteeDoc.Threshold.Numerator, d.CommitteeDoc.Threshold.Denominator = 2, 3
 	d.Constitution.Anchor.DataHash = "0000000000000000000000000000000000000000000000000000000000000000"
+	if s.Guardrail {
+		d.Constitution.Script = hex.EncodeToString(guardrail[:])
+	}
 	return marshal(d)
 }

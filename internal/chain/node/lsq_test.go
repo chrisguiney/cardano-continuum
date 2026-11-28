@@ -109,3 +109,14 @@ func TestDelegationsFrom(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestGuardrailFrom(t *testing.T) {
+	t.Parallel()
+	h := hash224(9)
+	if got := guardrailFrom(&localstatequery.ConstitutionResult{ScriptHash: h[:]}); got == nil || *got != h {
+		t.Errorf("guardrail %v, want %x", got, h)
+	}
+	if got := guardrailFrom(&localstatequery.ConstitutionResult{}); got != nil {
+		t.Errorf("a constitution without a script gave guardrail %x", *got)
+	}
+}

@@ -104,13 +104,25 @@ func newLedgerView(w *world) *ledgerView {
 		WithTimeToSlot(func(t time.Time) (uint64, error) {
 			return g.SlotAt(sched.Time(t.Sub(start).Milliseconds())), nil
 		}).
-		WithConstitutionValue(&common.Constitution{}).
+		WithConstitutionValue(constitutionOf(w.cfg)).
 		WithGovPurposeRoots(func() (*common.GovPurposeRoots, error) {
 			return &common.GovPurposeRoots{PParamUpdate: lv.certs.enact.root, HardFork: lv.certs.enact.hardFork}, nil
 		}).
 		Build()
 	lv.MockLedgerState = ls
 	return lv
+}
+
+// constitutionOf is the genesis constitution: only its guardrail matters
+// to the rules (GOV-Propose, actionValid, compares a proposal's policy to
+// it; formal-ledger-specifications f8059737f1db,
+// src/Ledger/Conway/Specification/Gov.lagda.md). The fake enacts no
+// NewConstitution action, so it never changes.
+func constitutionOf(cfg Config) *common.Constitution {
+	if cfg.Guardrail == nil {
+		return &common.Constitution{}
+	}
+	return &common.Constitution{ScriptHash: cfg.Guardrail.Bytes()}
 }
 
 // effectsOf returns what certState.apply needs. A proposal can be voted on up

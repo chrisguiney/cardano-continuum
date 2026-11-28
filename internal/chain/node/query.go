@@ -194,6 +194,18 @@ func (q *Querier) Governance(ctx context.Context) (Gov, error) {
 	return govFrom(r.props, r.dreps, r.votes), nil
 }
 
+// Guardrail returns the hash of the node's constitution's guardrail script,
+// nil when it has none.
+func (q *Querier) Guardrail(ctx context.Context) (*common.Blake2b224, error) {
+	r, err := query(ctx, q, "constitution", func(c *localstatequery.Client) (*localstatequery.ConstitutionResult, error) {
+		return c.GetConstitution()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return guardrailFrom(r), nil
+}
+
 // Committee returns the node's constitutional committee by cold credential.
 func (q *Querier) Committee(ctx context.Context) (map[common.Blake2b224]Member, error) {
 	r, err := query(ctx, q, "committee", func(c *localstatequery.Client) (*localstatequery.CommitteeMembersStateResult, error) {
