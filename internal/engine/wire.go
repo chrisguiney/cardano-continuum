@@ -110,7 +110,7 @@ func DecisionKinds() []string { return wire.DecisionKinds() }
 func Digest(blockCbor []byte) ([]byte, error) { return wire.Digest(blockCbor) }
 
 // snapshotVersion is bumped whenever snapshot's shape changes.
-const snapshotVersion = 13
+const snapshotVersion = 14
 
 // snapshotHumanless is the last snapshot version without humans: it loads
 // as a run whose wallets are their own owners.
@@ -119,7 +119,7 @@ const snapshotHumanless = 11
 // logFormat is the version of the engine's input and decision bodies. It is
 // part of the log header's genesis fingerprint, so a log written in another
 // format is refused at the header rather than failing on its first body.
-const logFormat = 10
+const logFormat = 11
 
 // snapshot is the engine state in canonical form, every slice sorted so
 // equal states encode to equal bytes. It is one section per component, in

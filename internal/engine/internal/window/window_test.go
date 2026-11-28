@@ -135,6 +135,30 @@ func TestDigestKeepsParameterChange(t *testing.T) {
 	}
 }
 
+// A proposal's return credential survives the digest, so a replayed view
+// counts the deposit towards the credential's voting stake as it did live.
+func TestDigestKeepsReturn(t *testing.T) {
+	t.Parallel()
+	want := chain.Proposal{ID: chain.GovID{Tx: chain.TxID{9}}, Type: "info", Deposit: 100, Return: common.Blake2b224{3}}
+	raw, err := wire.DigestOf(chain.Block{Txs: []chain.Tx{{Hash: want.ID.Tx, Proposals: []chain.Proposal{want}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var c wire.BlockContent
+	if err := eventlog.Decode(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := viewTx(c.Txs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tx.Proposals[0].Return; got != want.Return {
+		t.Fatalf("return credential %x after the digest, want %x", got[:2], want.Return[:2])
+	}
+}
+
 // A hard fork's predecessor and version survive the digest, so the view
 // ratifies it from a replayed log, and a snapshot keeps the forks it
 // ratified.

@@ -382,6 +382,7 @@ func viewProposal(id chain.GovID, g wire.ProposalDigest) chain.Proposal {
 		GovGroup:    g.GovGroup,
 		Version:     g.Version,
 		Withdrawals: wire.Withdrawals(g.Withdrawals),
+		Return:      g.Return,
 	}
 }
 

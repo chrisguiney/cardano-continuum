@@ -18,6 +18,10 @@ type utxos struct {
 	utxo    map[Ref]common.Utxo
 	owner   map[Ref]population.ActorID
 	balance map[population.ActorID]uint64
+	// staked are the outputs paying an address the book does not name
+	// but staked to a credential it does. No actor owns them, so they are
+	// not in utxo, but they are the credential's stake.
+	staked map[Ref]common.Utxo
 }
 
 func newUtxos(b *Book) utxos {
@@ -26,6 +30,7 @@ func newUtxos(b *Book) utxos {
 		utxo:    map[Ref]common.Utxo{},
 		owner:   map[Ref]population.ActorID{},
 		balance: map[population.ActorID]uint64{},
+		staked:  map[Ref]common.Utxo{},
 	}
 }
 
@@ -33,6 +38,7 @@ func (s utxos) clone() utxos {
 	s.utxo = maps.Clone(s.utxo)
 	s.owner = maps.Clone(s.owner)
 	s.balance = maps.Clone(s.balance)
+	s.staked = maps.Clone(s.staked)
 	return s
 }
 
@@ -102,6 +108,26 @@ func (s *utxos) add(u common.Utxo) bool {
 	return true
 }
 
+// stakeOut keeps u among the staked outputs when the book names the stake
+// credential of its address, recording the change in un.
+func (s *utxos) stakeOut(u common.Utxo, un *undo) {
+	if _, ok := s.book.stake[u.Output.Address().StakeKeyHash()]; !ok {
+		return
+	}
+	r := RefOf(u.Id)
+	remember(&un.staked, s.staked, r)
+	s.staked[r] = u
+}
+
+// unstake drops the staked output at r, if any, recording the change in un.
+func (s *utxos) unstake(r Ref, un *undo) {
+	if _, ok := s.staked[r]; !ok {
+		return
+	}
+	remember(&un.staked, s.staked, r)
+	delete(s.staked, r)
+}
+
 func (s *utxos) remove(r Ref) {
 	u, ok := s.utxo[r]
 	if !ok {
@@ -135,15 +161,26 @@ func (s *utxos) consistent() bool {
 	return maps.Equal(sum, s.balance)
 }
 
-// credStake is the lovelace in tracked outputs per stake credential of the
-// output's address.
+// credStake is the lovelace in tracked and staked outputs per stake
+// credential of the output's address: the UTxO part of the ledger's
+// stakePerCredential (Epoch.lagda.md), which counts an output by its stake
+// credential whatever its payment part.
 func (s *utxos) credStake() map[common.Blake2b224]uint64 {
 	out := map[common.Blake2b224]uint64{}
-	for _, u := range s.utxo {
-		addr := u.Output.Address()
-		if cred := addr.StakeKeyHash(); cred != (common.Blake2b224{}) {
-			out[cred] += u.Output.Amount().Uint64()
+	for _, m := range []map[Ref]common.Utxo{s.utxo, s.staked} {
+		for _, u := range m {
+			if cred := u.Output.Address().StakeKeyHash(); cred != (common.Blake2b224{}) {
+				out[cred] += u.Output.Amount().Uint64()
+			}
 		}
 	}
+	return out
+}
+
+// all is every tracked and staked output, sorted by reference: what a
+// State carries, so a view started from it stakes the same outputs.
+func (s *utxos) all() []common.Utxo {
+	out := append(s.sorted(), slices.Collect(maps.Values(s.staked))...)
+	slices.SortFunc(out, func(a, b common.Utxo) int { return RefOf(a.Id).Compare(RefOf(b.Id)) })
 	return out
 }

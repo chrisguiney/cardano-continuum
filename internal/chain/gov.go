@@ -76,6 +76,10 @@ type Proposal struct {
 	Version *protocol.Version
 	// Withdrawals are a treasury withdrawal's key-hash payees.
 	Withdrawals []Withdrawal
+	// Return is the stake credential of the return address, which the
+	// deposit counts towards while the action is open
+	// (stakeFromGADeposits).
+	Return common.Blake2b224
 }
 
 // ProposalState is a tracked governance action: what it proposes, the
@@ -93,6 +97,8 @@ type ProposalState struct {
 	Version  *protocol.Version
 	// Withdrawals are the Proposal's.
 	Withdrawals []Withdrawal
+	// Return is the Proposal's.
+	Return common.Blake2b224
 	// Enacted is set at the epoch boundary that ratified the action: a
 	// parameter change takes effect there, a hard fork at the next
 	// (Fork.At).
@@ -115,6 +121,8 @@ type proposal struct {
 	version  *protocol.Version
 	// withdrawals are a treasury withdrawal's payees.
 	withdrawals []Withdrawal
+	// ret is the Proposal's Return.
+	ret common.Blake2b224
 	// enacted is set by ratify.
 	enacted bool
 }
@@ -123,6 +131,7 @@ type proposal struct {
 func proposalOf(id GovID, p common.ProposalProcedure) Proposal {
 	typ, pools := actionOf(p.GovAction())
 	prev, gov := changeOf(p.GovAction())
+	ret := p.RewardAccount().StakeKeyHash()
 	if fp, v := forkOf(p.GovAction()); v != nil {
 		return Proposal{
 			ID:      id,
@@ -131,6 +140,7 @@ func proposalOf(id GovID, p common.ProposalProcedure) Proposal {
 			Deposit: p.Deposit(),
 			Prev:    fp,
 			Version: v,
+			Return:  ret,
 		}
 	}
 	return Proposal{
@@ -141,6 +151,7 @@ func proposalOf(id GovID, p common.ProposalProcedure) Proposal {
 		Prev:        prev,
 		GovGroup:    gov,
 		Withdrawals: withdrawalsOf(p.GovAction()),
+		Return:      ret,
 	}
 }
 
@@ -286,6 +297,7 @@ func (g *gov) applyGov(tx Tx, expires uint64, u *undo) bool {
 			govGroup:    p.GovGroup,
 			version:     p.Version,
 			withdrawals: p.Withdrawals,
+			ret:         p.Return,
 		}
 		seen = true
 	}
@@ -397,6 +409,7 @@ func (g *gov) govState() ([]ProposalState, []VoteState) {
 			GovGroup:    p.govGroup,
 			Version:     p.version,
 			Withdrawals: p.withdrawals,
+			Return:      p.ret,
 			Enacted:     p.enacted,
 		})
 	}
@@ -437,6 +450,19 @@ func (g *gov) open(ep uint64) []agenda.ProposalInfo {
 	for _, p := range ps {
 		if p.Expires >= ep && !p.Enacted {
 			out = append(out, agenda.ProposalInfo{ID: agenda.ProposalID(p.ID.String()), Expires: p.Expires, Type: p.Type, Pools: p.Pools})
+		}
+	}
+	return out
+}
+
+// deposits is the deposit of each action open at ep (open), summed by the
+// stake credential of its return address: stakeFromGADeposits
+// (Epoch.lagda.md) over the actions the ledger still holds.
+func (g *gov) deposits(ep uint64) map[common.Blake2b224]uint64 {
+	out := map[common.Blake2b224]uint64{}
+	for _, p := range g.props {
+		if p.expires >= ep && !p.enacted && p.ret != (common.Blake2b224{}) {
+			out[p.ret] += p.deposit
 		}
 	}
 	return out

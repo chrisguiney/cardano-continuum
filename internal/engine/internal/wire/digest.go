@@ -39,6 +39,7 @@ func DigestOf(b chain.Block) ([]byte, error) {
 				GovGroup:    p.GovGroup,
 				Version:     p.Version,
 				Withdrawals: withdrawalDigests(p.Withdrawals),
+				Return:      p.Return,
 			})
 		}
 		d.Withdrawals = withdrawalDigests(tx.Withdrawals)

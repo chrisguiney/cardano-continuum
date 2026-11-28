@@ -199,6 +199,7 @@ func New(cfg Config, s State) (*View, error) {
 			govGroup:    p.GovGroup,
 			version:     p.Version,
 			withdrawals: p.Withdrawals,
+			ret:         p.Return,
 			enacted:     p.Enacted,
 		}
 	}
@@ -216,8 +217,12 @@ func New(cfg Config, s State) (*View, error) {
 		v.votes[voteKey{x.Action, x.Voter}] = x.Choice
 	}
 	v.restoreRoot()
+
+	var none undo
 	for _, u := range s.Utxos {
-		v.add(u)
+		if !v.add(u) {
+			v.stakeOut(u, &none)
+		}
 	}
 	for _, st := range s.Stake {
 		v.stake[st.Cred] = st
@@ -272,28 +277,54 @@ func (v *View) Pools() []agenda.PoolInfo {
 // not passed, by ID.
 func (v *View) OpenProposals() []agenda.ProposalInfo { return v.open(v.Epoch()) }
 
-// VotingPower is the lovelace behind a voter's vote now: for a DRep the
-// stake of every credential that delegates its vote to it, for a pool the
-// stake delegated to the pool. A committee member's vote is one vote, not
-// stake, so it has none, as has a voter the view does not track. Only the
-// outputs the book names count, so this is the power the run's own
-// actors give.
+// VotingPower is the lovelace behind a voter's vote now, as RATIFY counts
+// it (formal-ledger-specifications f8059737f1db, Epoch.lagda.md
+// mkStakeDistrs): for a DRep the voteStake of every credential that
+// delegates its vote to it (VDelegDelegatedStake), for a pool that of every
+// credential delegated to the pool (calculatePoolDelegatedStakeForVoting:
+// delegated stake plus stakeFromGADeposits). A committee member's vote is
+// one vote, not stake, so it has none, as has a voter the view does not
+// track. Only credentials the book names count, so this is the power the
+// run's own actors give; and the pool's is the delegation now, not the
+// mark snapshot's.
 func (v *View) VotingPower(x Voter) uint64 {
+	var counts func(StakeState) bool
 	switch x.Kind {
 	case common.VoterTypeDRepKeyHash, common.VoterTypeDRepScriptHash:
-		stake := v.credStake()
-		var sum uint64
-		for cred, s := range v.stake {
-			if s.Registered && s.Votes && s.DRep.Kind == drepKindOf(x.Kind) && s.DRep.Cred == x.Hash {
-				sum += stake[cred]
-			}
+		counts = func(s StakeState) bool {
+			return s.Registered && s.Votes && s.DRep.Kind == drepKindOf(x.Kind) && s.DRep.Cred == x.Hash
 		}
-		return sum
 	case common.VoterTypeStakingPoolKeyHash:
-		per, _ := poolStake(v.distribution(v.credStake()))
-		return per[x.Hash]
+		counts = func(s StakeState) bool { return s.Registered && s.Delegated && s.Pool == x.Hash }
+	default:
+		return 0
 	}
-	return 0
+
+	stake := v.voteStake()
+	var sum uint64
+	for cred, s := range v.stake {
+		if counts(s) {
+			sum += stake[cred]
+		}
+	}
+	return sum
+}
+
+// voteStake is stakePerCredential (Epoch.lagda.md, VDelegDelegatedStake)
+// for each credential: the UTxO staked to it, the deposits of the open
+// governance actions returning to it (stakeFromGADeposits) and its reward
+// balance. The view knows only the rewards its enacted treasury
+// withdrawals paid; the ledger's epoch rewards are not in any block.
+func (v *View) voteStake() map[common.Blake2b224]uint64 {
+	out := v.credStake()
+	for cred, n := range v.rewards {
+		out[cred] += n
+	}
+
+	for cred, n := range v.deposits(v.Epoch()) {
+		out[cred] += n
+	}
+	return out
 }
 
 // Tally is the votes on one governance action as the view sees them: the
@@ -392,6 +423,7 @@ func (v *View) applyTx(tx Tx, u *undo) []Effect {
 	var eff []Effect
 	tu := txUndo{hash: tx.Hash}
 	for _, r := range tx.Spends {
+		v.unstake(r, u)
 		old, ok := v.utxo[r]
 		if !ok {
 			continue
@@ -402,6 +434,7 @@ func (v *View) applyTx(tx Tx, u *undo) []Effect {
 	}
 	for _, c := range tx.Creates {
 		if !v.add(c) {
+			v.stakeOut(c, u)
 			continue
 		}
 		r := RefOf(c.Id)
@@ -469,6 +502,7 @@ func (v *View) unwind(u undo) []Effect {
 		}
 		eff = append(eff, Effect{Kind: RolledBack, Tx: tu.hash})
 	}
+	restore(u.staked, v.staked)
 	restore(u.stake, v.stake)
 	restore(u.pools, v.pools)
 	restore(u.dreps, v.dreps)
@@ -481,7 +515,7 @@ func (v *View) unwind(u undo) []Effect {
 
 // Snapshot returns the view's state at the tip.
 func (v *View) Snapshot() State {
-	s := State{At: v.tip, Height: v.height, Utxos: v.sorted()}
+	s := State{At: v.tip, Height: v.height, Utxos: v.all()}
 	for _, k := range sortedKeys(v.stake) {
 		s.Stake = append(s.Stake, v.stake[k])
 	}
@@ -538,6 +572,8 @@ type undo struct {
 	pools map[common.Blake2b224]prior[PoolState]
 	dreps map[common.Blake2b224]prior[bool]
 	hot   map[common.Blake2b224]prior[bool]
+	// staked is the same for the staked outputs (utxos.staked).
+	staked map[Ref]prior[common.Utxo]
 	// epoch is set when the block moved the epoch state, gov when it
 	// touched proposals or votes; each holds what to put back.
 	epoch *epochs
@@ -564,9 +600,9 @@ type prior[V any] struct {
 }
 
 // remember records cur[k] in log the first time a block touches k.
-func remember[V any](log *map[common.Blake2b224]prior[V], cur map[common.Blake2b224]V, k common.Blake2b224) {
+func remember[K comparable, V any](log *map[K]prior[V], cur map[K]V, k K) {
 	if *log == nil {
-		*log = map[common.Blake2b224]prior[V]{}
+		*log = map[K]prior[V]{}
 	}
 	if _, done := (*log)[k]; done {
 		return
@@ -577,7 +613,7 @@ func remember[V any](log *map[common.Blake2b224]prior[V], cur map[common.Blake2b
 
 // restore puts back every remembered value. Keys are distinct, so the
 // map's iteration order does not matter.
-func restore[V any](log map[common.Blake2b224]prior[V], cur map[common.Blake2b224]V) {
+func restore[K comparable, V any](log map[K]prior[V], cur map[K]V) {
 	for k, p := range log {
 		if p.ok {
 			cur[k] = p.v

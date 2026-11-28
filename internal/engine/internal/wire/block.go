@@ -77,6 +77,9 @@ type ProposalDigest struct {
 	Version *protocol.Version `json:"version,omitempty"`
 	// Withdrawals are a treasury withdrawal's key-hash payees.
 	Withdrawals []WithdrawalDigest `json:"withdrawals,omitempty"`
+	// Return is the stake credential of the return address
+	// (chain.Proposal).
+	Return common.Blake2b224 `json:"return,omitzero"`
 }
 
 // Block is an applied block as the engine keeps it: its point, its
