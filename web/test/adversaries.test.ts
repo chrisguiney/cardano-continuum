@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costBar, EMPTY_STATE, honestImpact, outcomeCounts } from "../src/lib/adversaries";
+import { costBar, EMPTY_STATE, honestImpact, outcomeCounts, signedAda } from "../src/lib/adversaries";
 import { parseRoute } from "../src/lib/router";
 import type { AdversaryRow, AdversaryView } from "../src/lib/types";
 
@@ -7,7 +7,7 @@ const adv: AdversaryRow = {
   id: 3, name: "adversary-dust-flood-3", profile: "adversary-dust-flood", attack: "dust-flood", agenda: "disrupt", budget: 5e9,
   cost: { spent: 40e6, ceiling: 300e6, epoch: 1, epoch_spent: 150e6, by_epoch: [{ epoch: 1, spent: 150e6 }] },
   metric: { name: "utxo_growth", value: 58, control: 8 },
-  attempted: 4, landed: 2, detected: 1, rejected: 1, recent: [], findings: [],
+  attempted: 4, landed: 2, detected: 1, rejected: 1, recent: [], findings: [], profit: 0,
 };
 
 describe("adversary cost bar", () => {
@@ -55,5 +55,12 @@ describe("empty state", () => {
   });
   it("routes /adversaries", () => {
     expect(parseRoute("/adversaries")).toEqual({ name: "adversaries" });
+  });
+});
+
+describe("sandwich profit", () => {
+  it("signs a take and a loss", () => {
+    expect(signedAda(1_240_000)).toBe("+1.24 ADA");
+    expect(signedAda(-500_000)).toBe("-0.50 ADA");
   });
 });

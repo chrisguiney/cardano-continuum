@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ADV_HELP } from "../lib/advhelp";
 import { VIEW_BLURB } from "../lib/help";
 import { useEnums } from "../lib/meta";
 import { buildQuery, parseQuery, writeQuery } from "../lib/query";
-import { costBar, EMPTY_STATE, honestImpact, outcomeCounts } from "../lib/adversaries";
+import { costBar, EMPTY_STATE, honestImpact, outcomeCounts, signedAda } from "../lib/adversaries";
 import { ada, count, simTime } from "../lib/format";
 import { usePoll } from "../lib/hooks";
 import type { AdversaryRow, AdversaryView } from "../lib/types";
@@ -70,6 +70,7 @@ export function Adversary({ a, control }: { a: AdversaryRow; control: boolean })
           [<>Budget<AdvTip k="budget" scope={s} /></>, ada(a.budget)],
           [<>Agenda<AdvTip k="agenda" scope={s} /></>, a.agenda || "unknown"],
           [<>Success metric<AdvTip k="success_metric" scope={s} /></>, <>{a.metric.name || "unset"}<AdvTip k={a.metric.name} scope={s} />: <strong>{num(a.metric.value)}</strong>{control && ` (control ${num(a.metric.control)})`}</>],
+          ...(a.attack === "sandwich" ? [[<>Extracted<AdvTip k="profit" scope={s} /></>, signedAda(a.profit)] as [ReactNode, ReactNode]] : []),
         ]}
       />
       <ul className="my-3 flex flex-wrap gap-6">
@@ -84,6 +85,7 @@ export function Adversary({ a, control }: { a: AdversaryRow; control: boolean })
             <TableRow>
               <TableHead>Time</TableHead><TableHead>Intent</TableHead><TableHead>Mutation<AdvTip k="mutation" scope={s} /></TableHead>
               <TableHead className="text-right">Cost<AdvTip k="step_cost" scope={s} /></TableHead><TableHead className="text-right">Value grabbed<AdvTip k="step_value" scope={s} /></TableHead>
+              <TableHead className="text-right">Profit<AdvTip k="step_profit" scope={s} /></TableHead>
               <TableHead className="text-right">Txs<AdvTip k="step_txs" scope={s} /></TableHead>
             </TableRow>
           </TableHeader>
@@ -91,10 +93,11 @@ export function Adversary({ a, control }: { a: AdversaryRow; control: boolean })
             {a.recent.map((r) => (
               <TableRow key={r.seq}>
                 <TableCell><Mono>{simTime(r.at)}</Mono></TableCell><TableCell>{r.intent}</TableCell><TableCell>{r.mutation || "-"}</TableCell>
-                <TableCell className="text-right tabular-nums">{ada(r.cost)}</TableCell><TableCell className="text-right tabular-nums">{r.value ? ada(r.value) : "-"}</TableCell><TableCell className="text-right tabular-nums">{r.txs}</TableCell>
+                <TableCell className="text-right tabular-nums">{ada(r.cost)}</TableCell><TableCell className="text-right tabular-nums">{r.value ? ada(r.value) : "-"}</TableCell>
+                <TableCell className="text-right tabular-nums">{r.profit ? signedAda(r.profit) : "-"}</TableCell><TableCell className="text-right tabular-nums">{r.txs}</TableCell>
               </TableRow>
             ))}
-            {a.recent.length === 0 && <EmptyRow cols={6}>No attack steps yet.</EmptyRow>}
+            {a.recent.length === 0 && <EmptyRow cols={7}>No attack steps yet.</EmptyRow>}
           </TableBody>
         </Table>
       </TableFrame>

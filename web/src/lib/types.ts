@@ -478,8 +478,10 @@ export interface AdversaryRow {
   landed: number;
   detected: number;
   rejected: number;
-  recent: { seq: number; at: number; intent: number; mutation?: string; cost: number; value?: number; txs: number }[];
+  recent: { seq: number; at: number; intent: number; mutation?: string; cost: number; value?: number; txs: number; profit?: number }[];
   findings: ActorFinding[];
+  /** profit sums the adversary's sandwich back-runs' takes, in lovelace (negative: a loss). */
+  profit: number;
 }
 export interface ImpactRow {
   metric: string;

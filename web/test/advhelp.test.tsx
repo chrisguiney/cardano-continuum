@@ -9,15 +9,15 @@ import type { AdversaryRow, AdversaryView } from "../src/lib/types";
 import { Adversary, Impact } from "../src/views/Adversaries";
 import { Help } from "../src/views/Help";
 
-const ATTACKS = ["dust-flood", "utxo-contention", "malformed-cbor", "front-run", "double-spend", "exunits-block-gap"];
-const HONEST = ["honest_failure_rate", "honest_retries", "honest_latency_p50_s", "honest_latency_p99_s", "utxo_growth", "honest_value_grabbed_ada", "node_rejections", "fatal_findings"];
+const ATTACKS = ["dust-flood", "utxo-contention", "malformed-cbor", "front-run", "double-spend", "exunits-block-gap", "sandwich"];
+const HONEST = ["honest_failure_rate", "honest_retries", "honest_latency_p50_s", "honest_latency_p99_s", "utxo_growth", "honest_value_grabbed_ada", "extracted_ada", "node_rejections", "fatal_findings"];
 
 const adv = (attack: string, metric: string): AdversaryRow => ({
   id: 3, name: `adversary-${attack}-3`, profile: `adversary-${attack}`, attack, agenda: "disrupt", budget: 5e9,
   cost: { spent: 40e6, ceiling: 300e6, epoch: 1, epoch_spent: 150e6, by_epoch: [{ epoch: 1, spent: 150e6 }] },
   metric: { name: metric, value: 58, control: 8 },
   attempted: 4, landed: 2, detected: 1, rejected: 1,
-  recent: [{ seq: 1, at: 1000, intent: 9, mutation: "truncate", cost: 1e6, value: 2e6, txs: 1 }], findings: [],
+  recent: [{ seq: 1, at: 1000, intent: 9, mutation: "truncate", cost: 1e6, value: 2e6, txs: 1 }], findings: [], profit: 0,
 });
 
 const view: AdversaryView = {

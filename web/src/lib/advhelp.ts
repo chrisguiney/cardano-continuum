@@ -21,6 +21,7 @@ export const ADV_HELP: Record<string, FieldHelp> = {
   attack_cost_ada: { label: "Attack cost", help: "ADA the adversaries were charged against their cost ceilings, over all steps." },
   attack_landed: { label: "Attacks landed", help: "Attack steps whose intent confirmed on chain." },
   attack_detected: { label: "Attacks detected", help: "Attack steps a node rejected or the oracle flagged with a finding on one of the step's transactions." },
+  extracted_ada: { label: "Extracted", help: "ADA sandwiches took from honest market buyers: each back-run's fill less its front-run's cost and both fees, as the back-run was built. A back-run that unwinds a front-run no victim traded after counts its loss." },
   // The impact table's columns and the cards' terms.
   metric: { label: "Metric", help: "A number folded from the run's event log. Honest-side metrics say what the attack did to honest actors and the node." },
   this_run: { label: "This run", help: "The metric's value over the run being served, folded from its event log." },
@@ -37,6 +38,8 @@ export const ADV_HELP: Record<string, FieldHelp> = {
   mutation: { label: "Mutation", help: "For malformed-cbor, which corpus edit the step applied (truncate, array-count, body-count, reserved, trailing, non-canonical, missing-signer, wrong-network, fee-too-small or steal)." },
   step_cost: { label: "Cost", help: "The lovelace the step was charged against the cost ceiling: fees and any value given away." },
   step_value: { label: "Value grabbed", help: "The honest lovelace in the output a step spends from the shared script address. It counts toward value grabbed only if the step lands." },
+  step_profit: { label: "Profit", help: "For a sandwich's back-run, what its sale took beyond the front-run's buy and both fees, as built; negative is a loss." },
+  profit: { label: "Extracted", help: "The sum of this sandwich adversary's back-run profits: value taken from honest buyers, whose rebuilt buys paid the price the front-run raised." },
   step_txs: { label: "Txs", help: "Transactions the step sent: more than one for a double-spend, which races several payments on the same inputs." },
   // The attacks.
   "dust-flood": { label: "dust-flood", help: "Deliberately creating many outputs that each hold only the minimum allowed ADA. Here: one transaction paying 10 to 30 minimum-size outputs, about half to the shared script address and the rest to honest wallets. The attacker pays the fee and the locked minimum once; every node then carries the extra outputs, honest wallets must sift through unwanted tiny outputs when choosing coins (bigger, dearer transactions, eventually consolidation fees), and the script address gets slower and dearer to use. Success metric: utxo_growth, against a same-seed control run with no adversary." },
@@ -44,10 +47,11 @@ export const ADV_HELP: Record<string, FieldHelp> = {
   "malformed-cbor": { label: "malformed-cbor", help: "Sends a payment mutated from a corpus: broken CBOR, a wrong network, a fee too small, a missing signature, or a steal of an honest output signed only by the adversary. A node that accepts one raises a fatal finding. Success metric: fatal_findings." },
   "front-run": { label: "front-run", help: "Reacts to an honest unlock: spends the same output with a higher fee and sends it ahead of the honest one. It is never chosen on its own score. Success metric: honest_failure_rate." },
   "double-spend": { label: "double-spend", help: "Two or three payments to different payees from the same inputs, sent as a race. Only one can confirm. Success metric: attack_landed." },
+  sandwich: { label: "sandwich", help: "Reacts to an honest buy at the market seen in the mempool: buys first, sent ahead of it, as much as the buyer's slippage tolerance (its minimum out) still admits, then sells once the buy is in a block. The honest buy loses the race, is rebuilt at the higher price and lands if its minimum holds; it gives up otherwise. Never chosen on its own score. Success metric: extracted_ada." },
   "exunits-block-gap": { label: "exunits-block-gap", help: "Declares script memory between the per-block and per-transaction limits, so a node admits it but no block can hold it. Needs a genesis whose per-transaction limit exceeds the block's, so it is opt-in. Success metric: honest_latency_p99_s." },
 };
 
-const GLOSSARY_KEYS = ["honest_failure_rate", "honest_retries", "utxo_growth", "honest_value_grabbed_ada", "attempted", "landed", "detected", "rejected", "cost_ceiling", "success_metric", "control", "delta", "dust-flood", "utxo-contention", "malformed-cbor", "front-run", "double-spend", "exunits-block-gap"];
+const GLOSSARY_KEYS = ["honest_failure_rate", "honest_retries", "utxo_growth", "honest_value_grabbed_ada", "attempted", "landed", "detected", "rejected", "cost_ceiling", "success_metric", "control", "delta", "dust-flood", "utxo-contention", "malformed-cbor", "front-run", "double-spend", "exunits-block-gap", "sandwich", "extracted_ada"];
 
 /** ADV_GLOSSARY is the "Adversaries" section of the help page. */
 export const ADV_GLOSSARY: Term[] = GLOSSARY_KEYS.map((k) => ({ term: ADV_HELP[k]!.label, def: ADV_HELP[k]!.help }));
