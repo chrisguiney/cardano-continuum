@@ -108,6 +108,17 @@ func (wd *world) prepare(t *testing.T) {
 	wd.c.land(t, lock.ID)
 	wd.locked = lock.Outputs[0]
 	wd.funds = ownOutputs(t, lock.Tx, wd.w.Address())
+
+	// A proposal's deposit returns to a registered reward account.
+	reg, err := wd.b.Stake().RegisterStake(context.Background(), wd.w, wd.spend(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := wd.c.send(t, reg.Tx); o.Verdict != submit.Accepted {
+		t.Fatalf("register stake: %+v", o)
+	}
+	wd.c.land(t, reg.ID)
+	wd.funds = ownOutputs(t, reg.Tx, wd.w.Address())
 }
 
 func (wd *world) spend(t *testing.T) build.Spend {
@@ -121,11 +132,18 @@ func (wd *world) base(t *testing.T, k Kind) build.Built {
 		b   build.Built
 		err error
 	)
-	if Script(k) {
+	switch {
+	case k == GuardrailBreach:
+		b, err = wd.b.Gov().Propose(context.Background(), wd.w, build.Proposal{
+			Spend: wd.spend(t), Action: build.ActionParameterChange,
+			Change:    &build.ParamChange{Update: conway.ConwayProtocolParameterUpdate{A0: &cbor.Rat{Rat: big.NewRat(1, 4)}}},
+			Guardrail: true,
+		})
+	case Script(k):
 		b, err = wd.b.Plutus().Unlock(context.Background(), wd.w, build.Unlock{
 			Spend: wd.spend(t), Script: wd.script, Locked: wd.locked, Redeemer: seven(),
 		})
-	} else {
+	default:
 		b, err = wd.b.Pay(context.Background(), wd.w, build.Payment{
 			Inputs: wd.funds, To: wd.dest, Amount: payAmount, TTL: wd.c.slot(t) + wd.ahead,
 		})

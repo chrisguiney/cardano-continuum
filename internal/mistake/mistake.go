@@ -23,6 +23,16 @@
 //	wrong_address    none: accepted, funds lost   yes       outputs
 //	exunits_over_declared  ExUnitsTooBigUTxO      yes       collateral and phase 2
 //	exunits_under_declared none: phase-2 invalid, collateral taken  yes  (withheld)
+//	guardrail_breach ValidationTagMismatch        yes       collateral and phase 2
+//
+// guardrail_breach sets a guarded proposal outside the constitution's
+// guardrail (build.GuardrailBounds, build.GuardrailMaxWithdrawal), as a
+// proposer that never read the constitution would: a parameter change's
+// txFeePerByte one past the top of its range, or a treasury withdrawal's
+// first amount past the cap. The guardrail runs (GOV-Propose names the
+// policy; formal-ledger-specifications f8059737f1db,
+// src/Ledger/Conway/Specification/Gov.lagda.md) and fails with is_valid
+// true, which a node's mempool refuses as UTXOS ValidationTagMismatch.
 //
 // exunits_over_declared declares one memory unit past maxBlockExUnits, as a
 // wallet copying a block budget or adding a large safety margin would. On
@@ -92,6 +102,9 @@ const (
 	// ExUnitsUnderDeclared declares too few and flags the transaction
 	// phase-2 invalid.
 	ExUnitsUnderDeclared
+	// GuardrailBreach proposes a parameter or treasury withdrawal outside
+	// the constitution's guardrail.
+	GuardrailBreach
 	numKinds
 )
 
@@ -121,6 +134,7 @@ var catalog = [numKinds]entry{
 
 	ExUnitsOverDeclared:  {"exunits_over_declared", submit.ExUnitsTooBig, true, true},
 	ExUnitsUnderDeclared: {"exunits_under_declared", "", true, true},
+	GuardrailBreach:      {"guardrail_breach", submit.ValidationTagMismatch, true, true},
 }
 
 // withheld are the mistakes the engine never samples, with why.

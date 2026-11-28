@@ -55,6 +55,7 @@ const (
 	keyCollateral  = 13
 	keyCollReturn  = 16
 	keyTotalColl   = 17
+	keyProposals   = 20
 	witVKeys       = 0
 	witPlutusV1    = 3
 	witDatums      = 4
@@ -68,11 +69,11 @@ const (
 // structural are the mistakes that edit the transaction before the fee is
 // settled, in the order they are made.
 var structural = []Kind{StaleInput, OutputTooSmall, Expired, WrongNetwork, WrongAddress, ExUnitsLow, WrongDatum,
-	ExUnitsOverDeclared, ExUnitsUnderDeclared}
+	ExUnitsOverDeclared, ExUnitsUnderDeclared, GuardrailBreach}
 
 // budgetEdits are the mistakes that edit redeemers, so the script data
 // hash is recomputed.
-var budgetEdits = Of(ExUnitsLow, WrongDatum, ExUnitsOverDeclared, ExUnitsUnderDeclared)
+var budgetEdits = Of(ExUnitsLow, WrongDatum, ExUnitsOverDeclared, ExUnitsUnderDeclared, GuardrailBreach)
 
 // Inject makes the mistakes ks in tx, a correct Conway transaction from
 // internal/build, and returns the mutant with the verdict a node must give
@@ -103,7 +104,7 @@ func Inject(tx []byte, ks KindSet, c Ctx) ([]byte, Expected, error) {
 			return nil, Expected{}, err
 		}
 	}
-	if err := m.settle(ks.Has(FeeTooSmall), ks.Has(CollateralShort), ks.Has(ExUnitsOverDeclared)); err != nil {
+	if err := m.settle(ks.Has(FeeTooSmall), ks.Has(CollateralShort), ks.Has(ExUnitsOverDeclared) || ks.Has(GuardrailBreach)); err != nil {
 		return nil, Expected{}, err
 	}
 	if !bytes.Equal(m.body().join(), m.orig) {
@@ -249,6 +250,8 @@ func (m *mutant) make(k Kind) error {
 		return overDeclare(m)
 	case ExUnitsUnderDeclared:
 		return underDeclare(m)
+	case GuardrailBreach:
+		return breach(m)
 	}
 	return fmt.Errorf("mistake: %v is not structural", k)
 }

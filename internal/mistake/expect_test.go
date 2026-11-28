@@ -31,6 +31,9 @@ func TestCatalogClasses(t *testing.T) {
 		WrongDatum:      submit.ValidationTagMismatch,
 		// cardano-ledger Alonzo/Rules/Utxo.hs validateExUnitsTooBigUTxO.
 		ExUnitsOverDeclared: submit.ExUnitsTooBig,
+		// The guardrail fails with is_valid true: UTXOS
+		// ValidationTagMismatch, as any failing script.
+		GuardrailBreach: submit.ValidationTagMismatch,
 	}
 	for _, k := range Kinds() {
 		c, ok := ClassOf(k)
@@ -39,8 +42,8 @@ func TestCatalogClasses(t *testing.T) {
 			t.Errorf("ClassOf(%v) = %q, %v; want %q, %v", k, c, ok, w, rejects)
 		}
 	}
-	if len(Kinds()) != 13 {
-		t.Fatalf("catalog has %d kinds, want 13", len(Kinds()))
+	if len(Kinds()) != 14 {
+		t.Fatalf("catalog has %d kinds, want 14", len(Kinds()))
 	}
 }
 

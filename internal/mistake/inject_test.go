@@ -41,7 +41,8 @@ func (f fake) land(t *testing.T, id common.Blake2b256) {
 
 func (f fake) slot(*testing.T) uint64 { return f.c.Slot() }
 
-const fund = 1_000_000_000
+// fund covers a proposal's governance action deposit.
+const fund = 1_000_000_000_000
 
 func fakeWorld(t testing.TB) (*world, *fakechain.Chain) {
 	t.Helper()
@@ -62,7 +63,8 @@ func fakeWorldOn(t testing.TB, pp conway.ConwayProtocolParameters) (*world, *fak
 	alice := store.Wallet(1)
 	c, err := fakechain.New(fakechain.Config{
 		Slots: slots, K: 3, BlockEvery: 2, Params: &pp,
-		Genesis: []fakechain.GenesisOutput{{Address: alice.Address(), Lovelace: fund}},
+		Genesis:   []fakechain.GenesisOutput{{Address: alice.Address(), Lovelace: fund}},
+		Guardrail: new(build.Guardrail.Hash()),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -219,8 +221,11 @@ func TestInjectNotApplicable(t *testing.T) {
 		t.Errorf("Applicable(payment) = %v", got)
 	}
 	unlock := wd.base(t, ExUnitsLow)
-	if got := Applicable(unlock.Tx, wd.ctx(t)); got != Of(Kinds()...)&^Of(WrongAddress) {
-		t.Errorf("Applicable(unlock) = %v, want every kind but wrong_address", got)
+	if got := Applicable(unlock.Tx, wd.ctx(t)); got != Of(Kinds()...)&^Of(WrongAddress, GuardrailBreach) {
+		t.Errorf("Applicable(unlock) = %v, want every kind but wrong_address and guardrail_breach", got)
+	}
+	if _, _, err := Inject(unlock.Tx, Of(GuardrailBreach), wd.ctx(t)); !errors.Is(err, ErrNotApplicable) {
+		t.Errorf("guardrail_breach on an unlock: %v, want ErrNotApplicable", err)
 	}
 	if _, _, err := Inject([]byte{0x80}, Of(FeeTooSmall), wd.ctx(t)); err == nil {
 		t.Error("garbage accepted")
@@ -259,4 +264,26 @@ func FuzzInject(f *testing.F) {
 			t.Fatal("no error and no transaction")
 		}
 	})
+}
+
+// guardrail_breach on a treasury withdrawal asks past the cap, and the
+// guardrail refuses it.
+func TestGuardrailBreachWithdrawal(t *testing.T) {
+	t.Parallel()
+	wd, _ := fakeWorld(t)
+	wd.prepare(t)
+	b, err := wd.b.Gov().Propose(context.Background(), wd.w, build.Proposal{
+		Spend: wd.spend(t), Action: build.ActionTreasuryWithdrawals,
+		Payees: []build.Payee{{To: wd.w.StakeAddress(), Amount: 1_000_000}}, Guardrail: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, want, err := Inject(b.Tx, Of(GuardrailBreach), wd.ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := wd.c.send(t, tx); !want.Pass(o) || o.Verdict != submit.Rejected {
+		t.Fatalf("expected %v, got %s", want, outcomeText(o))
+	}
 }
