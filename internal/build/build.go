@@ -190,6 +190,9 @@ type spec struct {
 	// minted is what the transaction mints (negative: burns), so the
 	// tokens the wallet keeps can be paid back apart from the change.
 	minted *apollo.Unit
+	// proposing reports that the transaction's one proposal names the
+	// guardrail, which sign gives its redeemer (withProposing).
+	proposing bool
 }
 
 // protocolParams renders Params as Apollo's protocol parameters.
@@ -400,6 +403,11 @@ func (b *Builder) sign(ctx context.Context, w keys.Wallet, s spec, fee int64) (B
 		return Built{}, fmt.Errorf("build: %w", err)
 	}
 	tx := a.GetTx()
+	if s.proposing {
+		if err := withProposing(b, tx, s); err != nil {
+			return Built{}, err
+		}
+	}
 	body, err := cbor.Encode(&tx.Body)
 	if err != nil {
 		return Built{}, fmt.Errorf("build: encode body: %w", err)

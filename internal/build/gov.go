@@ -71,6 +71,10 @@ type Proposal struct {
 	// Payees are what a treasury withdrawal pays; without any it asks
 	// treasuryAsk for the wallet's own reward account.
 	Payees []Payee
+	// Guardrail reports that the network's constitution names Guardrail
+	// as its proposal policy, so a parameter change or treasury
+	// withdrawal names it and runs it.
+	Guardrail bool
 }
 
 // Payee is one reward account a treasury withdrawal pays, and how much.
@@ -219,8 +223,10 @@ func (f Gov) Vote(ctx context.Context, w keys.Wallet, v Vote) (Built, error) {
 
 // Propose submits a governance action. A treasury withdrawal pays the
 // wallet's own reward account; a committee update keeps every member and
-// re-states the genesis quorum. Neither it nor a parameter change names a
-// guardrail policy: the devnet constitution has none.
+// re-states the genesis quorum. Under a constitution with the guardrail
+// (Proposal.Guardrail), a parameter change and a treasury withdrawal name it
+// as their policy and run it, with collateral from the inputs; one outside
+// its bounds fails to build, as the script fails locally.
 func (f Gov) Propose(ctx context.Context, w keys.Wallet, p Proposal) (Built, error) {
 	act, err := f.govAction(w, p)
 	if err != nil {
@@ -232,9 +238,24 @@ func (f Gov) Propose(ctx context.Context, w keys.Wallet, p Proposal) (Built, err
 		PPGovAction:     act,
 		PPAnchor:        p.Anchor,
 	}
+	if !p.Guardrail || !guarded(p.Action) {
+		return f.b.finish(ctx, w, spec{
+			sp: p.Spend, need: f.b.params.GovActionDeposit,
+			add: func(a *apollo.Apollo) (*apollo.Apollo, error) { return a.AddProposal(proc), nil },
+		})
+	}
+
+	withPolicy(act)
+	col, err := collateral(p.Inputs, collateralAmount)
+	if err != nil {
+		return Built{}, err
+	}
 	return f.b.finish(ctx, w, spec{
-		sp: p.Spend, need: f.b.params.GovActionDeposit,
-		add: func(a *apollo.Apollo) (*apollo.Apollo, error) { return a.AddProposal(proc), nil },
+		sp: p.Spend, need: f.b.params.GovActionDeposit, proposing: true,
+		add: func(a *apollo.Apollo) (*apollo.Apollo, error) {
+			a = a.AddProposal(proc).AttachScript(Guardrail.Witness())
+			return a.AddCollateral(col).SetCollateralAmount(collateralAmount), nil
+		},
 	})
 }
 

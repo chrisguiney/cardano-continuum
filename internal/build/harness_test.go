@@ -60,6 +60,7 @@ func newHarnessWith(t *testing.T, mod func(*conway.ConwayProtocolParameters)) *h
 		Slots:  slots, K: 3, BlockEvery: 2,
 		Genesis:   []fakechain.GenesisOutput{{Address: h.alice.Address(), Lovelace: fund}},
 		Committee: []fakechain.CommitteeSeat{{Cold: common.Blake2b224(cold), Expiry: 1000}},
+		Guardrail: new(Guardrail.Hash()),
 	})
 	if err != nil {
 		t.Fatal(err)

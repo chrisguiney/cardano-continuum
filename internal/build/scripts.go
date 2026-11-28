@@ -49,6 +49,9 @@ var (
 	// Market is the one market instance (nonce 0): the liquidity pool
 	// every trade races for.
 	Market = mustInstance("market", 0)
+	// Guardrail is the devnet constitution's proposal policy, which every
+	// parameter change and treasury withdrawal names and runs.
+	Guardrail = mustValidator("guardrail")
 )
 
 // DisburseContract is the contract index Contract and Template give the

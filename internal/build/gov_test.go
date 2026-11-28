@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"math/big"
 	"testing"
 
@@ -160,7 +161,7 @@ func TestProposeActionTypes(t *testing.T) {
 	a0 := &cbor.Rat{Rat: big.NewRat(1, 4)}
 	for _, a := range []ActionType{ActionInfo, ActionParameterChange, ActionTreasuryWithdrawals, ActionNoConfidence, ActionNewConstitution, ActionUpdateCommittee} {
 		sp := h.spend()
-		prop := Proposal{Spend: sp, Action: a}
+		prop := Proposal{Spend: sp, Action: a, Guardrail: true}
 		if a == ActionParameterChange {
 			prop.Change = &ParamChange{Update: conway.ConwayProtocolParameterUpdate{A0: a0}}
 		}
@@ -326,4 +327,117 @@ func TestProposeTreasuryPayees(t *testing.T) {
 	if paid[h.alice.StakeAddress().String()] != 7_000_000 || paid[bob.StakeAddress().String()] != 3_000_000 {
 		t.Fatalf("paid %v", paid)
 	}
+}
+
+// A parameter change and a treasury withdrawal name the constitution's
+// guardrail as their policy and run it (GOV-Propose, actionValid); other
+// actions name none. The fake chain, whose constitution has the guardrail,
+// takes them.
+func TestProposeGuardrail(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.registerStake()
+	cases := []Proposal{
+		{Action: ActionParameterChange, Change: &ParamChange{Update: conway.ConwayProtocolParameterUpdate{A0: &cbor.Rat{Rat: big.NewRat(1, 4)}}}},
+		{Action: ActionTreasuryWithdrawals, Payees: []Payee{{To: h.alice.StakeAddress(), Amount: GuardrailMaxWithdrawal}}},
+		{Action: ActionInfo},
+	}
+	for _, prop := range cases {
+		prop.Spend, prop.Guardrail = h.spend(), true
+		got, err := h.b.Gov().Propose(ctx, h.alice, prop)
+		if err != nil {
+			t.Fatalf("%s: %v", prop.Action, err)
+		}
+		tx := h.check(got, prop.Inputs, want{deposit: h.pp.GovActionDeposit, signers: []keys.Credential{h.alice.PaymentKeyHash()}},
+			func() (Built, error) { return h.b.Gov().Propose(ctx, h.alice, prop) })
+		guarded := prop.Action != ActionInfo
+		var policy []byte
+		if p, ok := tx.ProposalProcedures()[0].GovAction().(common.GovActionWithPolicy); ok {
+			policy = p.GetPolicyHash()
+		}
+		if guarded != bytes.Equal(policy, Guardrail.Hash().Bytes()) {
+			t.Fatalf("%s: policy %x", prop.Action, policy)
+		}
+		var proposing int
+		if rs := tx.Witnesses().Redeemers(); rs != nil {
+			for k := range rs.Iter() {
+				if k.Tag == common.RedeemerTagProposing && k.Index == 0 {
+					proposing++
+				}
+			}
+		}
+		if guarded != (proposing == 1) {
+			t.Fatalf("%s: %d proposing redeemers", prop.Action, proposing)
+		}
+		h.commit(got)
+	}
+}
+
+// The guardrail refuses a proposal outside its bounds, so the builder,
+// which runs it locally, cannot build one.
+func TestProposeOutsideGuardrail(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.registerStake()
+	type update = conway.ConwayProtocolParameterUpdate
+	num := func(set func(*update, *uint)) func(uint64) update {
+		return func(v uint64) update {
+			var u update
+			n := uint(v)
+			set(&u, &n)
+			return u
+		}
+	}
+	gb := GuardrailBounds
+	ints := []struct {
+		name   string
+		bounds [2]uint64
+		make   func(uint64) update
+	}{
+		{"minFeeA", gb.MinFeeA, num(func(u *update, n *uint) { u.MinFeeA = n })},
+		{"maxTxSize", gb.MaxTxSize, num(func(u *update, n *uint) { u.MaxTxSize = n })},
+		{"govActionDeposit", gb.GovActionDeposit, func(v uint64) update { return update{GovActionDeposit: &v} }},
+	}
+	tau := func(r *big.Rat) update { return update{Tau: &cbor.Rat{Rat: r}} }
+	type probe struct {
+		name string
+		u    update
+		ok   bool
+	}
+	var probes []probe
+	for _, p := range ints {
+		lo, hi := p.bounds[0], p.bounds[1]
+		probes = append(probes, probe{p.name, p.make(lo), true}, probe{p.name, p.make(hi), true},
+			probe{p.name, p.make(lo - 1), false}, probe{p.name, p.make(hi + 1), false})
+	}
+
+	step := big.NewRat(1, 100)
+	probes = append(probes, probe{"tau", tau(gb.TreasuryCut[0]), true}, probe{"tau", tau(gb.TreasuryCut[1]), true},
+		probe{"tau", tau(new(big.Rat).Sub(gb.TreasuryCut[0], step)), false}, probe{"tau", tau(new(big.Rat).Add(gb.TreasuryCut[1], step)), false})
+
+	for _, c := range probes {
+		prop := Proposal{Spend: h.spend(), Action: ActionParameterChange, Change: &ParamChange{Update: c.u}, Guardrail: true}
+		if _, err := h.b.Gov().Propose(ctx, h.alice, prop); (err == nil) != c.ok {
+			t.Errorf("%s: built %v, want %v (%v)", c.name, err == nil, c.ok, err)
+		}
+	}
+
+	over := Proposal{Spend: h.spend(), Action: ActionTreasuryWithdrawals, Payees: []Payee{{To: h.alice.StakeAddress(), Amount: GuardrailMaxWithdrawal + 1}}, Guardrail: true}
+	if _, err := h.b.Gov().Propose(ctx, h.alice, over); err == nil {
+		t.Error("a withdrawal over the cap built")
+	}
+}
+
+// A parameter change that names no policy, where the constitution has a
+// guardrail, is refused: InvalidPolicyHash.
+func TestProposeWithoutPolicyRefused(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.registerStake()
+	got, err := h.b.Gov().Propose(ctx, h.alice, Proposal{Spend: h.spend(), Action: ActionParameterChange,
+		Change: &ParamChange{Update: conway.ConwayProtocolParameterUpdate{A0: &cbor.Rat{Rat: big.NewRat(1, 4)}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rejects(got.Tx, fakechain.InvalidPolicyHash)
 }
