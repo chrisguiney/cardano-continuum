@@ -374,14 +374,23 @@ func (rt *Retry) rebuild(ctx context.Context, at sched.Time, p *wire.Pending) (s
 			return submit.BuildFailed{}, nil
 		}
 	}
+	// A market build records the market output it spends on p. Until the
+	// attempt is reserved, Locked and Held belong to the attempt already in
+	// flight, which may still settle and have Held reclaimed from the
+	// foreign count; after a rollback the build can even read that
+	// attempt's own output as the live market.
+	locked, held := p.Locked, p.Held
 	built, inputs, ttl, why, err := rt.env.Builder.Attempt(ctx, at, p)
 	if err != nil {
+		p.Locked, p.Held = locked, held
 		return nil, err
 	}
 	if why != "" {
+		p.Locked, p.Held = locked, held
 		return submit.BuildFailed{}, nil
 	}
 	if err := rt.pay.Reserve(ctx, p.ID, population.ActorID(p.Actor), wire.TxID(built.ID), inputs, ttl); err != nil {
+		p.Locked, p.Held = locked, held
 		return submit.BuildFailed{}, nil
 	}
 	p.Tx, p.TTL, p.Cbor = wire.TxID(built.ID), ttl, built.Tx
