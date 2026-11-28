@@ -280,7 +280,7 @@ func (v *View) OpenProposals() []agenda.ProposalInfo { return v.open(v.Epoch()) 
 
 // VotingPower is the lovelace behind a voter's vote now, as RATIFY counts
 // it (formal-ledger-specifications f8059737f1db, Epoch.lagda.md
-// mkStakeDistrs): for a DRep the voteStake of every credential that
+// mkStakeDistrs): for a DRep the stakePerCredential of every credential that
 // delegates its vote to it (VDelegDelegatedStake), for a pool that of every
 // credential delegated to the pool (calculatePoolDelegatedStakeForVoting:
 // delegated stake plus stakeFromGADeposits). A committee member's vote is
@@ -301,7 +301,20 @@ func (v *View) VotingPower(x Voter) uint64 {
 		return 0
 	}
 
-	stake := v.voteStake()
+	// stake is stakePerCredential (Epoch.lagda.md, VDelegDelegatedStake)
+	// for each credential: the UTxO staked to it, the deposits of the open
+	// governance actions returning to it (stakeFromGADeposits) and its reward
+	// balance. The view knows only the rewards its enacted treasury
+	// withdrawals paid; the ledger's epoch rewards are not in any block.
+	stake := v.credStake()
+	for cred, n := range v.rewards {
+		stake[cred] += n
+	}
+
+	for cred, n := range v.deposits(v.Epoch()) {
+		stake[cred] += n
+	}
+
 	var sum uint64
 	for cred, s := range v.stake {
 		if counts(s) {
@@ -309,23 +322,6 @@ func (v *View) VotingPower(x Voter) uint64 {
 		}
 	}
 	return sum
-}
-
-// voteStake is stakePerCredential (Epoch.lagda.md, VDelegDelegatedStake)
-// for each credential: the UTxO staked to it, the deposits of the open
-// governance actions returning to it (stakeFromGADeposits) and its reward
-// balance. The view knows only the rewards its enacted treasury
-// withdrawals paid; the ledger's epoch rewards are not in any block.
-func (v *View) voteStake() map[common.Blake2b224]uint64 {
-	out := v.credStake()
-	for cred, n := range v.rewards {
-		out[cred] += n
-	}
-
-	for cred, n := range v.deposits(v.Epoch()) {
-		out[cred] += n
-	}
-	return out
 }
 
 // Tally is the votes on one governance action as the view sees them: the
