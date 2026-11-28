@@ -16,9 +16,10 @@ type State struct {
 	Step int `json:"step"`
 	// Log is ln ADA/USD at Step.
 	Log float64 `json:"log"`
-	// Buy and Sell are the ADA bought and sold during Step: the flow that
-	// moves the next step.
-	Buy  float64 `json:"buy"`
+	// Buy is the ADA bought during Step, part of the flow that moves the
+	// next step.
+	Buy float64 `json:"buy"`
+	// Sell is the ADA sold during Step.
 	Sell float64 `json:"sell"`
 	// Recent is ln ADA/USD at the steps before Step, oldest first, as far
 	// back as the longest window reads.
@@ -32,8 +33,9 @@ type Move struct {
 	Step int
 	// ADA is ADA/USD at Step.
 	ADA float64
-	// Buy and Sell are the ADA bought and sold in the step before.
-	Buy  float64
+	// Buy is the ADA bought in the step before.
+	Buy float64
+	// Sell is the ADA sold in the step before.
 	Sell float64
 	// Impact is the log move the net flow made.
 	Impact float64
@@ -41,10 +43,10 @@ type Move struct {
 	Pull float64
 }
 
-// Price is ADA/USD as engine state, a Path's: the engine moves it (Advance),
-// adds the wallets' trades to it (Fill) and snapshots it (Save, Load). Step k+1 is step k moved by the
-// exogenous walk's step (curve), the pull back to the fundamental and the
-// impact of step k's net flow:
+// Price is ADA/USD as engine state, a Path's: the engine moves it
+// (Advance), adds the wallets' trades to it (Fill) and snapshots it (Save,
+// Load). Step k+1 is step k moved by the exogenous walk's step (curve), the
+// pull back to the fundamental and the impact of step k's net flow:
 //
 //	ln P[k+1] = ln P[k] + (X[k+1] - X[k]) + kappa (ln F[k] - ln P[k]) dt
 //	            + impact tanh((buy[k] - sell[k]) / depth)
@@ -52,19 +54,23 @@ type Move struct {
 // with ln F[k] = ln start + trend k dt. Flow and depth are in ADA: an
 // order book's USD depth scales with the price, so USD flow over USD depth
 // is ADA flow over ADA depth, and a crash does not shrink the impact of the
-// dip buying that lifts it. A fill is quoted at its own step's
-// price and moves only the next one, so no order sees a price its own flow
-// made. Steps the engine has not reached are forecasts, today's price moved
+// dip buying that lifts it. A fill is quoted at its own step's price and
+// moves only the next one, so no order sees a price its own flow made. Steps the engine has not reached are forecasts, today's price moved
 // by the exogenous walk alone, and reading one changes nothing: a birth or
 // death hazard thins against them.
 type Price struct {
 	// c is the exogenous walk.
 	c *curve
-	// impact, kappa and depth are the feedback's parameters.
-	impact, kappa, depth float64
-	// fund0 and trend are the fundamental's log level at step zero and its
-	// drift per step.
-	fund0, trend float64
+	// impact is the log move one depth of net flow makes, at most.
+	impact float64
+	// kappa is the pull to the fundamental per hour.
+	kappa float64
+	// depth is the ADA of net flow that moves log price by impact.
+	depth float64
+	// fund0 is the fundamental's log level at step zero.
+	fund0 float64
+	// trend is the fundamental's log drift per step.
+	trend float64
 	// keep is how many past steps recent holds at most.
 	keep int
 	// s is the state.
