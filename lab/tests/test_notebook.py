@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb", "selling.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb", "selling.ipynb", "depth.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -156,6 +156,19 @@ def test_selling_runs_on_the_committed_data():
     assert "Odean (1998)" in printed and "loop gain bound L" in printed and "stop max" in printed
     assert "dip slope" in printed and "vol_corr (engine alignment)" in printed and "ABM proposed" in printed
     assert images(notebook) >= 8
+
+
+def test_depth_runs_on_the_committed_data():
+    """The depth notebook measures the variants of thinning depth and the
+    kernel: the variance budget, clustering against dmin, the Monte Carlo
+    moments, GARCH fitted to the paths, the scorecard and the round trip,
+    drawing every figure."""
+    notebook = run_notebook("depth.ipynb", {})
+    printed = text_of(notebook)
+    assert "wallets (impact)" in printed and "reaches real ADA lag 1" in printed and "gain G" in printed
+    assert "(iv) whole step, dmin 0.3" in printed and "control, scope step" in printed and "alpha + beta" in printed
+    assert "GARCH(1,1)" in printed and "J6" in printed and "pump then dump" in printed
+    assert images(notebook) >= 9
 
 
 def test_guide_runs_on_real_data_when_asked(request):

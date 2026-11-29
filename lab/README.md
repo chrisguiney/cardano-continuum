@@ -103,6 +103,21 @@ and 0.3, the dip slope, volume against |return|, and the scorecard against
 real ADA and GARCH, ending with the decisions and a port plan. No engine
 runs; `make lab-test` runs it top to bottom.
 
+The [depth notebook](depth.ipynb) tests a proposal to thin the order book
+when recent volatility runs high (depth times clamp(sigma_bar / sigma,
+dmin, 1)) and to let impact decay on several timescales (a sum of
+baselines, `market/depth.py`), aimed at volatility clustering. It shows
+that the wallets make under 1% of a step's variance, so thinning their
+book alone does nothing, and compares what else could thin: the noise
+term, the closed market's excess demand, the whole step. Over 500 seeds
+with confidence intervals it measures the |r| autocorrelation at lags 1,
+5 and 20, kurtosis and tails, volume against |return|, crash half-life
+and band inclusion, fits GARCH(1,1) to the simulated paths, scores each
+variant against real ADA, the engine and GARCH, checks the kernel's
+standing-flow gain, telescoping and whale echo, demonstrates a
+manipulating round trip, and ends with the decisions and a port plan. No
+engine runs; `make lab-test` runs it top to bottom.
+
 The [guide notebook](guide.ipynb) explains the ideas behind all of this with
 sliders, the real preview and preprod fits side by side, and a placeholder for
 mainnet that fills in when `profiles/mainnet.yaml` exists. `make lab-test`
@@ -148,7 +163,7 @@ has a comment saying why that value and how sensitive results are to it.
 | `humans_run.py` | a fake run's humans (log and store) to one small JSON for the guide; standard library only |
 | `price_lib.py` | the ADA price's SDE: mean-field ODEs with the baseline, their rates, residual and half-life, the raw flow's fixed point, Euler-Maruyama paths, a run's flow fit; pure but for `load_run` |
 | `price_run.py` | a fake run's Quote and Price records to one small JSON for the price notebook; standard library only |
-| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), the closed market's mean field beside today's open one (`closed.py`), the selling-rule agent model (`selling.py`), engine targets from run summaries, J; pure but for `data` |
+| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), the closed market's mean field beside today's open one (`closed.py`), the selling-rule agent model (`selling.py`), thinning depth and the multi-timescale impact kernel (`depth.py`), engine targets from run summaries, J; pure but for `data` |
 | `market_run.py` | fake runs' logs (plain or gzipped) to per-run summaries, and a sweep of them to `data/engine_sweep.json` |
 | `chain_depth_run.py` | per-depth sweeps (market_run summaries and each run's printed report) to `data/chain_depth_sweep.json` |
 | `profile_yaml.py` | fitted numbers to profile YAML and target JSON, pure |
