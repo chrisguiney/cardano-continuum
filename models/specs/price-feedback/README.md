@@ -17,7 +17,7 @@ out is what they took in and were restocked with.
 Run it with `make models` (all models) or
 `models/scripts/run-model.sh specs/price-feedback`.
 
-Models cardano-continuum at `da71ff3`.
+Models cardano-continuum at `e12f337`.
 
 ## The result in one paragraph
 
@@ -117,7 +117,8 @@ zero, not where the mean wanted flow meets the supply.
 
 | Code | Model | Why | Config |
 | --- | --- | --- | --- |
-| a step's excess demand, in depths, saturates as `tanh(e)` and moves log price by `impact tanh(e)` | the excess clamped at `Sat` per wallet, over `WalletDepth * w`, truncated and clamped at `MaxImpact` | saturation is what bounds a step and a whale's order (internal/market/price_test.go `TestWhaleIsCapped`); the curve's shape is not, and the configs' flows stay under `Sat`. Truncation hides an excess under a depth, so `Rests` catches a supply short by a depth or more | `PriceFeedbackShortSupplyBug` |
+| a step's excess demand, in depths, saturates as `tanh(e)` and moves log price by `impact tanh(e)` | the excess clamped at `Sat` per wallet, over `WalletDepth * w`, truncated and clamped at `MaxImpact` | saturation is what bounds a step (internal/market/price_test.go `TestWhaleIsCapped`); the curve's shape is not, and the configs' flows stay under `Sat`. Truncation hides an excess under a depth, so `Rests` catches a supply short by a depth or more | `PriceFeedbackShortSupplyBug` |
+| the wanted net flow is averaged over `markets.ada.smooth` seconds (a minute) before it meets the supply and tanh saturates the excess, so lumpy flow rests where its mean meets the supply | each step's flow is heard alone | the model's flow rules are smooth per-step aggregates, with no lumps to average; the average adds a lag of a few steps to the wanted flow, not to the supply, which carries most of the restoring gain | - |
 | the supply is `s0 depth exp(eta (ln P - ln F))` | `S0 + Eta` per tick over `Fund`, at least zero | linear near the fundamental, which is where the configs' prices stay | - |
 | each of the four exchanges is restocked once every `supply.every` seconds, a round waiting while one is in flight | one float, restocked every step by the step's supply and half its gap to `Target` | the batching moves when ADA reaches a float, not how much; the price hears the supply every step in both | - |
 | fiat-sized buying (a tranche, a sum of money) buys more ADA the lower the price | dip buying per tick under `Fund` | both lean against the price; the model's slope is a constant | - |
