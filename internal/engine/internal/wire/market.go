@@ -16,12 +16,14 @@ type Quote struct {
 // baseline their net flow was measured against (its moving average, that
 // flow included) and Depth the book's depth in ADA; Impact is the log move
 // the excess over the baseline made and Pull the fundamental's, beside the
-// exogenous walk's (internal/market). ADA is ADA/USD at Step. Replaying the
+// exogenous walk's (internal/market). ADA is ADA/USD at Step and Fund the
+// fundamental's ADA/USD there, so ln(ADA/Fund) is the gap. Replaying the
 // flows onto the seed's walk, with the active wallets, reproduces every
 // quote.
 type Price struct {
 	Step   int     `json:"step"`
 	ADA    float64 `json:"ada"`
+	Fund   float64 `json:"fund"`
 	Buy    float64 `json:"buy"`
 	Sell   float64 `json:"sell"`
 	Base   float64 `json:"base"`

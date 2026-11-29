@@ -83,6 +83,21 @@ class Price:
         return self.n * self.impact / self.depth
 
 
+# The walk's parameters before the news/noise split (noise.ipynb): one walk
+# of vol per sqrt hour on the price, the regime drift on, a fixed
+# fundamental. The committed engine sweep (data/engine_sweep.json) and the
+# fixture run were made with them, so the notebooks that study those read
+# profiles/m1.yaml through before_split.
+BEFORE_SPLIT = {"vol": 0.8, "drift": 0.4}
+
+
+def before_split(m: dict) -> dict:
+    """A copy of the markets section m with ADA's walk as it was before the
+    split: BEFORE_SPLIT in place of news_vol and noise_vol."""
+    a = {k: v for k, v in m["ada"].items() if k not in ("news_vol", "noise_vol")}
+    return {**m, "ada": {**a, **BEFORE_SPLIT}}
+
+
 def from_markets(m: dict, wallets: float = 150.0) -> Price:
     """The price parameters of a profile's markets section (every default is
     spelled out in profiles/m1.yaml), at a population of wallets active."""

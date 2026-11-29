@@ -1,9 +1,9 @@
 """The walk split in two: news moves the fundamental, noise trading moves
 the price away from it.
 
-The engine today adds its whole random walk to the log price and pulls the
-price toward a fundamental that never moves (internal/market/curve.go
-`step`, internal/market/price.go `next`). The pull then fights the walk:
+Before the split the engine added its whole random walk to the log price
+and pulled the price toward a fundamental that never moved
+(price_lib.before_split; `current` here). The pull then fought the walk:
 the gap x = ln P - ln F is an Ornstein-Uhlenbeck process whose spread,
 sqrt(s2 / (2 kappa)), is about 1.1 log units at the defaults (market.ou).
 
@@ -21,7 +21,9 @@ so the gap x[k+1] = (1 - kappa dt) x[k] + sN sqrt(dt) z2 is OU with
 spread sN / sqrt(2 kappa), and F carries the long-run wander. The extras
 are the engine's regime drift (+-drift flipping at regime_rate) and jumps;
 `extras` says which side they act on. With sF = 0 and the extras on the
-noise side this is the engine today (`current`).
+noise side this is the engine before the split (`current`). The engine
+now walks option B of noise.ipynb, which `from_markets` reads from
+profiles/m1.yaml (internal/market/curve.go `step`, price.go `next`).
 
 No impact term: on the committed sweep the wallets' trades make under 1%
 of the price's variance, so the agent-free paths are the price to within
@@ -68,9 +70,19 @@ def from_price(p, news: float, noise: float, kappa: float | None = None, extras:
                  jump_sd=p.jump_sd, extras=extras, step=p.step)
 
 
+def from_markets(m: dict) -> Split:
+    """The split a profile's markets section walks: news_vol and noise_vol,
+    the pull, trend, regime and jumps, the regime and jumps on the news, as
+    internal/market puts them."""
+    a = m["ada"]
+    return Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
+                 regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
+                 jump_sd=a["jump_sd"], extras="news", step=m["step"])
+
+
 def current(p) -> Split:
-    """The engine today as a split: no news, the whole walk, regime and
-    jumps on the price, pulled to a fixed fundamental."""
+    """The engine before the split as a split: no news, the whole walk,
+    regime and jumps on the price, pulled to a fixed fundamental."""
     return from_price(p, news=0.0, noise=p.vol, extras="noise")
 
 

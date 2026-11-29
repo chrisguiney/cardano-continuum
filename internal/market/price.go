@@ -39,6 +39,9 @@ type Move struct {
 	Step int
 	// ADA is ADA/USD at Step.
 	ADA float64
+	// Fund is the fundamental's ADA/USD at Step: ln(ADA/Fund) is the gap
+	// the pull closes.
+	Fund float64
 	// Buy is the ADA bought in the step before.
 	Buy float64
 	// Sell is the ADA sold in the step before.
@@ -66,7 +69,8 @@ type Move struct {
 //	a         = 1 - exp(-dt/baseline)
 //	depth[k]  = walletDepth * active wallets
 //
-// with ln F[k] = ln start + trend k dt. Flow and depth are in ADA: an
+// with ln F the curve's fundamental, which news moves, and X[k+1] - X[k]
+// its move plus the noise's (and a shock's). Flow and depth are in ADA: an
 // order book's USD depth scales with the price, so USD flow over USD depth
 // is ADA flow over ADA depth, and a crash does not shrink the impact of the
 // dip buying that lifts it. q is the step's net flow as the book takes it,
@@ -135,10 +139,6 @@ type Price struct {
 	// beta is the moving average's weight on a step's log price:
 	// 1 - exp(-dt/average).
 	beta float64
-	// fund0 is the fundamental's log level at step zero.
-	fund0 float64
-	// trend is the fundamental's log drift per step.
-	trend float64
 	// keep is how many past steps recent holds at most.
 	keep int
 	// s is the state.
@@ -156,8 +156,6 @@ func newPrice(c *curve) *Price {
 		walletDepth: a.WalletDepth,
 		alpha:       -math.Expm1(-c.m.Step / a.Baseline),
 		beta:        -math.Expm1(-c.m.Step / a.Average),
-		fund0:       math.Log(a.Start),
-		trend:       a.Trend * c.dt,
 		keep:        int(math.Ceil(window/c.m.Step)) + 1,
 		s:           State{Log: math.Log(a.Start), Mean: math.Log(a.Start)},
 	}
@@ -209,7 +207,7 @@ func (p *Price) Advance(t sched.Time, wallets int) []Move {
 func (p *Price) next(depth float64) (Move, bool) {
 	s := &p.s
 	k := s.Step
-	pull := p.kappa * (p.fund0 + p.trend*float64(k) - s.Log) * p.c.dt
+	pull := p.kappa * (p.c.point(k).fund - s.Log) * p.c.dt
 	q := math.Tanh((s.Buy - s.Sell) / depth)
 	base := s.Base + p.alpha*(q-s.Base)
 	impact := p.impact * (q - base)
@@ -217,6 +215,7 @@ func (p *Price) next(depth float64) (Move, bool) {
 	m := Move{
 		Step:   k + 1,
 		ADA:    math.Exp(s.Log + walk + pull + impact),
+		Fund:   math.Exp(p.c.point(k + 1).fund),
 		Buy:    s.Buy,
 		Sell:   s.Sell,
 		Base:   base * depth,

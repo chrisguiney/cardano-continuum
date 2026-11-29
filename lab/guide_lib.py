@@ -482,29 +482,33 @@ def _ou(x: float, level: float, theta: float, vol: float, dt: float, z: float) -
 
 
 def rate_path(seed: int, hours: float, params: dict | None = None) -> RatePath:
-    """ADA/USD as a regime-switching log random walk with jumps and the
-    pull to the fundamental, with no trades to move it (price.ipynb adds
-    the flow), each currency as a log Ornstein-Uhlenbeck process around a
+    """ADA/USD as a log fundamental that news moves (its trend, the
+    regime's drift, the jumps and news_vol) and a price that takes the news
+    at once, wanders off it at noise_vol and is pulled back, with no trades
+    to move it (price.ipynb adds the flow; market/split.py is the same walk
+    vectorised), each currency as a log Ornstein-Uhlenbeck process around a
     level that trends at its own drift (USD stays put), and each exchange's
     basis as one around zero: internal/market's curve and price."""
     p = params or markets_params()
     rng = np.random.default_rng(seed)
     a, dt = p["ada"], p["step"] / 3600
     n = int(hours / dt) + 1
-    ada, bull = np.empty(n), True
-    ada[0] = np.log(a["start"])
+    ada, fund, bull = np.empty(n), np.empty(n), True
+    ada[0] = fund[0] = np.log(a["start"])
     usd = {c["code"]: np.empty(n) for c in p["currencies"]}
     basis = {x["name"]: np.zeros(n) for x in p["exchanges"]}
     for c in p["currencies"]:
         usd[c["code"]][0] = np.log(c["usd"])
     for k in range(1, n):
         drift = a["drift"] if bull else -a["drift"]
-        pull = a.get("kappa", 0.0) * (np.log(a["start"]) + a.get("trend", 0.0) * (k - 1) * dt - ada[k - 1]) * dt
-        ada[k] = ada[k - 1] + drift * dt + pull + a["vol"] * np.sqrt(dt) * rng.standard_normal()
+        pull = a.get("kappa", 0.0) * (fund[k - 1] - ada[k - 1]) * dt
+        news = (a.get("trend", 0.0) + drift) * dt + a["news_vol"] * np.sqrt(dt) * rng.standard_normal()
         bull = bull != (rng.random() < 1 - np.exp(-a["regime_rate"] * dt))
         jumps = rng.poisson(a["jump_rate"] * dt)
         if jumps:
-            ada[k] += jumps * a["jump_mean"] + a["jump_sd"] * np.sqrt(jumps) * rng.standard_normal()
+            news += jumps * a["jump_mean"] + a["jump_sd"] * np.sqrt(jumps) * rng.standard_normal()
+        fund[k] = fund[k - 1] + news
+        ada[k] = ada[k - 1] + news + a["noise_vol"] * np.sqrt(dt) * rng.standard_normal() + pull
         for c in p["currencies"]:
             code = c["code"]
             z = rng.standard_normal()

@@ -16,7 +16,7 @@ RUN = os.path.join(HERE, "fixtures", "price", "run.json")
 
 
 def params(**kw):
-    return pl.with_(pl.from_markets(guide_lib.markets_params()), **kw)
+    return pl.with_(pl.from_markets(pl.before_split(guide_lib.markets_params())), **kw)
 
 
 def test_defaults_come_from_m1():

@@ -49,7 +49,7 @@ func TestMarketsEmptyTakesDefaults(t *testing.T) {
 func TestMarketsRoundTrip(t *testing.T) {
 	in := marketsHead + `markets:
   step: 5
-  ada: {start: 1.5, vol: 0.2, shocks: [{at: 3600, log: -0.693}]}
+  ada: {start: 1.5, news_vol: 0.2, noise_vol: 0.1, shocks: [{at: 3600, log: -0.693}]}
   currencies:
     - {code: USD, share: 0.6, usd: 1}
     - {code: EUR, share: 0.4, usd: 1.1}
@@ -61,7 +61,7 @@ func TestMarketsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := f.Markets
-	if m.Step != 5 || m.ADA.Start != 1.5 || m.ADA.Vol != 0.2 || m.ADA.JumpRate != DefaultMarkets().ADA.JumpRate || len(m.ADA.Shocks) != 1 || m.ADA.Shocks[0] != (Shock{At: 3600, Log: -0.693}) {
+	if m.Step != 5 || m.ADA.Start != 1.5 || m.ADA.NewsVol != 0.2 || m.ADA.NoiseVol != 0.1 || m.ADA.JumpRate != DefaultMarkets().ADA.JumpRate || len(m.ADA.Shocks) != 1 || m.ADA.Shocks[0] != (Shock{At: 3600, Log: -0.693}) {
 		t.Fatalf("ada = %+v step %v: explicit values kept, the rest defaulted", m.ADA, m.Step)
 	}
 	raw, err := MarshalFile(f)
@@ -277,5 +277,28 @@ func TestMarketsFeedbackDefaults(t *testing.T) {
 	a := f.Markets.ADA
 	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.WalletDepth != d.WalletDepth || a.Baseline != d.Baseline {
 		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth and baseline defaulted", a)
+	}
+}
+
+// The default walk is fitted to real ADA's volatility first: the news,
+// the noise and the jumps add up to the snapshot's daily variance (one step
+// stands for a day), the noise is what gives the gap to the fundamental a
+// spread of 0.3 at the default kappa, and the regime is off, its variance
+// spent on the news (lab/noise.ipynb, option B).
+func TestADADefaultsAreVolFirst(t *testing.T) {
+	m := DefaultMarkets()
+	a := m.ADA
+	_, kappa := a.Feedback()
+	day := LoadSnapshot().ADA.Vol / math.Sqrt(365)
+	jumps := a.JumpRate * (a.JumpSD*a.JumpSD + a.JumpMean*a.JumpMean)
+	total := math.Sqrt((a.NewsVol*a.NewsVol + a.NoiseVol*a.NoiseVol + jumps) * m.Step / 3600)
+	if math.Abs(total/day-1) > 0.005 {
+		t.Fatalf("step sd %.5f from news %v, noise %v and jumps, want real ADA's daily sd %.5f", total, a.NewsVol, a.NoiseVol, day)
+	}
+	if gap := a.NoiseVol / math.Sqrt(2*kappa); math.Abs(gap-0.3) > 0.001 {
+		t.Fatalf("gap sd %.4f, want 0.3", gap)
+	}
+	if a.Drift != 0 {
+		t.Fatalf("regime drift %v, want 0", a.Drift)
 	}
 }

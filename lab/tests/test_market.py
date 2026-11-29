@@ -127,7 +127,7 @@ def test_garch_simulation_is_seeded():
 # OU arithmetic of the range
 
 def m1():
-    return pl.from_markets(guide_lib.markets_params())
+    return pl.from_markets(pl.before_split(guide_lib.markets_params()))
 
 
 def test_noise_rate_and_stationary_sd_at_the_defaults():

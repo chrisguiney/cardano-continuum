@@ -14,7 +14,7 @@ from market import moments, ou, split
 
 
 def defaults():
-    return pl.from_markets(guide_lib.markets_params())
+    return pl.from_markets(pl.before_split(guide_lib.markets_params()))
 
 
 def test_noise_for_inverts_the_gap_sd():
@@ -136,3 +136,68 @@ def test_step_sd_leaves_the_regime_drift_out():
     r = np.diff(split.simulate(s, 4.0, seed=12, paths=200).ln_p, axis=1)
     assert split.step_sd(s) == pytest.approx(r.std(), rel=0.01)
     assert split.step_sd(s) == pytest.approx(math.sqrt((0.8 ** 2 + 3 * 0.08 ** 2) / 360), rel=1e-9)
+
+
+def b_split():
+    """noise.ipynb's option B: real ADA's step variance, a gap spread of 0.3
+    at the default kappa, the rest news; regime off, jumps on the news."""
+    import os
+    from market import data
+    p = defaults()
+    d = data.load_daily(os.path.join(os.path.dirname(__file__), "..", "data", "ada_daily.json"))
+    r, _ = data.daily_returns(d)
+    total = moments.sd(r) ** 2 / p.dt
+    sn = split.noise_for(0.3, p.kappa)
+    return split.from_price(pl.with_(p, drift=0.0), news=math.sqrt(total - sn ** 2 - split.jumps_var(split.current(p))), noise=sn)
+
+
+def test_shipped_profile_is_option_b():
+    """profiles/m1.yaml walks noise.ipynb's option B, to the four places the
+    profile keeps."""
+    s, b = split.from_markets(guide_lib.markets_params()), b_split()
+    assert (s.news, s.noise) == (pytest.approx(b.news, abs=5e-5), pytest.approx(b.noise, abs=5e-5))
+    assert (s.kappa, s.trend, s.drift, s.jump_rate, s.jump_mean, s.jump_sd, s.extras, s.step) == \
+        (b.kappa, b.trend, b.drift, b.jump_rate, b.jump_mean, b.jump_sd, b.extras, b.step)
+
+
+def go_fixture():
+    import json
+    import os
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "price", "split.json")) as f:
+        return json.load(f)
+
+
+def summaries(ps, hour):
+    """The Go fixture's per-path summaries of split paths ps."""
+    widest = lambda k: np.abs(ps.ln_p[:, :k + 1] - ps.ln_p[:, :1]).max(axis=1)
+    return {"step_sd": np.diff(ps.ln_p, axis=1).std(axis=1), "news_sd": np.diff(ps.ln_f, axis=1).std(axis=1),
+            "x1": ps.x[:, hour], "x4": ps.x[:, -1], "f4": ps.ln_f[:, -1], "p4": ps.ln_p[:, -1],
+            "in1": widest(hour) <= math.log(4), "in4": widest(ps.ln_p.shape[1] - 1) <= math.log(4)}
+
+
+def test_go_walk_agrees_with_the_split():
+    """internal/market walks the same process as split.simulate: on the
+    fixture TestLabSplitFixture writes (200 seeds of the default market, no
+    trades), every summary's mean, the gap's and the four-hour moves'
+    spread, and the band shares agree with 4,000 split paths within four
+    standard errors of their difference."""
+    fx = go_fixture()
+    a = fx["ada"]
+    s = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
+                    regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
+                    jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+    assert s == split.from_markets(guide_lib.markets_params())
+    hour = int(round(1 / s.dt))
+    lab = summaries(split.simulate(s, fx["hours"], seed=11, paths=4000), hour)
+    go = {k: np.array([p[k] for p in fx["paths"]], dtype=float) for k in lab}
+    for k in lab:
+        g, l = go[k], lab[k].astype(float)
+        se = math.sqrt(g.var() / len(g) + l.var() / len(l))
+        assert abs(g.mean() - l.mean()) <= 4 * se, (k, g.mean(), l.mean(), se)
+    for k in ("x1", "x4", "f4", "p4"):
+        g, l = go[k], lab[k]
+        # The sd of n normal draws has a standard error of about sd / sqrt(2n).
+        se = math.sqrt(g.std() ** 2 / (2 * len(g)) + l.std() ** 2 / (2 * len(l)))
+        assert abs(g.std() - l.std()) <= 4 * se, (k, g.std(), l.std(), se)
+    assert go["step_sd"].mean() == pytest.approx(split.step_sd(s), rel=0.01)
+    assert go["x4"].std() == pytest.approx(split.gap_sd(s), rel=0.15)

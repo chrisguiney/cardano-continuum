@@ -171,10 +171,14 @@ it.
 Profiles with a `markets:` section (`mainnet`, `preprod`, `preview`, and `m1`,
 which spells out every default) give the wallets an ADA market:
 
-- An ADA/USD price that moves through bull and bear spells and sudden jumps,
-  and an exchange rate for each of 15 currencies, from the dollar and euro to
-  the lira, peso and naira. Time is compressed, so a run of minutes sees
-  rallies and drawdowns.
+- An ADA/USD price that follows a fundamental moved by news (`news_vol`, with
+  sudden jumps) and wanders off it on noise trading (`noise_vol`), and an
+  exchange rate for each of 15 currencies, from the dollar and euro to the
+  lira, peso and naira. Time is compressed, so a run of minutes sees rallies
+  and drawdowns. The two volatilities add up to real ADA's (one run hour
+  stands for a year), so the price wanders as far as real ADA's: about 89% of
+  runs stay within 0.25x-4x of their start over one run hour, a third over
+  four (`lab/noise.ipynb`).
 - The wallets' own trades move the price: net buying beyond its usual level
   lifts it and net selling lowers it, against an order book that deepens
   with the population. A weak pull to a fundamental (`kappa`) brings it back

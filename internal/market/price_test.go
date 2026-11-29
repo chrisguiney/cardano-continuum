@@ -161,7 +161,7 @@ func TestLoadRefusesForeignState(t *testing.T) {
 // quiet is the default market without the walk's noise, regime or jumps.
 func quiet() profile.Markets {
 	m := profile.DefaultMarkets()
-	m.ADA.Vol, m.ADA.Drift, m.ADA.JumpRate = 0, 0, 0
+	m.ADA.NewsVol, m.ADA.NoiseVol, m.ADA.Drift, m.ADA.JumpRate = 0, 0, 0, 0
 	return m
 }
 
@@ -293,10 +293,10 @@ func TestDipBuyingRecovers(t *testing.T) {
 	}
 }
 
-// With no flow the pull alone keeps the walk in a band with no floor or
-// cap in the rules (models/specs/price-feedback Bounded): over a hundred
-// run hours, log price stays within 5 of the fundamental on every seed,
-// where the old walk lost Vol²/2 an hour.
+// With no flow the pull alone keeps the price in a band around the
+// fundamental with no floor or cap in the rules (models/specs/price-feedback
+// Bounded): over a hundred run hours, log price stays within 5 of the
+// fundamental on every seed, though the fundamental itself wanders.
 func TestPriceStaysBounded(t *testing.T) {
 	m := profile.DefaultMarkets()
 	m.ADA.Kappa = ptr(0.5)
@@ -304,7 +304,7 @@ func TestPriceStaysBounded(t *testing.T) {
 		p := New(seed(s), m)
 		for at := sched.Time(0); at <= 100*hour; at += stepMs {
 			p.Price().Advance(at, wallets)
-			if d := math.Log(p.ADA(at) / m.ADA.Start); math.Abs(d) > 5 {
+			if d := math.Log(p.ADA(at)) - p.c.at(at).fund; math.Abs(d) > 5 {
 				t.Fatalf("seed %d: log price %+.2f off the fundamental at %.1fh", s, d, float64(at)/float64(hour))
 			}
 		}

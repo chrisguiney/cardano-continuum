@@ -21,9 +21,12 @@ const cached = 4
 
 // point is the state of every exogenous path after some steps.
 type point struct {
-	// ada is the exogenous walk of log ADA/USD; the price (price) adds the
+	// ada is the exogenous walk of log ADA/USD: the fundamental's moves,
+	// the noise's and the shocks'. The price (price) adds the pull and the
 	// wallets' feedback to its moves.
 	ada float64
+	// fund is the log fundamental: the news alone.
+	fund float64
 	// bull is the ADA drift regime.
 	bull bool
 	// fx is each currency's log USD rate.
@@ -60,7 +63,7 @@ type curve struct {
 }
 
 func newCurve(seed rng.Seed, m profile.Markets) *curve {
-	start := point{ada: math.Log(m.ADA.Start), bull: true, fx: make([]float64, len(m.Currencies)), basis: make([]float64, len(m.Exchanges))}
+	start := point{ada: math.Log(m.ADA.Start), fund: math.Log(m.ADA.Start), bull: true, fx: make([]float64, len(m.Currencies)), basis: make([]float64, len(m.Exchanges))}
 	for i, c := range m.Currencies {
 		start.fx[i] = math.Log(c.USD)
 	}
@@ -123,8 +126,12 @@ func (c *curve) walk(i int, from point) []point {
 }
 
 // step moves the state after k steps to the state after k+1. Its draws are
-// step k's own stream, in a fixed order: ADA, regime, jumps, each currency,
-// each exchange. Log ADA takes no -Vol²/2 term: it is the exogenous part of
+// step k's own stream, in a fixed order: noise, regime, jumps, each
+// currency, each exchange, news. The news comes last so that adding it left
+// every earlier draw where it was. The regime, the jumps and the trend are
+// news: they move the fundamental, and the walk takes every move of the
+// fundamental at once. A shock moves the walk alone, so it opens a gap the
+// pull closes. Log ADA takes no -vol²/2 term: it is the exogenous part of
 // a log price that is driftless without regime and flow (profile.ADAPath).
 func (c *curve) step(k int, s point) point {
 	r := c.seed.Derive(strconv.Itoa(k)).Rand()
@@ -133,16 +140,16 @@ func (c *curve) step(k int, s point) point {
 	if !s.bull {
 		drift = -drift
 	}
+	noise := a.NoiseVol * math.Sqrt(c.dt) * r.NormFloat64()
+	news := (a.Trend + drift) * c.dt
 	next := point{
-		ada:   s.ada + drift*c.dt + a.Vol*math.Sqrt(c.dt)*r.NormFloat64(),
 		bull:  s.bull != (r.Float64() < 1-math.Exp(-a.RegimeRate*c.dt)),
 		fx:    make([]float64, len(s.fx)),
 		basis: make([]float64, len(s.basis)),
 	}
 	if n := poisson(r, a.JumpRate*c.dt); n > 0 {
-		next.ada += float64(n)*a.JumpMean + a.JumpSD*math.Sqrt(float64(n))*r.NormFloat64()
+		news += float64(n)*a.JumpMean + a.JumpSD*math.Sqrt(float64(n))*r.NormFloat64()
 	}
-	next.ada += c.shocks[k+1]
 
 	for i, cur := range c.m.Currencies {
 		next.fx[i] = c.fx(r, i, cur, s.fx[i], k)
@@ -151,6 +158,9 @@ func (c *curve) step(k int, s point) point {
 	for i, x := range c.m.Exchanges {
 		next.basis[i] = ou(r, s.basis[i], 0, x.BasisReversion, x.BasisVol, c.dt)
 	}
+	news += a.NewsVol * math.Sqrt(c.dt) * r.NormFloat64()
+	next.fund = s.fund + news
+	next.ada = s.ada + news + noise + c.shocks[k+1]
 	return next
 }
 

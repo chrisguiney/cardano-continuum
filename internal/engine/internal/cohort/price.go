@@ -47,6 +47,7 @@ func (p *Price) Advance(at sched.Time) {
 		p.emit.Emit(at, wire.KindPrice, 0, wire.Price{
 			Step:   mv.Step,
 			ADA:    mv.ADA,
+			Fund:   mv.Fund,
 			Buy:    mv.Buy,
 			Sell:   mv.Sell,
 			Base:   mv.Base,

@@ -35,7 +35,8 @@ type SnapshotSources struct {
 }
 
 // SnapshotADA is ADA/USD at the snapshot, with its fitted yearly log vol
-// and drift (informational: the ADA path keeps its regime parameters).
+// and drift. The default ADA path's news, noise and jumps add up to Vol
+// (ADAPath); its fundamental keeps its own trend.
 type SnapshotADA struct {
 	// USD is the price now.
 	USD float64 `json:"usd"`

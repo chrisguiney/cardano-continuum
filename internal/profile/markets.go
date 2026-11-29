@@ -41,30 +41,44 @@ type Markets struct {
 	Deaths DeathResponse `yaml:"deaths"`
 }
 
-// ADAPath is ADA/USD: an exogenous regime-switching log random walk with
-// jumps, plus the feedback of the wallets' own trades. Per step of dt
-// hours, log rate moves by
+// ADAPath is ADA/USD: a log fundamental that news moves, a price that
+// takes the news at once and wanders off the fundamental on noise trading,
+// a pull back, and the feedback of the wallets' own trades. Per step of dt
+// hours,
 //
-//	(Drift*regime + Kappa*(ln F - ln P)) dt + Vol √dt z + jumps
-//	    + Impact*(q - base),  q = tanh(flow/depth)
+//	ln F' = ln F + (Trend + Drift*regime) dt + NewsVol √dt z1 + jumps
+//	ln P' = ln P + (ln F' - ln F) + NoiseVol √dt z2
+//	        + Kappa*(ln F - ln P) dt + Impact*(q - base),  q = tanh(flow/depth)
 //
 // where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
-// jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, F is
-// the fundamental (Start trending at Trend per hour), flow is the ADA the
-// wallets bought less what they sold in the step before, q is that flow in
-// depths (WalletDepth times the active wallets), saturated at one, and
-// base is q's moving average over Baseline seconds.
+// jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, flow
+// is the ADA the wallets bought less what they sold in the step before, q
+// is that flow in depths (WalletDepth times the active wallets), saturated
+// at one, and base is q's moving average over Baseline seconds. The regime
+// and the jumps are news: they reprice the fundamental. A Shock moves the
+// price alone, so the pull heals it.
+//
+// Without the flow, the gap ln P - ln F is an Ornstein-Uhlenbeck process
+// whose spread settles at NoiseVol/√(2 Kappa), while ln F wanders as a walk.
+// A step's return carries both: its variance is (NewsVol² + NoiseVol² +
+// the jumps') dt, and only that total shows in a price series.
 // Flow and depth are in ADA: a book's USD depth scales with the price, so
 // this is USD flow over a USD depth that moves with the price. There
-// is no -Vol²/2 term: ln P, not P, is driftless without regime and flow, so
-// the median price holds its level instead of decaying at Vol²/2 an hour.
-// internal/market implements it; lab/price.ipynb derives its dynamics.
+// is no -vol²/2 term: ln P, not P, is driftless without regime and flow, so
+// the median price holds its level instead of decaying.
+// internal/market implements it; lab/price.ipynb derives the feedback's
+// dynamics and lab/noise.ipynb the split into news and noise.
 type ADAPath struct {
 	// Start is ADA/USD at time zero, and the fundamental's starting level.
 	Start float64 `yaml:"start"`
-	// Vol is the volatility per √hour.
-	Vol float64 `yaml:"vol"`
-	// Drift is the regime's drift per hour, in log units.
+	// NewsVol is the fundamental's volatility per √hour: news, which the
+	// price takes on at once and nothing pulls back.
+	NewsVol float64 `yaml:"news_vol"`
+	// NoiseVol is the price's own volatility per √hour around the
+	// fundamental: noise trading, which the pull undoes.
+	NoiseVol float64 `yaml:"noise_vol"`
+	// Drift is the regime's drift per hour of the fundamental, in log
+	// units.
 	Drift float64 `yaml:"drift"`
 	// RegimeRate is regime flips per hour.
 	RegimeRate float64 `yaml:"regime_rate"`
@@ -104,7 +118,8 @@ type ADAPath struct {
 
 // Shock is one scheduled move of ADA/USD's exogenous walk: at the step At
 // falls in, log rate moves by Log on top of the walk's own step. The
-// fundamental does not move, so a shock opens a gap the feedback closes.
+// fundamental does not move, so a shock is a crash, not news: it opens a
+// gap the feedback closes.
 type Shock struct {
 	// At is the seconds of simulated time the shock lands in.
 	At float64 `yaml:"at"`
@@ -226,12 +241,25 @@ const ada = 1_000_000
 // noise for a gain that would let it lead a recovery without wrecking the
 // price (lab/price.ipynb has the numbers), so kappa still closes most of a
 // crash and the flow helps. lab/price.ipynb lists the measured half-lives.
+//
+// The walk's defaults are fitted to real ADA's volatility first
+// (lab/noise.ipynb, option B): news, noise and jumps add up to the daily
+// variance of the year behind the snapshot's ada.vol (0.75 a year, a step
+// standing for a day), the noise is what gives the gap a spread of 0.3 at
+// kappa 0.3, so a halving stands 2.3 spreads out and heals with a
+// half-life of 2.3 run hours, and the rest is news. The regime is off: its
+// variance went to the news, and it added neither clustering nor tail.
+// The price then wanders as far as real ADA's: about 89% of runs stay
+// within 0.25x-4x of their start over one run hour (a profile year), about
+// a third over four.
 const (
 	defaultWalletDepth = 40
 	defaultBaseline    = 3600
 	defaultAverage     = 7200
 	defaultImpact      = 0.02
 	defaultKappa       = 0.3
+	defaultNewsVol     = 0.6953
+	defaultNoiseVol    = 0.2324
 )
 
 func ptr(v float64) *float64 { return &v }
@@ -252,8 +280,8 @@ func DefaultMarkets() Markets {
 		Step: 10, QuoteEvery: 60,
 		ADA: ADAPath{
 			Start:       snap.ADA.USD,
-			Vol:         0.8,
-			Drift:       0.4,
+			NewsVol:     defaultNewsVol,
+			NoiseVol:    defaultNoiseVol,
 			RegimeRate:  2,
 			JumpRate:    3,
 			JumpSD:      0.08,
@@ -304,7 +332,8 @@ func (m Markets) fill() Markets {
 	or(&m.Step, d.Step)
 	or(&m.QuoteEvery, d.QuoteEvery)
 	or(&m.ADA.Start, d.ADA.Start)
-	or(&m.ADA.Vol, d.ADA.Vol)
+	or(&m.ADA.NewsVol, d.ADA.NewsVol)
+	or(&m.ADA.NoiseVol, d.ADA.NoiseVol)
 	or(&m.ADA.Drift, d.ADA.Drift)
 	or(&m.ADA.RegimeRate, d.ADA.RegimeRate)
 	or(&m.ADA.JumpRate, d.ADA.JumpRate)
@@ -355,7 +384,7 @@ func (m Markets) validate() error {
 		name string
 		v    float64
 	}{
-		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.vol", m.ADA.Vol},
+		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.news_vol", m.ADA.NewsVol}, {"ada.noise_vol", m.ADA.NoiseVol},
 		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
 		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.baseline", m.ADA.Baseline}, {"ada.average", m.ADA.Average}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
