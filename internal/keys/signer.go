@@ -19,9 +19,20 @@ type signingKey interface {
 	secret() []byte
 }
 
-type xprvKey struct{ k bip32.XPrv }
+// xprvKey carries its public key so a signer derives it once, not on every
+// KeyHash and VKey.
+type xprvKey struct {
+	k   bip32.XPrv
+	pub [32]byte
+}
 
-func (x xprvKey) public() []byte       { return x.k.PublicKey() }
+func newXprvKey(k bip32.XPrv) xprvKey {
+	x := xprvKey{k: k}
+	copy(x.pub[:], k.PublicKey())
+	return x
+}
+
+func (x xprvKey) public() []byte       { return x.pub[:] }
 func (x xprvKey) sign(m []byte) []byte { return x.k.Sign(m) }
 func (x xprvKey) secret() []byte       { return x.k.PrivateKey() }
 

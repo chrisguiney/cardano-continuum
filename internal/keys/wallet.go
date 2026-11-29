@@ -14,6 +14,11 @@ import (
 type Wallet struct {
 	paymentKey bip32.XPrv
 	stakeKey   bip32.XPrv
+	// paymentPub and stakePub are derived once here: each derivation is a
+	// scalar base multiplication, and the credentials are read for every
+	// transaction a wallet builds.
+	paymentPub [32]byte
+	stakePub   [32]byte
 	networkID  uint8
 }
 
@@ -36,21 +41,24 @@ func walletFromRoot(root bip32.XPrv, networkID uint8, account uint32) (Wallet, e
 	if err != nil {
 		return Wallet{}, fmt.Errorf("stake key: %w", err)
 	}
-	return Wallet{paymentKey: pay, stakeKey: stake, networkID: networkID}, nil
+	w := Wallet{paymentKey: pay, stakeKey: stake, networkID: networkID}
+	copy(w.paymentPub[:], pay.PublicKey())
+	copy(w.stakePub[:], stake.PublicKey())
+	return w, nil
 }
 
 // PaymentKeyHash returns the payment credential.
 func (w Wallet) PaymentKeyHash() Credential {
-	return Credential(w.paymentKey.Public().PublicKey().Hash())
+	return Credential(bip32.PublicKey(w.paymentPub[:]).Hash())
 }
 
 // StakeKeyHash returns the stake credential.
 func (w Wallet) StakeKeyHash() Credential {
-	return Credential(w.stakeKey.Public().PublicKey().Hash())
+	return Credential(bip32.PublicKey(w.stakePub[:]).Hash())
 }
 
 // PaymentVKey returns the 32-byte payment public key.
-func (w Wallet) PaymentVKey() []byte { return append([]byte(nil), w.paymentKey.PublicKey()...) }
+func (w Wallet) PaymentVKey() []byte { return append([]byte(nil), w.paymentPub[:]...) }
 
 // Address returns the base address (payment key, stake key).
 func (w Wallet) Address() common.Address {
@@ -91,8 +99,8 @@ func (w Wallet) MarshalJSON() ([]byte, error) { return w.redaction().marshal() }
 func (w Wallet) LogValue() slog.Value         { return w.redaction().logValue() }
 
 // PaymentSigner returns the wallet's payment key signer.
-func (w Wallet) PaymentSigner() Signer { return Signer{"payment", xprvKey{w.paymentKey}} }
+func (w Wallet) PaymentSigner() Signer { return Signer{"payment", xprvKey{w.paymentKey, w.paymentPub}} }
 
 // StakeSigner returns the wallet's stake key signer, which witnesses stake
 // certificates, withdrawals and pool ownership.
-func (w Wallet) StakeSigner() Signer { return Signer{"stake", xprvKey{w.stakeKey}} }
+func (w Wallet) StakeSigner() Signer { return Signer{"stake", xprvKey{w.stakeKey, w.stakePub}} }

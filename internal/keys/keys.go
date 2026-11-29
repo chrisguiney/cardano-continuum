@@ -276,13 +276,13 @@ func (s *Store) PoolSigner(id ActorID) (Signer, error) {
 }
 
 // DRepSigner returns actor id's DRep key signer; its KeyHash is DRep(id).
-func (s *Store) DRepSigner(id ActorID) Signer { return Signer{"drep", xprvKey{s.drepKey(id)}} }
+func (s *Store) DRepSigner(id ActorID) Signer { return Signer{"drep", newXprvKey(s.drepKey(id))} }
 
 // CommitteeSigners returns the cold and hot key signers of committee member
 // i; their KeyHashes are Committee(i).
 func (s *Store) CommitteeSigners(i uint32) (cold, hot Signer) {
 	c, h := s.committeeKeys(i)
-	return Signer{"committee cold", xprvKey{c}}, Signer{"committee hot", xprvKey{h}}
+	return Signer{"committee cold", newXprvKey(c)}, Signer{"committee hot", newXprvKey(h)}
 }
 
 // drepKey and committeeKeys panic on a derivation error rather than assert
