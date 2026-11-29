@@ -1,0 +1,284 @@
+"""lab/market: the stylized-fact moments, their block-bootstrap errors, the
+GARCH(1,1) null model, the OU arithmetic of the price's range, the engine
+targets read from run summaries, and the scorecard J = g' W g."""
+
+import json
+import math
+import os
+
+import numpy as np
+import pytest
+
+import guide_lib
+import price_lib as pl
+from helpers import LAB
+from market import data, engine, garch, moments, ou, score
+
+DAILY = os.path.join(LAB, "data", "ada_daily.json")
+
+
+def gaussian(n, sd=0.03, seed=1):
+    return np.random.default_rng(seed).normal(0.0, sd, n)
+
+
+def known_garch(n=6000, seed=3):
+    g = garch.Garch(omega=2e-5, alpha=0.10, beta=0.85)
+    return g, garch.simulate(g, n, seed=seed)
+
+
+# moments
+
+def test_log_returns_invert_a_cumulative_sum():
+    r = gaussian(50)
+    p = 0.5 * np.exp(np.concatenate([[0.0], np.cumsum(r)]))
+    assert np.allclose(moments.log_returns(p), r)
+
+
+def test_sd_of_iid_gaussian_matches():
+    assert moments.sd(gaussian(20000, sd=0.03)) == pytest.approx(0.03, rel=0.02)
+
+
+def test_tail_ratio_is_gaussian_constant_and_grows_with_fat_tails():
+    """For a Gaussian the 99th over the 75th percentile of |r| is
+    2.576 / 1.150 = 2.24, whatever the sd; a Student t with 3 degrees of
+    freedom has fatter tails, so a larger ratio."""
+    assert moments.tail_ratio(gaussian(200000, sd=0.5)) == pytest.approx(2.24, rel=0.02)
+    t3 = np.random.default_rng(2).standard_t(3, 200000)
+    assert moments.tail_ratio(t3) > 2.8
+
+
+def test_hill_recovers_a_pareto_index():
+    x = np.random.default_rng(4).pareto(3.0, 100000) + 1.0
+    assert moments.hill(x, top=0.02) == pytest.approx(3.0, rel=0.08)
+
+
+def test_acf_is_zero_for_iid_and_phi_for_ar1():
+    assert abs(moments.acf(gaussian(20000), 1)) < 0.03
+    rng = np.random.default_rng(5)
+    x = np.zeros(20000)
+    for k in range(1, len(x)):
+        x[k] = 0.5 * x[k - 1] + rng.standard_normal()
+    assert moments.acf(x, 1) == pytest.approx(0.5, abs=0.03)
+
+
+def test_abs_acf_of_garch_is_positive_and_of_iid_is_not():
+    _, r = known_garch()
+    assert moments.acf(np.abs(r), 1) > 0.1 and moments.acf(np.abs(r), 5) > 0.05
+    assert abs(moments.acf(np.abs(gaussian(6000)), 1)) < 0.05
+
+
+def test_vol_corr_sees_volume_rise_with_moves():
+    rng = np.random.default_rng(6)
+    r = gaussian(5000)
+    v = np.exp(20 + 30 * np.abs(r) + 0.2 * rng.standard_normal(5000))
+    assert moments.vol_corr(r, v) > 0.5
+    assert abs(moments.vol_corr(r, np.exp(rng.standard_normal(5000)))) < 0.05
+
+
+def test_moments_has_every_name_and_nan_without_volume():
+    m = moments.moments(gaussian(1000))
+    assert list(m) == list(moments.NAMES)
+    assert math.isnan(m["vol_corr"]) and all(math.isfinite(m[k]) for k in moments.NAMES if k != "vol_corr")
+
+
+def test_bootstrap_se_shrinks_with_n():
+    """A standard error falls as one over the square root of the sample:
+    eight times the data, about a third of the error."""
+    small = moments.bootstrap(gaussian(400), reps=400, seed=1)
+    large = moments.bootstrap(gaussian(3200), reps=400, seed=1)
+    i = moments.NAMES.index("sd")
+    ratio = small.std(axis=0)[i] / large.std(axis=0)[i]
+    assert ratio == pytest.approx(math.sqrt(8), rel=0.3)
+
+
+def test_bootstrap_is_seeded_and_keeps_clustering_in_blocks():
+    """Blocks keep neighbours together, so a resample of a clustered series
+    still has |r| autocorrelation; resampling single days would erase it."""
+    _, r = known_garch(2000)
+    a = moments.bootstrap(r, reps=50, seed=7)
+    assert np.array_equal(a, moments.bootstrap(r, reps=50, seed=7), equal_nan=True)
+    i = moments.NAMES.index("acf_abs1")
+    assert np.nanmean(a[:, i]) > 0.5 * moments.acf(np.abs(r), 1)
+    singles = moments.bootstrap(r, reps=50, seed=7, block=1)
+    assert abs(np.nanmean(singles[:, i])) < 0.05
+
+
+# GARCH
+
+def test_garch_variance_is_omega_over_one_minus_persistence():
+    g, r = known_garch(200000, seed=8)
+    assert r.var() == pytest.approx(g.variance, rel=0.06)
+
+
+def test_garch_mle_recovers_known_parameters():
+    g, r = known_garch(8000, seed=9)
+    fit = garch.fit(r)
+    assert fit.alpha == pytest.approx(g.alpha, abs=0.04)
+    assert fit.beta == pytest.approx(g.beta, abs=0.06)
+    assert fit.alpha + fit.beta == pytest.approx(g.alpha + g.beta, abs=0.03)
+    assert garch.nll(fit, r) <= garch.nll(g, r) + 1e-6
+
+
+def test_garch_simulation_is_seeded():
+    g = garch.Garch(omega=1e-5, alpha=0.05, beta=0.9)
+    assert np.array_equal(garch.simulate(g, 100, seed=1), garch.simulate(g, 100, seed=1))
+
+
+# OU arithmetic of the range
+
+def m1():
+    return pl.from_markets(guide_lib.markets_params())
+
+
+def test_noise_rate_and_stationary_sd_at_the_defaults():
+    p = m1()
+    assert ou.noise_rate(p) == pytest.approx(0.64 + 0.16 / 2 + 3 * 0.0064, rel=1e-9)
+    assert ou.stationary_sd(p) == pytest.approx(math.sqrt(0.7392 / 0.6), rel=1e-9)
+    assert ou.sd_at(pl.with_(p, kappa=0.0), 4.0) == pytest.approx(math.sqrt(0.7392 * 4), rel=1e-9)
+    assert ou.sd_at(p, 1e6) == pytest.approx(ou.stationary_sd(p), rel=1e-9)
+
+
+def test_monte_carlo_sd_matches_the_formula():
+    """price_lib.simulate with no flow is the walk and the pull alone; its
+    spread across paths at 4 h is the OU sd at 4 h."""
+    p = m1()
+    _, x = pl.simulate(p, pl.Flow(), 0.0, 4.0, seed=12, paths=600)
+    assert x[:, -1].std() == pytest.approx(ou.sd_at(p, 4.0), rel=0.1)
+
+
+def test_band_share_counts_paths_that_never_leave():
+    x = np.array([[0.0, 0.5, -0.5], [0.0, 2.0, 0.0], [0.0, -1.0, -1.5]])
+    assert ou.band_share(x, lo=0.25, hi=4.0) == pytest.approx(1 / 3)
+    assert np.allclose(ou.range_ratio(x), np.exp([1.0, 2.0, 1.5]))
+
+
+def test_wilson_interval_covers_and_tightens():
+    lo, hi = ou.wilson(20, 100)
+    assert lo < 0.2 < hi
+    lo2, hi2 = ou.wilson(200, 1000)
+    assert hi2 - lo2 < hi - lo
+    assert ou.wilson(0, 50)[0] == 0.0
+
+
+# engine targets
+
+def moves_of(r, impact, pull, start=0.15, buy=10.0, sell=5.0):
+    """Price records [step, ADA, bought, sold, base, depth, impact, pull]
+    for a path of step returns r."""
+    ada = start * np.exp(np.cumsum(r))
+    n = len(r)
+    return np.column_stack([np.arange(1, n + 1), ada, np.full(n, buy), np.full(n, sell),
+                            np.zeros(n), np.full(n, 4000.0), impact, pull])
+
+
+def test_step_returns_skip_gaps_between_records():
+    m = moves_of(np.full(5, 0.01), np.zeros(5), np.zeros(5))
+    m = np.delete(m, 2, axis=0)
+    r, v, imp = engine.step_returns(m)
+    assert np.allclose(r, 0.01) and len(r) == 2
+    assert np.allclose(v, 15.0) and len(imp) == 2
+
+
+def test_impact_share_is_its_variance_over_the_returns():
+    rng = np.random.default_rng(13)
+    walk, imp = rng.normal(0, 0.04, 5000), rng.normal(0, 0.004, 5000)
+    m = moves_of(walk + imp, imp, np.zeros(5000))
+    assert engine.impact_share(m) == pytest.approx(0.01 / (1 + 0.01), rel=0.1)
+
+
+def test_recovery_half_life_and_flow_share_from_a_paired_run():
+    """The shocked run less the unshocked one, both with the same walk: the
+    gap opens at the shock and closes by the extra impact and pull. Here
+    each step closes 1% of the gap, three quarters of it by flow."""
+    n, at = 1440, 360
+    base = moves_of(np.zeros(n), np.zeros(n), np.zeros(n))
+    gap = np.zeros(n)
+    imp, pull = np.zeros(n), np.zeros(n)
+    gap[at - 1] = -0.693
+    for k in range(at, n):
+        close = -0.01 * gap[k - 1]
+        imp[k], pull[k] = 0.75 * close, 0.25 * close
+        gap[k] = gap[k - 1] + close
+    shocked = base.copy()
+    shocked[:, 1] *= np.exp(gap)
+    shocked[:, 6], shocked[:, 7] = imp, pull
+    rec = engine.recovery(base, shocked, shock_step=at, step=10.0)
+    assert rec["half_life"] == pytest.approx(math.log(2) / -math.log(0.99) * 10 / 3600, rel=0.05)
+    assert rec["flow_share"] == pytest.approx(0.75, rel=1e-6)
+    assert rec["gap0"] == pytest.approx(-0.693, rel=1e-6)
+
+
+def test_recovery_without_closing_has_no_half_life():
+    n, at = 720, 360
+    base = moves_of(np.zeros(n), np.zeros(n), np.zeros(n))
+    shocked = base.copy()
+    shocked[at - 1:, 1] *= 0.5
+    assert math.isinf(engine.recovery(base, shocked, shock_step=at, step=10.0)["half_life"])
+
+
+# scorecard
+
+def test_j_is_zero_at_the_target_and_quadratic_off_it():
+    target = np.array([0.04, 2.5, 0.0])
+    w = np.diag([1 / 0.01 ** 2, 1 / 0.2 ** 2, 1 / 0.05 ** 2])
+    assert score.objective(target, target, w) == 0.0
+    one = score.objective(target + [0.01, 0, 0], target, w)
+    assert one == pytest.approx(1.0) and score.objective(target + [0.02, 0, 0], target, w) == pytest.approx(4.0)
+
+
+def test_scorecard_rows_and_split():
+    names = ["a", "b"]
+    sims = np.array([[1.0, 5.0], [1.2, 6.0], [0.8, 7.0], [1.0, 6.0]])
+    card = score.scorecard(sims, np.array([1.0, 0.0]), np.array([0.1, 0.1]), names)
+    assert [row["moment"] for row in card["rows"]] == names
+    assert card["rows"][0]["within"] and not card["rows"][1]["within"]
+    assert card["J"] > 1000
+    tune, held = score.split([1, 2, 3, 4, 5, 6], held=2)
+    assert tune == [1, 2, 3, 4] and held == [5, 6]
+
+
+def test_weights_invert_the_covariance_and_skip_missing():
+    cov = np.array([[4.0, 0.0], [0.0, 1.0]])
+    assert np.allclose(score.weights(cov), [[0.25, 0], [0, 1]])
+    g = np.array([2.0, np.nan])
+    assert score.objective(g, np.zeros(2), score.weights(cov)) == pytest.approx(1.0)
+
+
+# data
+
+def test_committed_daily_series_loads():
+    d = data.load_daily(DAILY)
+    assert len(d["price"]) >= 300 and (d["price"] > 0).all() and (d["volume"] > 0).all()
+    assert len(d["dates"]) == len(d["price"]) == len(d["volume"])
+    with open(DAILY) as fh:
+        meta = json.load(fh)
+    assert "CoinGecko" in meta["source"] and meta["fetched"]
+
+
+# market_run: counting a run's trading records
+
+def test_market_counts_floats_dry_decisions_and_refused_tranches():
+    import market_run
+
+    def rec(kind, at, body):
+        return {"kind": kind, "at": at, "body": body}
+
+    recs = [
+        rec("IntentChosen", 10, {"intent": {"kind": "idle"}, "position": {"dry": False}}),
+        rec("IntentChosen", 3_600_020, {"intent": {"kind": "idle"}, "position": {"dry": True}}),
+        rec("IntentChosen", 30, {"intent": {"kind": "buy_ada"}, "position": {}}),
+        rec("Traded", 40, {"side": "buy", "exchange": "north", "lovelace": 3_000_000, "fee": 500_000}),
+        rec("Traded", 50, {"side": "sell", "exchange": "north", "lovelace": 1_000_000}),
+        rec("Invested", 60, {}),
+        rec("Skipped", 70, {"kind": "invest", "why": "no exchange with free ADA quotes the wallet's currencies"}),
+        rec("Skipped", 80, {"kind": "invest", "why": "tranche below the minimum trade"}),
+    ]
+    ex = [{"name": "north", "float": 50_000_000_000}, {"name": "harbor", "float": 50_000_000_000}]
+    c = market_run.count(recs, ex, wallet_depth=40)
+    assert c["decisions"] == 3 and c["decisions_dry"] == 1
+    assert c["seen"][:13] == [2] + [0] * 11 + [1] and c["dry_seen"][12] == 1 and len(c["seen"]) == 48
+    assert c["drained_by_bin"][0] == 2.5 and c["drained_by_bin"][-1] == 2.5
+    assert c["net_out"] == {"north": 2.5, "harbor": 0.0}
+    assert c["floats"] == 100_000 and c["float_each"] == 50_000
+    assert c["invested"] == 1 and c["invest_dry"] == 1 and c["invest_small"] == 1
+    assert c["wallet_depth"] == 40

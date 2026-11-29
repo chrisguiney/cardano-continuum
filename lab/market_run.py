@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Summarise fake runs' markets for market.ipynb, then collect a sweep of
+them into one small per-seed file.
+
+    continuum run --fake --seed S --epochs 24 --wallets 200 --out RUN
+    python market_run.py summarise RUN/events.log --out sweep/seed-S.json
+    (the same seed with a profile whose markets.ada has
+     shocks: [{at: 3600, log: -0.693}], into sweep/shock-S.json)
+    python market_run.py collect sweep --held 8 --out data/engine_sweep.json
+
+summarise keeps price_run.py's quotes and Price records and adds counts of
+the run's trading records: every agenda decision that read a market
+position and how many of them found every venue dry (IntentChosen), the ADA
+each exchange paid out less what it took in (Traded), and household
+tranches made or refused (Invested, Skipped). A log may be gzipped.
+
+collect turns each seed's summary, and its shocked twin's when present,
+into the moments and targets of lab/market/engine.py: one row per seed,
+marked tuning or held out. The raw logs run to gigabytes; the collected
+file is what is committed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import gzip
+import json
+import math
+import os
+import re
+import shutil
+import tempfile
+
+from humans_run import records
+from price_run import summarise as price_summary
+
+LOVELACE_PER_ADA = 1_000_000
+DRY_WHY = "no exchange with free ADA"
+SMALL_WHY = "tranche below the minimum trade"
+KINDS = {"IntentChosen", "Traded", "Invested", "Skipped"}
+# The shock the shocked twins carry: ADA halved at the first run hour.
+SHOCK_SECONDS = 3600
+RUN_HOURS = 4.0
+# Five run minutes: a month of the profile, and fine enough to see when venues go dry.
+BIN_MS = 300_000
+
+
+def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
+    """Counts of a run's trading records (pure: records in, counts out).
+
+    net_out is ADA per exchange, paid out on buys with their withdrawal fee
+    less taken in on sales: how far each float has drained. Decisions and
+    the drain are also kept per BIN_MS bin, because when a venue goes dry
+    tells drain (late, as floats empty) from coins tied up in payouts not
+    yet on chain (from the first minutes)."""
+    net = {x["name"]: 0.0 for x in exchanges}
+    each = {x["name"]: x["float"] / LOVELACE_PER_ADA for x in exchanges}
+    c = {"decisions": 0, "decisions_dry": 0, "invested": 0, "invest_dry": 0, "invest_small": 0}
+    bins = int(RUN_HOURS * 3_600_000 // BIN_MS)
+    seen, dry_seen, drained = [0] * bins, [0] * bins, [None] * bins
+    for r in recs:
+        kind, b, i = r["kind"], r["body"], min(int(r["at"] // BIN_MS), bins - 1)
+        if kind == "IntentChosen" and "position" in b:
+            dry = bool(b["position"].get("dry"))
+            c["decisions"] += 1
+            c["decisions_dry"] += dry
+            seen[i] += 1
+            dry_seen[i] += dry
+        elif kind == "Traded":
+            ada = b["lovelace"] / LOVELACE_PER_ADA
+            net[b["exchange"]] += ada + b.get("fee", 0) / LOVELACE_PER_ADA if b["side"] == "buy" else -ada
+            drained[i] = sum(min(max(0.0, d), each[x]) for x, d in net.items())
+        elif kind == "Invested":
+            c["invested"] += 1
+        elif kind == "Skipped" and b.get("kind") == "invest":
+            c["invest_dry"] += DRY_WHY in b.get("why", "")
+            c["invest_small"] += SMALL_WHY in b.get("why", "")
+    for i in range(bins):
+        drained[i] = drained[i] if drained[i] is not None else (drained[i - 1] if i else 0.0)
+    c.update({"bin_ms": BIN_MS, "seen": seen, "dry_seen": dry_seen, "drained_by_bin": drained, "net_out": net,
+              "floats": sum(each.values()), "float_each": max(each.values()), "wallet_depth": wallet_depth})
+    return c
+
+
+def plain(path: str, tmp: str) -> str:
+    """path itself, or a decompressed copy in tmp when it is gzipped:
+    humans_run.records reads frames from an ordinary file."""
+    if not path.endswith(".gz"):
+        return path
+    out = os.path.join(tmp, "events.log")
+    with gzip.open(path, "rb") as src, open(out, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    return out
+
+
+def summarise(log: str, markets: dict) -> dict:
+    with tempfile.TemporaryDirectory() as tmp:
+        p = plain(log, tmp)
+        return {"price": price_summary(p),
+                "market": count(records(p, KINDS), markets["exchanges"], markets["ada"]["wallet_depth"])}
+
+
+def row(seed: int, base: dict, shocked: dict | None) -> dict:
+    """One seed's collected moments and targets."""
+    from market import engine
+
+    moves = base["price"]["moves"]
+    start = base["price"]["quotes"][0][1]
+    out = {"seed": seed}
+    out.update(engine.price_targets(moves, start))
+    out.update(engine.flow_targets(moves, base["market"], RUN_HOURS))
+    if shocked is not None:
+        rec = engine.recovery(moves, shocked["price"]["moves"], SHOCK_SECONDS // base["price"]["step_seconds"],
+                              base["price"]["step_seconds"])
+        out.update(rec)
+    return {k: clean(v) for k, v in out.items()}
+
+
+def clean(v):
+    """v for JSON: floats rounded, and nan or inf (a half-life never
+    reached) as null, which strict JSON readers accept."""
+    if isinstance(v, list):
+        return [clean(x) for x in v]
+    if isinstance(v, float):
+        return round(v, 6) if math.isfinite(v) else None
+    return v
+
+
+def collect(folder: str, held: int) -> dict:
+    seeds = sorted(int(re.search(r"seed-(\d+)\.json$", p).group(1)) for p in glob.glob(os.path.join(folder, "seed-*.json")))
+    rows = []
+    for s in seeds:
+        with open(os.path.join(folder, f"seed-{s}.json")) as fh:
+            base = json.load(fh)
+        twin = os.path.join(folder, f"shock-{s}.json")
+        shocked = None
+        if os.path.exists(twin):
+            with open(twin) as fh:
+                shocked = json.load(fh)
+        rows.append(row(s, base, shocked))
+    tune = seeds[:-held]
+    for r in rows:
+        r["set"] = "tuning" if r["seed"] in tune else "held_out"
+    return {"note": "per-seed moments and targets of fake runs of profiles/m1.yaml, 200 wallets, 24 epochs "
+                    "(4 run hours); shocked twins halve ADA at 3600 s; see market_run.py",
+            "run_hours": RUN_HOURS, "shock_seconds": SHOCK_SECONDS, "rows": rows}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("summarise")
+    s.add_argument("log", help="a run's events.log, optionally gzipped")
+    s.add_argument("--out", required=True)
+    c = sub.add_parser("collect")
+    c.add_argument("folder", help="folder of seed-S.json and shock-S.json summaries")
+    c.add_argument("--held", type=int, required=True, help="the last seeds, kept out of tuning")
+    c.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    if args.cmd == "summarise":
+        import guide_lib
+        out = summarise(args.log, guide_lib.markets_params())
+        with open(args.out, "w") as f:
+            json.dump(out, f, sort_keys=True, separators=(",", ":"))
+        return
+    out = collect(args.folder, args.held)
+    with open(args.out, "w") as f:
+        f.write(json.dumps({k: v for k, v in out.items() if k != "rows"}, sort_keys=True)[:-1])
+        # One seed per line keeps the committed file's diffs readable.
+        f.write(', "rows": [\n' + ",\n".join(json.dumps(r, sort_keys=True) for r in out["rows"]) + "\n]}\n")
+
+
+if __name__ == "__main__":
+    main()
