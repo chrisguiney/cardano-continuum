@@ -14,7 +14,7 @@ standing buy of income invested every month does not ratchet the price.
 Run it with `make models` (all models) or
 `models/scripts/run-model.sh specs/price-feedback`.
 
-Models cardano-continuum at `312e41e`.
+Models cardano-continuum at `d55b047`.
 
 ## The result in one paragraph
 
@@ -96,12 +96,12 @@ what the default population does.
 
 | Action | Code | What it stands for |
 | --- | --- | --- |
-| `Quote` | internal/engine/engine.go:407 `run` calls `Price.Advance`; internal/engine/internal/cohort/price.go:40 `Price.Advance` (the active wallets); internal/market/price.go:194 `Price.Advance` | every event at a step reads the step's price |
-| `Orders` | internal/agenda/trade.go:77 `trade` (a holder buys under the average, a trader chases the trend, a holder's dip buying under water), :104 `sell` (profit taking, panic); internal/household/household.go:184 `Tranche`, :209 `Accrue` (Dip from savings, DCA, Momentum); internal/engine/intents.go:140 `money` (forced sale); internal/engine/intents.go:79 `start` calls internal/engine/internal/cohort/price.go:63 `Price.Fill`, internal/market/price.go:249 `Price.Fill` | each submitted trade adds its ADA to the step's flow at the step's price |
-| `Move` | internal/market/price.go:209 `Price.next` | walk + pull + impact of the excess over the baseline makes the next step's price; the baseline averages the flow in |
-| `Jump` | internal/market/curve.go:129 `curve.step` (`markets.ada.shocks`, jumps) | an exogenous move larger than a step's noise |
-| `Crash` | internal/engine/engine.go:243 `Snapshot` (`snapshot.Price`), internal/engine/state.go:40 `Restore`; internal/market/price.go:259 `Save`, :266 `Load` | the price state, pending flow and baseline included, survives a restart |
-| `Bounded`, `QuickRecovery`, `Recovers` | internal/market/price_test.go `TestPriceStaysBounded`, `TestDipBuyingRecovers`, `TestSurgeMoves` | the same properties on the real price |
+| `Quote` | internal/engine/engine.go:430 `run` calls `Price.Advance`; internal/engine/internal/cohort/price.go:40 `Price.Advance` (the active wallets); internal/market/price.go:192 `Price.Advance` | every event at a step reads the step's price |
+| `Orders` | internal/agenda/trade.go:77 `trade` (a holder buys under the average, a trader chases the trend, a holder's dip buying under water), :104 `sell` (profit taking, panic); internal/household/household.go:184 `Tranche`, :209 `Accrue` (Dip from savings, DCA, Momentum); internal/engine/intents.go:140 `money` (forced sale); internal/engine/intents.go:79 `start` calls internal/engine/internal/cohort/price.go:64 `Price.Fill`, internal/market/price.go:248 `Price.Fill` | each submitted trade adds its ADA to the step's flow at the step's price |
+| `Move` | internal/market/price.go:207 `Price.next`; internal/market/curve.go:136 `curve.step` (news and noise) | walk + pull + impact of the excess over the baseline makes the next step's price; the baseline averages the flow in |
+| `Jump` | internal/market/curve.go:136 `curve.step` (`markets.ada.shocks`) | an exogenous move of the price larger than a step's noise: a crash, which leaves the fundamental where it was |
+| `Crash` | internal/engine/engine.go:267 `Snapshot` (`snapshot.Price`), internal/engine/state.go:40 `Restore`; internal/market/price.go:258 `Save`, :265 `Load` | the price state, pending flow and baseline included, survives a restart |
+| `Bounded`, `QuickRecovery`, `Recovers` | internal/market/price_test.go `TestPriceStaysBounded`, `TestDipBuyingRecovers`, `TestSurgeMoves`; internal/market/split_test.go `TestCrashHealsAtKappa` | the same properties on the real price, the band on the gap to the fundamental |
 | rule 5 (`raw_flow`) | internal/market/price_test.go `TestBiasDoesNotRatchet`, `TestImpactTelescopes` | a standing net buy stops moving the price once the baseline has it |
 | `Depth` | internal/market/price_test.go `TestDepthScalesWithWallets` | ten times the wallets trading ten times the flow walk the same price |
 | `NoLookAhead` | internal/market/price_test.go `TestFillMovesOnlyTheNextStep` | a fill never moves its own step's price |
@@ -115,8 +115,9 @@ what the default population does.
 | the baseline is in depths, so a growing population adds no excess (`TestGrowthDoesNotRatchet`) | the baseline is in ADA at a population fixed in a behaviour | at a fixed `w` the two are the same | - |
 | the baseline starts at zero, so a run's opening lifts the price once while it catches up | the baseline starts settled at the start's flow | the opening is a one-off the code documents (price.go `Price`); the model checks the settled market a crash lands in | `PriceFeedbackRawFlowBug` |
 | dip buyers read the price's moving average over `markets.ada.average` | dip buying per tick under `Fund` | the average is slow against a recovery; a fast one would act like the fast baseline | `PriceFeedbackFastBaselineBug` |
-| the pull is `kappa (ln F - ln P) dt`, 0.3 an hour by default | `Kappa` ticks toward `Fund` past `KGap`, 0 in the main configs | the claim checked is that a strong dip buying recovers a crash without the pull (the engine's does not, see above); a tick-a-step pull alone is shown too slow | `PriceFeedbackNoFlowBug` |
-| the walk is a regime-switching random walk with jumps | adversarial noise in `-Shock..Shock` for `MaxNoise` steps after the jump | mean-zero noise cannot push one way forever; an unbounded adversary outlasts any flow a baseline absorbs | `PriceFeedbackExogenousBug` |
+| the pull is `kappa (ln F - ln P) dt` toward a fundamental that news moves, 0.3 an hour by default | `Kappa` ticks toward a fixed `Fund` past `KGap`, 0 in the main configs | the claim checked is that a strong dip buying recovers a crash without the pull (the engine's does not, see above); a tick-a-step pull alone is shown too slow | `PriceFeedbackNoFlowBug` |
+| the walk is news, which moves the fundamental and the price together (`news_vol`, jumps, the regime), plus noise, which moves the price alone (`noise_vol`) | adversarial noise in `-Shock..Shock` for `MaxNoise` steps after the jump | mean-zero noise cannot push one way forever; an unbounded adversary outlasts any flow a baseline absorbs | `PriceFeedbackExogenousBug` |
+| the fundamental moves with news, so the price is not bounded around a fixed level; the gap `ln P - ln F` is (`TestPriceStaysBounded`) | `Fund` is fixed and `Bounded` is a band around it | news moves price and fundamental by the same amount, so the gap the model's price stands for, and every property of it, is unchanged; the model's band is the gap's | - |
 | a trade counts at submission, even if it later gives up | every order fills | a refused order's flow is small and the rule is where it counts, not whether | - |
 | reads past the engine's step are forecasts (the walk's moves from today's price) | not modelled | hazards thin against them and they move nothing | - |
 | a restart loads the snapshot and replays the log tail | the state round-tripped through save and load | replay is deterministic, so the two agree exactly (specs/engine-recovery) | `PriceFeedbackLossySnapshotBug` |
