@@ -82,18 +82,18 @@ markets:
   # ADA/USD: a log random walk whose drift flips between bull and bear,
   # with symmetric jumps, moved by the wallets' own trades. start is ADA/USD
   # in the snapshot dated 2026-11-27 and the fundamental's starting level.
-  # Each step's net buying (ADA bought less sold) above its moving average
-  # over baseline seconds moves log price by
-  # impact * tanh(excess / (wallet_depth * active wallets)): the steady
-  # inflow of income bought in is the baseline and moves nothing, a surge
-  # of dip buying or a panic does, and the book deepens with the
-  # population. average is the seconds of ADA/USD's moving average, the
+  # Each step's net buying (ADA bought less sold), saturated at the book's
+  # depth (wallet_depth * active wallets), moves log price by impact times
+  # its excess over its moving average over baseline seconds, per depth:
+  # the steady inflow of income bought in is the baseline and moves
+  # nothing, a surge of dip buying or a panic does, and the book deepens
+  # with the population. average is the seconds of ADA/USD's moving average, the
   # level dip buyers buy under. kappa pulls log price back to the
-  # fundamental per hour (0: none), weakly: the flow leads a recovery.
+  # fundamental per hour (0: none).
   # trend is the fundamental's log drift per hour. shocks (none here) are
   # scheduled log moves of the walk, {at: seconds, log: size}, to crash the
   # price on purpose. lab/price.ipynb derives the recovery these give.
-  ada: {start: 0.146596, vol: 0.8, drift: 0.4, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.08, wallet_depth: 40, baseline: 7200, average: 7200, impact: 0.2, kappa: 0.1, trend: 0}
+  ada: {start: 0.146596, vol: 0.8, drift: 0.4, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.08, wallet_depth: 40, baseline: 3600, average: 7200, impact: 0.02, kappa: 0.3, trend: 0}
   # The fallback for a currency that sets no vol or reversion of its own;
   # drift_scale multiplies each currency's yearly drift down to a run's span.
   fx: {vol: 0.02, reversion: 1, drift_scale: 0.2}

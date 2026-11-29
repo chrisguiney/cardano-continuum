@@ -18,7 +18,7 @@ type Position struct {
 	// Trend is the log change of ADA in the currency over the market's
 	// window: positive is a rally.
 	Trend float64 `json:"trend"`
-	// Dip is ADA's log price less its moving average (market Path.Dip):
+	// Dip is ADA's log price less its moving average (market Price.Dip):
 	// negative under it.
 	Dip float64 `json:"dip"`
 	// Dry is true when no exchange has ADA free to pay a buy out, so the

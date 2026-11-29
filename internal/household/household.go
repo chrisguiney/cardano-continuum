@@ -167,7 +167,7 @@ func jitter(r *rand.Rand) float64 { return 1 + noise*(r.Float64()-0.5) }
 type Signal struct {
 	// Trend is ADA's log return over the market's window; Momentum reads it.
 	Trend float64
-	// Dip is ADA's log price less its moving average (market Path.Dip):
+	// Dip is ADA's log price less its moving average (market Price.Dip):
 	// negative under it. Dip reads it.
 	Dip float64
 }

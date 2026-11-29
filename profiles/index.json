@@ -1,14 +1,14 @@
 {
-  "ad3a795e2f75ff2a41a4b69cd855d17735b7c1acca751b9b56b84d60fd3be188": {
-    "profile": "preview",
-    "target": "preview.target.json"
-  },
-  "ebe3aacea21f639781dc26364a4f89ecc01d0e005421028e5a4441b8fc89485c": {
+  "92ecb79981180c47850ebe0ca55517fc196f1c3a45ea979f9d09a77c307629f9": {
     "profile": "mainnet",
     "target": "mainnet.target.json"
   },
-  "ef0e4a01e99a8f8f071b9c30df44210099e16e1d409db73d1f884f0b67878821": {
+  "e71518d622360617f661c5cd7af91722b9608382ea4f13c7431c9e1a5f6d6ac2": {
     "profile": "preprod",
     "target": "preprod.target.json"
+  },
+  "e7b6089ed74ee53d10a1f208561fc70f632033300095d96a5555825cd1a92165": {
+    "profile": "preview",
+    "target": "preview.target.json"
   }
 }

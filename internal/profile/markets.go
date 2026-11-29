@@ -46,13 +46,14 @@ type Markets struct {
 // hours, log rate moves by
 //
 //	(Drift*regime + Kappa*(ln F - ln P)) dt + Vol √dt z + jumps
-//	    + Impact*tanh((flow - base) / (WalletDepth*wallets))
+//	    + Impact*(q - base),  q = tanh(flow/depth)
 //
 // where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
 // jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, F is
 // the fundamental (Start trending at Trend per hour), flow is the ADA the
-// wallets bought less what they sold in the step before, base is flow's
-// moving average over Baseline seconds and wallets is the active wallets.
+// wallets bought less what they sold in the step before, q is that flow in
+// depths (WalletDepth times the active wallets), saturated at one, and
+// base is q's moving average over Baseline seconds.
 // Flow and depth are in ADA: a book's USD depth scales with the price, so
 // this is USD flow over a USD depth that moves with the price. There
 // is no -Vol²/2 term: ln P, not P, is driftless without regime and flow, so
@@ -74,10 +75,10 @@ type ADAPath struct {
 	// JumpSD is a jump's log size spread.
 	JumpSD float64 `yaml:"jump_sd"`
 	// WalletDepth is the ADA of one step's net flow per active wallet that
-	// moves log rate by Impact: the book is WalletDepth times the active
-	// wallets deep, so a population ten times the size, trading ten times
-	// the flow, moves the price alike. Flow saturates through tanh, so no
-	// step moves it by more than Impact.
+	// moves log rate by about Impact: the book is WalletDepth times the
+	// active wallets deep, so a population ten times the size, trading ten
+	// times the flow, moves the price alike. A step's flow saturates at the
+	// depth through tanh, so no step moves it by more than twice Impact.
 	WalletDepth float64 `yaml:"wallet_depth"`
 	// Baseline is the seconds over which the standing net flow is averaged
 	// (the time constant of its moving average): only flow above or below
@@ -85,10 +86,11 @@ type ADAPath struct {
 	// every month, does not ratchet it, while a surge of dip buying does.
 	Baseline float64 `yaml:"baseline"`
 	// Average is the seconds over which ADA/USD's moving average is taken:
-	// the level a dip buyer compares the price to (market Path.Dip).
+	// the level a dip buyer compares the price to (market Price.Dip).
 	Average float64 `yaml:"average"`
-	// Impact is the log move one Depth of net buying makes; 0 leaves the
-	// path exogenous. Nil takes the default, so 0 can be set.
+	// Impact is the log move one depth of saturated net buying over the
+	// baseline makes; 0 leaves the path exogenous. Nil takes the default,
+	// so 0 can be set.
 	Impact *float64 `yaml:"impact"`
 	// Kappa is the pull of log rate back to the fundamental per hour; 0 is
 	// no fundamental. Nil takes the default, so 0 can be set.
@@ -217,18 +219,19 @@ type DeathResponse struct {
 
 const ada = 1_000_000
 
-// The price feedback's defaults (ADAPath), synthetic, not fitted: impact
-// over wallet depth sized so the default population's dip buying, not the
-// weak kappa, closes most of a crash within run hours, with the impact
-// high enough that a step saturates only past a whale's order;
-// lab/price.ipynb derives the half-life they give and lists the measured
-// ones.
+// The price feedback's defaults (ADAPath), synthetic, not fitted. The
+// gain, impact times baseline/dt (7.2 per depth), is what one lasting
+// change of the standing flow moves log price by; the default
+// population's dip buying is too weak against its standing flow and its
+// noise for a gain that would let it lead a recovery without wrecking the
+// price (lab/price.ipynb has the numbers), so kappa still closes most of a
+// crash and the flow helps. lab/price.ipynb lists the measured half-lives.
 const (
 	defaultWalletDepth = 40
-	defaultBaseline    = 7200
+	defaultBaseline    = 3600
 	defaultAverage     = 7200
-	defaultImpact      = 0.2
-	defaultKappa       = 0.1
+	defaultImpact      = 0.02
+	defaultKappa       = 0.3
 )
 
 func ptr(v float64) *float64 { return &v }

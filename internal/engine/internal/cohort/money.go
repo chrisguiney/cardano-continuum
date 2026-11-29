@@ -144,7 +144,7 @@ func (mo *Money) Step(at sched.Time, id population.HumanID, least uint64) Effect
 
 	eff.Signal = household.Signal{
 		Trend: mo.pp.m.path.Trend(h.Trader.Primary, at),
-		Dip:   mo.pp.m.path.Dip(at),
+		Dip:   mo.pp.m.path.Price().Dip(at),
 	}
 	floor := household.Hold(least, mo.pp.m.path.Mid(h.Trader.Primary, at))
 	eff.Buy, pu.Carry = household.Accrue(pu.Budget, pu.State, pu.Carry, mo.Available(h), floor, eff.Signal)

@@ -92,14 +92,6 @@ func (p *Path) Trend(c int, t sched.Time) float64 {
 	return math.Log(p.Mid(c, t) / p.Mid(c, max(0, back)))
 }
 
-// Dip is how far ADA/USD at t is under its moving average over the
-// average window, in log units: -0.3 is 26% under. The average is the
-// realised price's, as of the step the engine has reached. Dip buyers buy
-// more the further under it the price is, so a crash keeps drawing them
-// until the average has caught up with it, unlike a trend over a window,
-// which forgets the crash once the window has passed.
-func (p *Path) Dip(t sched.Time) float64 { return p.px.dip(p.c.step0(t)) }
-
 // Birth is the factor ADA's trend in currency c puts on that currency's
 // birth hazard at t: exp(beta * trend), clamped to the births bounds.
 func (p *Path) Birth(c int, t sched.Time) float64 {

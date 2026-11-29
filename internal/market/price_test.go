@@ -19,11 +19,12 @@ const wallets = 100
 // depth is the default market's book depth at wallets.
 func depth() float64 { return wallets * profile.DefaultMarkets().ADA.WalletDepth }
 
-// A fill of ada moves the next step's price by impact*tanh(excess/depth),
-// never the price of the step it was quoted in: the price that fills an
-// order is the one quoted for its step (models/specs/price-feedback
-// NoLookAhead). The baseline averages the buy in at alpha, so 1 - alpha
-// of it is excess.
+// A fill moves the next step's price by impact times its saturated flow's
+// excess over the baseline, over the depth, never the price of the step it
+// was quoted in: the price that fills an order is the one quoted for its
+// step (models/specs/price-feedback NoLookAhead). A buy of one depth
+// saturates to tanh(1) depths, and the baseline averages it in at alpha,
+// so 1 - alpha of that is excess.
 func TestFillMovesOnlyTheNextStep(t *testing.T) {
 	a, b := path(1), path(1)
 	at := 2*stepMs + 5_000
@@ -42,12 +43,12 @@ func TestFillMovesOnlyTheNextStep(t *testing.T) {
 	ada := profile.DefaultMarkets().ADA
 	impact, _ := ada.Feedback()
 	alpha := -math.Expm1(-profile.DefaultMarkets().Step / ada.Baseline)
-	want := impact * math.Tanh(1-alpha)
+	want := impact * (1 - alpha) * math.Tanh(1)
 	if got := math.Log(a.ADA(next) / b.ADA(next)); !near(got, want) {
 		t.Fatalf("buy of one depth moved log price %v, want %v", got, want)
 	}
 
-	if len(moves) != 1 || moves[0].Step != 3 || moves[0].Buy != depth() || !near(moves[0].Base, alpha*depth()) || moves[0].Depth != depth() || moves[0].Sell != 0 || !near(moves[0].Impact, want) || moves[0].ADA != a.ADA(next) {
+	if len(moves) != 1 || moves[0].Step != 3 || moves[0].Buy != depth() || !near(moves[0].Base, alpha*depth()*math.Tanh(1)) || moves[0].Depth != depth() || moves[0].Sell != 0 || !near(moves[0].Impact, want) || moves[0].ADA != a.ADA(next) {
 		t.Fatalf("moves %+v, want one to step 3 with the buy", moves)
 	}
 }
@@ -142,7 +143,7 @@ func TestSaveLoadContinues(t *testing.T) {
 	for k := sched.Time(300); k < 600; k++ {
 		fill(a, k)
 		fill(b, k)
-		if at := k * stepMs; a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) || a.Dip(at) != b.Dip(at) {
+		if at := k * stepMs; a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) || a.Price().Dip(at) != b.Price().Dip(at) {
 			t.Fatalf("step %d: loaded path %v, original %v", k, b.ADA(at), a.ADA(at))
 		}
 	}
@@ -183,8 +184,8 @@ func TestKappaPullsToFundamental(t *testing.T) {
 // baseline the flow is measured against, so it does not ratchet the price:
 // with no noise and no fundamental, once the baseline has caught up (twelve
 // of its time constants) another two of the same net buy every step move
-// log price by less than 0.01, where against raw flow they would lift it by
-// impact*tanh(net/depth) every step.
+// log price by less than 0.01, where against raw flow they would lift it
+// by impact*tanh(net/depth) every step.
 func TestBiasDoesNotRatchet(t *testing.T) {
 	m := quiet()
 	m.ADA.Kappa = new(float64)
@@ -342,19 +343,102 @@ func TestDipReadsTheMovingAverage(t *testing.T) {
 	m.ADA.Shocks = []profile.Shock{{At: float64(shock) / 1000, Log: -0.5}}
 	p := New(seed(4), m)
 	p.Price().Advance(shock-stepMs, wallets)
-	if d := p.Dip(shock - stepMs); d != 0 {
+	if d := p.Price().Dip(shock - stepMs); d != 0 {
 		t.Fatalf("dip %v before any move, want 0", d)
 	}
 
 	p.Price().Advance(shock, wallets)
 	beta := -math.Expm1(-m.Step / m.ADA.Average)
-	if d := p.Dip(shock); !near(d, -0.5*(1-beta)) {
+	if d := p.Price().Dip(shock); !near(d, -0.5*(1-beta)) {
 		t.Fatalf("dip %v right after the shock, want %v", d, -0.5*(1-beta))
 	}
 
 	later := shock + sched.Time(m.ADA.Average*1000/3)
 	p.Price().Advance(later, wallets)
-	if d := p.Dip(later); !(d < -0.3 && d > -0.5) {
+	if d := p.Price().Dip(later); !(d < -0.3 && d > -0.5) {
 		t.Fatalf("dip %v a third of the window later, want most of the shock still", d)
+	}
+}
+
+// A lone whale's order moves the price by at most about impact, and its
+// echo in the baseline gives back no more than it moved: a sale of a
+// hundred depths, then silence for many baselines, leaves log price where
+// it started. Were the baseline to average the raw flow while the step
+// saturates, the echo of the hundred depths would lift the price by about
+// a hundred impacts.
+func TestWhaleEchoIsBounded(t *testing.T) {
+	m := quiet()
+	m.ADA.Kappa = new(float64)
+	p := New(seed(5), m)
+	p.Price().Advance(stepMs, wallets)
+	p.Price().Fill(stepMs, false, 100*depth())
+	p.Price().Advance(2*stepMs, wallets)
+	impact, _ := m.ADA.Feedback()
+	if d := math.Log(p.ADA(2*stepMs) / m.ADA.Start); d < -1.01*impact || d > -0.5*impact {
+		t.Fatalf("a whale's sale moved log price %+.3f, want about -impact %.2f", d, impact)
+	}
+
+	end := 2*stepMs + 20*sched.Time(m.ADA.Baseline*1000)
+	p.Price().Advance(end, wallets)
+	if d := math.Log(p.ADA(end) / m.ADA.Start); math.Abs(d) > 0.01 {
+		t.Fatalf("a whale's sale and its echo left log price %+.3f, want 0", d)
+	}
+}
+
+// A growing population buying the same per wallet does not ratchet the
+// price: the baseline averages the flow over the depth, which grows with
+// the wallets, so births that add buyers add no excess. Once the baseline
+// has the standing buy, ten times the wallets over ten hours, each buying
+// as before, move log price by less than 0.02 (a step's flow meets the
+// depth of the step after it, a few wallets more), where a baseline of ADA
+// would trail the growing flow by a baseline's worth of growth all along.
+func TestGrowthDoesNotRatchet(t *testing.T) {
+	m := quiet()
+	m.ADA.Kappa = new(float64)
+	p := New(seed(6), m)
+	tau := sched.Time(m.ADA.Baseline * 1000)
+	per := m.ADA.WalletDepth / 4
+	step := func(at sched.Time, w int) {
+		p.Price().Advance(at, w)
+		p.Price().Fill(at, true, per*float64(w))
+	}
+
+	for at := sched.Time(0); at < 12*tau; at += stepMs {
+		step(at, wallets)
+	}
+	settled := p.ADA(12*tau - stepMs)
+	grow := 10 * hour
+	for at := sched.Time(0); at < grow; at += stepMs {
+		step(12*tau+at, wallets+int(9*wallets*at/grow))
+	}
+	end := 12*tau + grow
+	p.Price().Advance(end, 10*wallets)
+	if d := math.Log(p.ADA(end) / settled); math.Abs(d) > 0.02 {
+		t.Fatalf("ten times the wallets buying as before moved log price %+.3f", d)
+	}
+}
+
+// The excess telescopes: with no walk and no pull, any sequence of flows
+// at one depth moves log price by exactly impact (1-a)/a times the
+// baseline's change, so the price ends where the baseline ends: a pulse
+// gives back what it moved, a lasting change of the standing flow moves
+// the price once (models/specs/price-feedback RawFlowBug for the raw flow,
+// which keeps moving it).
+func TestImpactTelescopes(t *testing.T) {
+	m := quiet()
+	m.ADA.Kappa = new(float64)
+	p := New(seed(3), m)
+	for k := sched.Time(0); k < 2000; k++ {
+		at := k * stepMs
+		p.Price().Advance(at, wallets)
+		p.Price().Fill(at, k%7 < 4, float64(k%13)*depth()/8)
+	}
+	end := 2000 * stepMs
+	p.Price().Advance(end, wallets)
+	impact, _ := m.ADA.Feedback()
+	alpha := -math.Expm1(-m.Step / m.ADA.Baseline)
+	base := p.Price().Save().Base
+	if got, want := math.Log(p.ADA(end)/m.ADA.Start), impact*(1-alpha)/alpha*base; math.Abs(got-want) > 1e-9 {
+		t.Fatalf("log price moved %v, want impact (1-a)/a base = %v", got, want)
 	}
 }
