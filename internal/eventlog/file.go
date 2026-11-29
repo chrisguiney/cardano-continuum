@@ -14,6 +14,8 @@ import (
 // tail. It is the shell around the pure codec.
 type FileLog struct {
 	f *os.File
+	// fsync is f.Sync, or a no-op for a log opened with OpenUnsynced.
+	fsync func() error
 
 	mu      sync.Mutex // protects offs, size, durable, closed, failed
 	offs    []int64    // offs[i] is the file offset of seq i+1
@@ -31,11 +33,26 @@ type FileLog struct {
 // corruption and fails Open, because truncating would silently drop
 // committed entries.
 func Open(path string) (*FileLog, error) {
+	return open(path, true)
+}
+
+// OpenUnsynced is Open for a log that need not survive a crash of the
+// process writing it: the log never fsyncs, and Sync only advances
+// DurableSeq. Records still reach the OS as they are appended, so the log
+// costs no memory per record beyond its offset index.
+func OpenUnsynced(path string) (*FileLog, error) {
+	return open(path, false)
+}
+
+func open(path string, durable bool) (*FileLog, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("eventlog: open %s: %w", path, err)
 	}
-	l := &FileLog{f: f}
+	l := &FileLog{f: f, fsync: f.Sync}
+	if !durable {
+		l.fsync = func() error { return nil }
+	}
 	if err := l.recover(); err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("eventlog: recover %s: %w", path, err)
@@ -91,7 +108,7 @@ func (l *FileLog) recover() error {
 		if err := l.f.Truncate(off); err != nil {
 			return err
 		}
-		if err := l.f.Sync(); err != nil {
+		if err := l.fsync(); err != nil {
 			return err
 		}
 	}
@@ -151,7 +168,7 @@ func (l *FileLog) Sync(ctx context.Context) error {
 	if l.closed {
 		return os.ErrClosed
 	}
-	if err := l.f.Sync(); err != nil {
+	if err := l.fsync(); err != nil {
 		return fmt.Errorf("eventlog: sync: %w", err)
 	}
 	l.durable = uint64(len(l.offs))
@@ -243,7 +260,7 @@ func (l *FileLog) TruncateAfter(ctx context.Context, seq uint64) error {
 	if err := l.f.Truncate(cut); err != nil {
 		return fmt.Errorf("eventlog: truncate: %w", err)
 	}
-	if err := l.f.Sync(); err != nil {
+	if err := l.fsync(); err != nil {
 		return fmt.Errorf("eventlog: truncate sync: %w", err)
 	}
 	l.offs = l.offs[:seq]
@@ -252,7 +269,8 @@ func (l *FileLog) TruncateAfter(ctx context.Context, seq uint64) error {
 	return nil
 }
 
-// Close syncs and closes the file.
+// Close syncs, unless the log was opened with OpenUnsynced, and closes the
+// file.
 func (l *FileLog) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -260,7 +278,7 @@ func (l *FileLog) Close() error {
 		return nil
 	}
 	l.closed = true
-	err := l.f.Sync()
+	err := l.fsync()
 	if cerr := l.f.Close(); err == nil {
 		err = cerr
 	}

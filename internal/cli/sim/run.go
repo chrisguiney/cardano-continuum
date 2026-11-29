@@ -61,35 +61,34 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	node := &engine.FakeNode{Chain: chain, Slots: cfg.Slots, BlockEvery: cfg.BlockEvery}
-	// The fake chain dies with the process, so a fake run can never resume
-	// and an fsync per input would buy nothing: the log is kept in memory
-	// and written out once at the end.
-	mem := &eventlog.MemLog{}
-	// The store is the only record of genesis actors' profiles: their
-	// Spawned records are configuration, not decisions, so serve reads them
-	// from here. Its checkpoint at the end of the run covers the whole log.
 	if err := os.MkdirAll(*dir, 0o750); err != nil {
 		return err
 	}
-	db, err := store.Open(ctx, dbPath, store.WithLog(mem))
+	// The fake chain dies with the process, so a fake run can never resume
+	// and an fsync per input would buy nothing. The log still goes to disk
+	// as it is written: held in memory, it grows without bound.
+	fl, err := eventlog.OpenUnsynced(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = fl.Close() }()
+	// The store is the only record of genesis actors' profiles: their
+	// Spawned records are configuration, not decisions, so serve reads them
+	// from here. Its checkpoint at the end of the run covers the whole log.
+	db, err := store.Open(ctx, dbPath, store.WithLog(fl))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
 	start := time.Now()
-	r, err := engine.Start(ctx, cfg, engine.Deps{Clock: sched.NewVirtual(0), Log: mem, Node: node, Pacer: node, Store: db})
+	r, err := engine.Start(ctx, cfg, engine.Deps{Clock: sched.NewVirtual(0), Log: fl, Node: node, Pacer: node, Store: db})
 	if err != nil {
 		return err
 	}
-	runErr := r.Run(ctx, cfg.Slots.EpochStart(*epochs))
-	elapsed := time.Since(start)
-	if err := WriteLog(ctx, path, mem); err != nil {
+	if err := r.Run(ctx, cfg.Slots.EpochStart(*epochs)); err != nil {
 		return err
 	}
-	if runErr != nil {
-		return runErr
-	}
-	return summarize(out, cfg, r, chain, mem, elapsed, *epochs)
+	return summarize(out, cfg, r, chain, fl, time.Since(start), *epochs)
 }
 
 // WriteLog writes the records of mem to an event log file at path.

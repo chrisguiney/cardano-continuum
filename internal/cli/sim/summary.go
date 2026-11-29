@@ -19,9 +19,9 @@ import (
 
 // summarize prints a fake run's report and fails it when value was not
 // conserved.
-func summarize(out io.Writer, cfg engine.Config, r *engine.Runner, chain *fakechain.Chain, mem *eventlog.MemLog, elapsed time.Duration, epochs uint64) error {
+func summarize(out io.Writer, cfg engine.Config, r *engine.Runner, chain *fakechain.Chain, l *eventlog.FileLog, elapsed time.Duration, epochs uint64) error {
 	kinds := map[string]int{}
-	if err := mem.Scan(context.Background(), 1, func(rec eventlog.Record) error {
+	if err := l.Scan(context.Background(), 1, func(rec eventlog.Record) error {
 		kinds[rec.Kind]++
 		return nil
 	}); err != nil {
@@ -36,7 +36,7 @@ func summarize(out io.Writer, cfg engine.Config, r *engine.Runner, chain *fakech
 		genesis += f.Lovelace
 	}
 	e := r.Engine().Summary()
-	recs := mem.LastSeq()
+	recs := l.LastSeq()
 	w := &lines.Writer{Out: out}
 	// The chain also holds the genesis pools' owners' stake, which no
 	// actor owns, and the deposits certificates and proposals hold.
@@ -58,29 +58,29 @@ func summarize(out io.Writer, cfg engine.Config, r *engine.Runner, chain *fakech
 		epochs, e.Actors, len(funds), len(chain.Blocks()), recs)
 	w.Printf("payments: submitted %d, confirmed %d, released %d, skipped %d, pending %d\n",
 		kinds[engine.KindSubmitted], kinds[engine.KindConfirmed], kinds[engine.KindReleased], kinds[engine.KindSkipped], e.Pending)
-	sk, err := skippedLine(context.Background(), mem)
+	sk, err := skippedLine(context.Background(), l)
 	if err != nil {
 		return err
 	}
 	w.Printf("%s", sk)
 	w.Printf("value conserved: %t (genesis %d lovelace, fees %d)\n", conserved, genesis, chain.Fees())
 	w.Printf("treasury: %d lovelace of %d left, %d withdrawn as awards, %d in reward accounts\n", treasury, cfg.StartTreasury(), e.Inflow, rewards)
-	t, err := engine.AuditLog(context.Background(), mem)
+	t, err := engine.AuditLog(context.Background(), l)
 	if err != nil {
 		return err
 	}
 	w.Printf("mistakes %t: rejections %s; findings %d (fatal %d); lost %d lovelace\n",
 		cfg.Mistakes, classCounts(t.Rejections), t.Findings, t.Fatal, t.Lost)
-	gov, err := countGov(context.Background(), mem)
+	gov, err := countGov(context.Background(), l)
 	if err != nil {
 		return err
 	}
 	w.Printf("%s", gov.line())
-	fiatOK, err := printMarkets(w, cfg, e, mem)
+	fiatOK, err := printMarkets(w, cfg, e, l)
 	if err != nil {
 		return err
 	}
-	if err := attack.Summarize(context.Background(), w, mem); err != nil {
+	if err := attack.Summarize(context.Background(), w, l); err != nil {
 		return err
 	}
 	w.Printf("elapsed %s, %.0f events/s\n", elapsed.Round(time.Millisecond), float64(recs)/elapsed.Seconds())

@@ -281,6 +281,35 @@ func TestTornTailTruncatedOnOpen(t *testing.T) {
 	}
 }
 
+// An unsynced log is the same file format as a synced one: a later Open
+// reads back what it appended, and its Sync still advances DurableSeq so a
+// store can checkpoint against it.
+func TestUnsyncedLogReopens(t *testing.T) {
+	ctx := context.Background()
+	p := filepath.Join(t.TempDir(), "log")
+	f, err := OpenUnsynced(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Append(ctx, block(t, 1, 1), block(t, 2, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Sync(ctx); err != nil || f.DurableSeq() != 2 {
+		t.Fatalf("after sync: durable %d, err %v", f.DurableSeq(), err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	g, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = g.Close() }()
+	if g.LastSeq() != 2 {
+		t.Fatalf("reopened: last %d, want 2", g.LastSeq())
+	}
+}
+
 func TestSyncAdvancesDurableSeq(t *testing.T) {
 	ctx := context.Background()
 	f, err := Open(filepath.Join(t.TempDir(), "log"))
