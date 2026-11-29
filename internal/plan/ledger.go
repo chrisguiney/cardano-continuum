@@ -23,16 +23,20 @@ type Ledger struct {
 	// inPlace is true when the Committer discards: a step then edits the
 	// current state, since no commit can fail and force it back.
 	inPlace bool
+	offers  offers
 }
 
 func newLedger(cfg Config, s *state) *Ledger {
 	d, ok := cfg.Store.(Discarder)
-	return &Ledger{cfg: cfg, st: s, hints: map[TxID]struct{}{}, inPlace: ok && d.Discards()}
+	return &Ledger{cfg: cfg, st: s, hints: map[TxID]struct{}{}, inPlace: ok && d.Discards(), offers: newOffers()}
 }
 
 // next is the state a step applies itself to: the current one when a
 // failed commit is impossible, else a copy to adopt only once committed.
+// Every step that can change the state calls it first, so it is where the
+// memoized offers go stale, whether or not the step then succeeds.
 func (l *Ledger) next() *state {
+	l.offers.step()
 	if l.inPlace {
 		return l.st
 	}
@@ -110,7 +114,7 @@ func checkAdopt(s *state) {
 // either case free or already held by id. Outputs paid to a by blocks above
 // the settled point are offered once they settle.
 func (l *Ledger) Available(a population.ActorID, id IntentID, o Opts) []Utxo {
-	return l.st.available(a, id, o)
+	return l.offers.get(a, id, o, func() []Utxo { return l.st.available(a, id, o) })
 }
 
 // Reserve records attempt a of intent id and reserves its inputs for id.
