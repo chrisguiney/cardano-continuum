@@ -139,3 +139,15 @@ def bootstrap(r, volume=None, reps: int = 500, block: int = BLOCK, seed: int = 0
         idx = ((starts[i][:, None] + offsets[None, :]) % n).ravel()[:n]
         out[i] = vector(moments(r[idx], None if v is None else v[idx]))
     return out
+
+
+def variance_ratio(r, q: int) -> float:
+    """The variance of q-day returns (overlapping sums) over q times the
+    variance of one day's (Lo and MacKinlay 1988). A walk's moves add up,
+    so 1; a price pulled back toward a level cancels part of its moves over
+    q days, so under 1; momentum, over 1. Not in NAMES: it tests mean
+    reversion at a horizon, which none of the stylized facts above see,
+    and one year of days measures it only roughly."""
+    r = np.asarray(r, dtype=float)
+    sums = np.convolve(r - r.mean(), np.ones(q), "valid")
+    return float(np.mean(sums ** 2) / (q * np.var(r)))
