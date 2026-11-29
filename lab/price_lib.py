@@ -5,18 +5,27 @@ nothing draws.
 The engine's price (internal/market/price.go) is, per step of dt hours,
 
     ln P[k+1] = ln P[k] + (drift*regime) dt + vol sqrt(dt) z + jumps
-                + kappa (ln F - ln P[k]) dt + impact tanh(flow[k] / depth)
+                + kappa (ln F - ln P[k]) dt + impact (q[k] - B[k]) / depth
+    q[k]      = depth tanh(flow[k] / depth)
+    B[k]      = B[k-1] + a (q[k] - B[k-1]),   a = 1 - exp(-dt / baseline)
 
-with flow the ADA the wallets bought less sold in step k. Write x = ln(P/F)
-for the log gap to the fundamental. Averaged over the regime and the noise,
-and with the flow replaced by its expected value given the gap, f(x), the
-gap follows the mean-field ODE
+with flow the ADA the wallets bought less sold in step k, q that flow
+saturated at the book's depth = wallet_depth * active wallets, and B the
+baseline (q's moving average).
+Write x = ln(P/F) for the log gap to the fundamental. Averaged over the
+regime and the noise, with the flow replaced by its expected value given
+the gap, f(x), the gap and the baseline follow the mean-field ODEs
 
-    dx/dt = -kappa x + n impact tanh(f(x) / depth),   n = steps per hour.
+    dx/dt = -kappa x + n impact (q(x) - B) / depth,   n = steps per hour
+    dB/dt = (q(x) - B) / tau,                         tau = baseline in hours
 
-Its fixed point x* (where dx/dt = 0) is where the price settles; the slope
-of dx/dt at x*, the eigenvalue a, says how fast a crash heals: a gap decays
-like exp(a t), half of it in ln 2 / -a hours.
+with q(x) = depth tanh(f(x) / depth), which is f(x) for flows small against
+the depth.
+
+Without the baseline (B = 0, the raw flow) a standing net buy f(0) > 0
+holds the price above the fundamental: the fixed point of the first line
+alone. With it, any standing flow is absorbed and the rest is a 2x2
+linear system whose eigenvalues say how fast a crash heals.
 """
 
 from __future__ import annotations
@@ -30,19 +39,22 @@ import numpy as np
 
 @dataclass(frozen=True)
 class Price:
-    """The price's parameters, as profile.ADAPath names them, and the
-    market's step in seconds."""
+    """The price's parameters, as profile.ADAPath names them, the market's
+    step in seconds and the active wallets the book's depth scales with."""
     vol: float
     drift: float
     regime_rate: float
     jump_rate: float
     jump_mean: float
     jump_sd: float
-    depth: float
+    wallet_depth: float
+    baseline: float
+    average: float
     impact: float
     kappa: float
     trend: float
     step: float
+    wallets: float = 150.0
 
     @property
     def n(self) -> float:
@@ -54,14 +66,31 @@ class Price:
         """A step in hours."""
         return self.step / 3600
 
+    @property
+    def depth(self) -> float:
+        """The book's depth in ADA: wallet_depth per active wallet."""
+        return self.wallet_depth * self.wallets
 
-def from_markets(m: dict) -> Price:
+    @property
+    def tau(self) -> float:
+        """The baseline's time constant in hours."""
+        return self.baseline / 3600
+
+    @property
+    def c(self) -> float:
+        """The log move per hour one ADA a step of excess flow makes, in the
+        linear part of tanh: n impact / depth."""
+        return self.n * self.impact / self.depth
+
+
+def from_markets(m: dict, wallets: float = 150.0) -> Price:
     """The price parameters of a profile's markets section (every default is
-    spelled out in profiles/m1.yaml)."""
+    spelled out in profiles/m1.yaml), at a population of wallets active."""
     a = m["ada"]
     return Price(vol=a["vol"], drift=a["drift"], regime_rate=a["regime_rate"], jump_rate=a["jump_rate"],
-                 jump_mean=a["jump_mean"], jump_sd=a["jump_sd"], depth=a["depth"], impact=a["impact"],
-                 kappa=a["kappa"], trend=a["trend"], step=m["step"])
+                 jump_mean=a["jump_mean"], jump_sd=a["jump_sd"], wallet_depth=a["wallet_depth"],
+                 baseline=a["baseline"], average=a["average"], impact=a["impact"], kappa=a["kappa"],
+                 trend=a["trend"], step=m["step"], wallets=wallets)
 
 
 @dataclass(frozen=True)
@@ -90,64 +119,103 @@ class Flow:
         return -self.dip if x <= 0 else -self.take
 
 
-def drift(p: Price, f: Flow, x):
-    """The mean-field ODE's right side, dx/dt per hour."""
+def drift_raw(p: Price, f: Flow, x):
+    """dx/dt per hour against the raw flow, with no baseline: what the
+    engine did before the baseline, and what it would do without one."""
     x = np.asarray(x, dtype=float)
     return -p.kappa * x + p.n * p.impact * np.tanh(f(x) / p.depth)
 
 
-def fixed_point(p: Price, f: Flow, lo: float = -10.0, hi: float = 10.0) -> float:
-    """The x where dx/dt = 0, by bisection on [lo, hi]. dx/dt falls in x
-    whenever kappa > 0 or the flow leans against the gap, so the root is
-    unique; with neither, there is none and this raises."""
-    a, b = drift(p, f, lo), drift(p, f, hi)
+def fixed_point_raw(p: Price, f: Flow, lo: float = -100.0, hi: float = 100.0) -> float:
+    """The x where drift_raw = 0, by bisection on [lo, hi]: where a standing
+    net buy holds the price without a baseline. dx/dt falls in x whenever
+    kappa > 0 or the flow leans against the gap, so the root is unique; with
+    neither, there is none and this raises."""
+    a, b = drift_raw(p, f, lo), drift_raw(p, f, hi)
     if not (a > 0 > b):
         raise ValueError(f"no restoring fixed point in [{lo}, {hi}]: dx/dt {a:.3g} .. {b:.3g}")
 
     for _ in range(200):
         mid = (lo + hi) / 2
-        if drift(p, f, mid) > 0:
+        if drift_raw(p, f, mid) > 0:
             lo = mid
         else:
             hi = mid
     return (lo + hi) / 2
 
 
-def eigenvalue(p: Price, f: Flow, x: float) -> float:
-    """d(dx/dt)/dx at x: -kappa plus the flow's term, n impact f'(x) / depth
-    times tanh's slope at f(x) / depth. Negative is stable."""
-    u = float(f(x)) / p.depth
-    return -p.kappa + p.n * p.impact * f.slope(x) / p.depth * (1 - math.tanh(u) ** 2)
+def saturate(p: Price, flow):
+    """A step's flow as the book takes it: depth tanh(flow / depth)."""
+    return p.depth * np.tanh(np.asarray(flow, dtype=float) / p.depth)
 
 
-def half_life(p: Price, f: Flow) -> float:
-    """Hours for half a small gap from the fixed point to close."""
-    x = fixed_point(p, f)
-    return math.log(2) / -eigenvalue(p, f, x)
+def jacobian(p: Price, f: Flow) -> np.ndarray:
+    """The linearised mean-field system at the fundamental with the baseline
+    settled (B = q(0), so the excess is zero), for flows small against the
+    depth (q = f), in the gap x and the excess u = f(x) - B, below the
+    fundamental (slope -dip):
+
+        dx/dt = -kappa x + c u
+        du/dt = -dip dx/dt - u / tau
+    """
+    d = f.dip
+    return np.array([[-p.kappa, p.c], [d * p.kappa, -p.c * d - 1 / p.tau]])
+
+
+def rates(p: Price, f: Flow) -> tuple[float, float]:
+    """The two decay rates per hour, fast then slow: the eigenvalues of the
+    jacobian, negated. The fast one is about c dip + 1/tau, the flow closing
+    most of a crash; the slow one is about kappa / (1 + c dip tau), the pull
+    closing the rest, slower than kappa alone because the baseline has taken
+    the dip buying as normal and resists the pull as the buying fades."""
+    ev = sorted(-np.linalg.eigvals(jacobian(p, f)).real, reverse=True)
+    return float(ev[0]), float(ev[1])
+
+
+def residual(p: Price, f: Flow) -> float:
+    """The share of a crash the flow leaves for the pull to close:
+    1 / (1 + c dip tau). With kappa = 0 the price settles that far under its
+    level before the crash."""
+    return 1 / (1 + p.c * f.dip * p.tau)
 
 
 def recover(p: Price, f: Flow, x0: float, hours: float, dt: float | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """The mean-field ODE from x0, by Euler steps of the market's step: the
+    """The mean-field ODEs from a crash to x0 with the baseline settled at
+    the fundamental's flow, by Euler steps of the market's step: the
     recovery curve without noise."""
     dt = dt or p.dt
     n = int(hours / dt) + 1
     x = np.empty(n)
-    x[0] = x0
+    x[0], b = x0, float(saturate(p, f(0.0)))
+    a = 1 - math.exp(-dt / p.tau)
     for k in range(1, n):
-        x[k] = x[k - 1] + drift(p, f, x[k - 1]) * dt
+        q = float(saturate(p, f(x[k - 1])))
+        b += a * (q - b)
+        x[k] = x[k - 1] - p.kappa * x[k - 1] * dt + p.n * dt * p.impact * (q - b) / p.depth
     return np.arange(n) * dt, x
+
+
+def half_life(p: Price, f: Flow, x0: float = -0.693, hours: float = 48.0) -> float:
+    """Hours until a crash to x0 is half closed, by recover; inf if it never
+    is within hours."""
+    t, x = recover(p, f, x0, hours)
+    done = np.nonzero(x >= x0 / 2)[0]
+    return float(t[done[0]]) if len(done) else math.inf
 
 
 def simulate(p: Price, f: Flow, x0: float, hours: float, seed: int, paths: int = 1) -> tuple[np.ndarray, np.ndarray]:
     """Euler-Maruyama paths of the full SDE at the market's step: regime
     drift, Brownian noise, Poisson jumps, the pull and the expected flow's
-    impact. Returns times in hours and x, one row per path."""
+    excess over its baseline. Returns times in hours and x, one row per
+    path; the baseline starts settled at q(0)."""
     rng = np.random.default_rng(seed)
     n = int(hours / p.dt) + 1
     x = np.empty((paths, n))
     x[:, 0] = x0
+    b = np.full(paths, float(saturate(p, f(0.0))))
     bull = np.ones(paths, dtype=bool)
     flip = 1 - math.exp(-p.regime_rate * p.dt)
+    a = 1 - math.exp(-p.dt / p.tau)
 
     for k in range(1, n):
         prev = x[:, k - 1]
@@ -155,24 +223,18 @@ def simulate(p: Price, f: Flow, x0: float, hours: float, seed: int, paths: int =
         step = mu * p.dt + p.vol * math.sqrt(p.dt) * rng.standard_normal(paths)
         jumps = rng.poisson(p.jump_rate * p.dt, paths)
         step += jumps * p.jump_mean + p.jump_sd * np.sqrt(jumps) * rng.standard_normal(paths)
-        x[:, k] = prev + step + p.impact * np.tanh(f(prev) / p.depth)
+        q = saturate(p, f(prev))
+        b += a * (q - b)
+        x[:, k] = prev + step + p.impact * (q - b) / p.depth
         bull ^= rng.random(paths) < flip
     return np.arange(n) * p.dt, x
-
-
-def stationary_sd(p: Price, f: Flow) -> float:
-    """The Ornstein-Uhlenbeck approximation of the gap's spread: noise of
-    variance vol² plus the regime's drift² / regime_rate (a telegraph
-    process's integral) per hour, against the linear restoring rate."""
-    a = -eigenvalue(p, f, fixed_point(p, f))
-    return math.sqrt((p.vol ** 2 + p.drift ** 2 / p.regime_rate) / (2 * a))
 
 
 @dataclass
 class Run:
     """A run's logged price (price_run.py): quote times in hours with
     ADA/USD, and each Price record's step, ADA/USD, ADA bought and sold,
-    impact and pull."""
+    baseline, depth, impact and pull."""
     step: float
     quote_hours: np.ndarray
     quote_ada: np.ndarray
@@ -210,24 +272,35 @@ def load_run(path: str) -> Run:
                moves=np.array(d["moves"], dtype=float))
 
 
-def fit_flow(run: Run, start: float, window: int = 360) -> tuple[Flow, dict]:
-    """The flow rule a run's records imply: each step's net flow regressed
-    on the log gap of the price below and above the run's own trailing
-    level (its mean log price over the last window steps, an hour by
-    default, standing in for the wallets' cost bases), by least squares.
-    Returns the Flow and the fit's numbers."""
+def moving_average(lp: np.ndarray, steps: float) -> np.ndarray:
+    """The exponential moving average of lp over steps, as the engine keeps
+    it (market Price.State.Mean): the level Price.Dip measures against."""
+    a = 1 - math.exp(-1 / steps)
+    out = np.empty_like(lp)
+    m = lp[0]
+    for i, v in enumerate(lp):
+        m += a * (v - m)
+        out[i] = m
+    return out
+
+
+def fit_flow(run: Run, start: float, average: float) -> tuple[Flow, dict]:
+    """The flow rule a run's records imply: each step's excess over the
+    logged baseline regressed on the log gap of the price below and above
+    its moving average over average seconds (the level the dip buyers
+    read), by least squares. Returns the Flow and the fit's numbers."""
     _, net = run.flow()
     _, lp = run.log_price()
-    trail = np.convolve(lp, np.ones(window) / window, mode="full")[: len(lp)]
-    trail[:window] = np.cumsum(lp[:window]) / np.arange(1, window + 1)
-    gap = lp - trail
-    # The flow of step k moves step k+1: regress it on step k's gap.
-    y, g = net[1:], gap[:-1]
+    base = np.zeros_like(net)
+    base[run.moves[:, 0].astype(int)] = run.moves[:, 4]
+    gap = lp - moving_average(lp, average / run.step)
+    # The flow of step k moves step k+1: regress its excess on step k's gap.
+    y, g = (net - base)[1:], gap[:-1]
     design = np.column_stack([np.ones_like(g), np.maximum(0, -g), np.maximum(0, g)])
     coef, *_ = np.linalg.lstsq(design, y, rcond=None)
-    base, dip, take = coef
-    fit = {"base": base, "dip": dip, "take": -take, "steps": len(y), "start": start}
-    return Flow(base=base, dip_share=1.0, dip_full=dip, take=-take), fit
+    excess, dip, take = coef
+    fit = {"excess": excess, "dip": dip, "take": -take, "steps": len(y), "start": start}
+    return Flow(base=0.0, dip_share=1.0, dip_full=dip, take=-take), fit
 
 
 def with_(p: Price, **kw) -> Price:

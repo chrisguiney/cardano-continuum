@@ -6,14 +6,16 @@ small JSON file.
     python price_run.py RUN --out tests/fixtures/price/run.json
 
 The log holds a Quote record every quote interval (ADA/USD at that time) and
-a Price record for every step whose predecessor had trades: the step moved
-to, ADA/USD there, the ADA bought and sold in the step before, and the log
-moves the flow's impact and the fundamental's pull made
+a Price record for every step whose predecessor had trades or a baseline:
+the step moved to, ADA/USD there, the ADA bought and sold in the step
+before, the baseline the flow was measured against, the book's depth, and
+the log moves the excess flow's impact and the fundamental's pull made
 (internal/engine/internal/wire/market.go Price). The summary keeps both:
 
     step_seconds  the market's step
     quotes        [seconds, ADA/USD] per Quote record
-    moves         [step, ADA/USD, bought, sold, impact, pull] per Price record
+    moves         [step, ADA/USD, bought, sold, base, depth, impact, pull]
+                  per Price record
 
 Only the standard library is used, so it runs outside the lab image. The
 output is byte-identical for the same run: keys sorted, numbers rounded.
@@ -42,6 +44,7 @@ def summarise(log: str) -> dict:
             quotes.append([round(r["at"] / 1000, 3), round(b["ada"], DIGITS)])
             continue
         moves.append([b["step"], round(b["ada"], DIGITS), round(b["buy"], 3), round(b["sell"], 3),
+                      round(b["base"], 3), round(b["depth"], 3),
                       round(b["impact"], DIGITS + 2), round(b["pull"], DIGITS + 2)])
     return {"step_seconds": STEP_SECONDS, "quotes": quotes, "moves": moves}
 
