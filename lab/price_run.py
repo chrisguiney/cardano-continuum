@@ -6,16 +6,22 @@ small JSON file.
     python price_run.py RUN --out tests/fixtures/price/run.json
 
 The log holds a Quote record every quote interval (ADA/USD at that time) and
-a Price record for every step whose predecessor had trades or a baseline:
-the step moved to, ADA/USD there, the ADA bought and sold in the step
-before, the baseline the flow was measured against, the book's depth, and
-the log moves the excess flow's impact and the fundamental's pull made
-(internal/engine/internal/wire/market.go Price). The summary keeps both:
+a Price record for every step whose predecessor had flow or supply: the
+step moved to, ADA/USD there, the ADA bought and sold in the step before,
+the book's depth, the log moves the excess demand's impact and the
+fundamental's pull made, and the ADA wanted to buy and to sell (filled or
+not), the part of the sales forced, the supply stream's ADA and the
+excess demand in depths (internal/engine/internal/wire/market.go Price).
+The summary keeps both:
 
     step_seconds  the market's step
     quotes        [seconds, ADA/USD] per Quote record
-    moves         [step, ADA/USD, bought, sold, base, depth, impact, pull]
+    moves         [step, ADA/USD, bought, sold, base, depth, impact, pull,
+                   want_buy, want_sell, forced, supply, excess]
                   per Price record
+
+base is the old open rule's baseline, 0 in a log of the closed market;
+the last five are 0 in a log from before it.
 
 Only the standard library is used, so it runs outside the lab image. The
 output is byte-identical for the same run: keys sorted, numbers rounded.
@@ -45,7 +51,9 @@ def summarise(log: str) -> dict:
             continue
         moves.append([b["step"], round(b["ada"], DIGITS), round(b["buy"], 3), round(b["sell"], 3),
                       round(b.get("base", 0.0), 3), round(b["depth"], 3),
-                      round(b["impact"], DIGITS + 2), round(b["pull"], DIGITS + 2)])
+                      round(b["impact"], DIGITS + 2), round(b["pull"], DIGITS + 2)]
+                     + [round(b.get(k, 0.0), 3) for k in ("want_buy", "want_sell", "forced", "supply")]
+                     + [round(b.get("excess", 0.0), DIGITS)])
     return {"step_seconds": STEP_SECONDS, "quotes": quotes, "moves": moves}
 
 

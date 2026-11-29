@@ -12,8 +12,10 @@ summarise keeps price_run.py's quotes and Price records and adds counts of
 the run's trading records: every agenda decision that read a market
 position and how many of them found every venue dry (IntentChosen, and
 each wake of an IdleWakes run), the ADA each exchange paid out less what
-it took in (Traded), and household tranches made or refused (Invested,
-Skipped). A log may be gzipped.
+it took in (Traded), household tranches made or refused (Invested,
+Skipped), and the supply source's restocks (Restocked): how many, the ADA
+paid in and returned, and each float a round found, as a share of its
+exchange's target. A log may be gzipped.
 
 collect turns each seed's summary, and its shocked twin's when present,
 into the moments and targets of lab/market/engine.py: one row per seed,
@@ -39,7 +41,9 @@ from price_run import summarise as price_summary
 LOVELACE_PER_ADA = 1_000_000
 DRY_WHY = "no exchange with free ADA"
 SMALL_WHY = "tranche below the minimum trade"
-KINDS = {"IntentChosen", "IdleWakes", "Traded", "Invested", "Skipped"}
+KINDS = {"IntentChosen", "IdleWakes", "Traded", "Invested", "Skipped", "Restocked"}
+# The supply source's actor: the faucet's wallet (internal/keys FaucetID).
+SOURCE = 0x7FFFFFFF
 # The shock the shocked twins carry: ADA halved at the first run hour.
 SHOCK_SECONDS = 3600
 RUN_HOURS = 4.0
@@ -72,6 +76,8 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
     c = {"decisions": 0, "decisions_dry": 0, "invested": 0, "invest_dry": 0, "invest_small": 0}
     bins = int(RUN_HOURS * 3_600_000 // BIN_MS)
     seen, dry_seen, drained = [0] * bins, [0] * bins, [None] * bins
+    target = max(each.values()) * LOVELACE_PER_ADA
+    stock = {"count": 0, "in": 0.0, "out": 0.0, "floats": [], "target": target}
     def decided(at, dry):
         i = min(int(at // BIN_MS), bins - 1)
         c["decisions"] += 1
@@ -95,11 +101,26 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
         elif kind == "Skipped" and b.get("kind") == "invest":
             c["invest_dry"] += DRY_WHY in b.get("why", "")
             c["invest_small"] += SMALL_WHY in b.get("why", "")
+        elif kind == "Restocked":
+            restocked(stock, r["at"], b)
     for i in range(bins):
         drained[i] = drained[i] if drained[i] is not None else (drained[i - 1] if i else 0.0)
     c.update({"bin_ms": BIN_MS, "seen": seen, "dry_seen": dry_seen, "drained_by_bin": drained, "net_out": net,
               "floats": sum(each.values()), "float_each": max(each.values()), "wallet_depth": wallet_depth})
+    if stock["count"]:
+        stock.pop("target")
+        c["restocks"] = stock
     return c
+
+
+def restocked(stock: dict, at: int, b: dict) -> None:
+    """Fold one Restocked body into stock: the source's fan-out to the
+    exchanges, or an exchange's return to it, and the floats it found.
+    Every exchange's target is the profile's float (supply.target 0)."""
+    ada = sum(b["amounts"]) / LOVELACE_PER_ADA
+    stock["count"] += 1
+    stock["in" if b["from"] == SOURCE else "out"] += ada
+    stock["floats"] += [[at, f / stock["target"]] for f in b["floats"]]
 
 
 def plain(path: str, tmp: str) -> str:
@@ -129,6 +150,7 @@ def row(seed: int, base: dict, shocked: dict | None) -> dict:
     out = {"seed": seed}
     out.update(engine.price_targets(moves, start))
     out.update(engine.flow_targets(moves, base["market"], RUN_HOURS))
+    out.update(engine.wanted_targets(moves, base["market"]))
     if shocked is not None:
         rec = engine.recovery(moves, shocked["price"]["moves"], SHOCK_SECONDS // base["price"]["step_seconds"],
                               base["price"]["step_seconds"])

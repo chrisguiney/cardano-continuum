@@ -4,11 +4,14 @@ real ADA, and the targets only a simulation can measure.
 Input is a run's summary as market_run.py writes it: price_run.py's Price
 records (moves, one row per step:
 
-    [step, ADA/USD, bought, sold, baseline, depth, impact, pull]
+    [step, ADA/USD, bought, sold, baseline, depth, impact, pull,
+     want_buy, want_sell, forced, supply, excess]
 
-where bought and sold are the ADA traded in the step before, and impact and
-pull are the log moves the excess flow and the fundamental's pull made)
-and counts of the run's trading decisions. Pure functions.
+where bought and sold are the ADA traded in the step before, impact and
+pull are the log moves the excess demand and the fundamental's pull made,
+and the last five the closed market's wanted flow, forced sales, supply
+and excess, absent from a summary of a run before it) and counts of the
+run's trading decisions and restocks. Pure functions.
 
 Time mapping: one 10 s engine step stands for about one day, because the
 profile compresses a year into a run hour (profiles/m1.yaml, "one run hour
@@ -24,7 +27,10 @@ import numpy as np
 
 from . import moments as mo
 
-STEP, ADA, BUY, SELL, BASE, DEPTH, IMPACT, PULL = range(8)
+STEP, ADA, BUY, SELL, BASE, DEPTH, IMPACT, PULL, WANT_BUY, WANT_SELL, FORCED, SUPPLY, EXCESS = range(13)
+# Ten run minutes of 10 s steps: the floats' drain window the lab calibrated
+# the wanted flow on (closed.calibrate_from_sweep).
+EARLY_STEPS = 60
 
 
 def step_returns(moves) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -131,3 +137,42 @@ def flow_targets(moves, market: dict, hours: float) -> dict[str, float]:
         "drained_by_bin": [float(x) for x in market["drained_by_bin"]],
         "bin_minutes": market["bin_ms"] / 60_000,
     }
+
+
+def wanted_targets(moves, market: dict) -> dict[str, float]:
+    """The closed market's numbers: the ADA wanted to buy and to sell over
+    the run, the forced part of the sales and the supply; the share of
+    wanted buying the exchanges refused (ADA-weighted, as closed.dry_share);
+    the wanted net buying in depths per active wallet a step, over the run
+    and over its first ten minutes, and the same with every buy taken as
+    fiat-sized and brought back to the start price (times P/P0), which is
+    the S0 that makes the start the resting point (closed.standing); and
+    the restocks: how many, the ADA in and back, and the floats the rounds
+    found, as shares of the target, at the 2.5%, 50% and 97.5% quantiles
+    over the rounds after the first hour. Empty for a run before the
+    closed market."""
+    m = np.asarray(moves, dtype=float)
+    if m.shape[1] <= EXCESS or not m[:, SUPPLY].any():
+        return {}
+    wb, ws, d = m[:, WANT_BUY], m[:, WANT_SELL], m[:, DEPTH]
+    net = (wb - ws) / d
+    at_start = net * m[:, ADA] / m[0, ADA]
+    early = m[:, STEP] <= EARLY_STEPS
+    out = {
+        "want_buy": float(wb.sum()),
+        "want_sell": float(ws.sum()),
+        "forced": float(m[:, FORCED].sum()),
+        "supply": float(m[:, SUPPLY].sum()),
+        "refused_share": float(1 - m[:, BUY].sum() / wb.sum()) if wb.sum() else math.nan,
+        "wanted_net": float(net.mean()),
+        "wanted_net_early": float(net[early].mean()),
+        "wanted_net_at_start": float(at_start.mean()),
+        "supply_depths": float((m[:, SUPPLY] / d).mean()),
+    }
+    r = market.get("restocks")
+    if r:
+        out.update({"restocks": r["count"], "restocked_in": r["in"], "restocked_out": r["out"]})
+        late = [f for at, f in r["floats"] if at >= 3_600_000]
+        if late:
+            out["float_band"] = [float(x) for x in np.percentile(late, [2.5, 50, 97.5])]
+    return out

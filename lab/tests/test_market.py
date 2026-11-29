@@ -310,6 +310,44 @@ def test_market_counts_idle_wakes_as_the_decisions_they_replace():
     assert got["decisions"] == 4 and got["decisions_dry"] == 2 and got["seen"][:2] == [2, 0]
 
 
+def test_market_counts_restocks_and_the_floats_they_found():
+    """A Restocked body is the source's fan-out to exchanges (from the
+    faucet's actor) or an exchange's return to it; its floats are shares of
+    the exchanges' target."""
+    import market_run
+
+    recs = [
+        {"kind": "Restocked", "at": 60_000, "body": {"from": market_run.SOURCE, "to": [1, 2], "amounts": [3_000_000, 1_000_000],
+                                                     "floats": [25_000_000_000, 50_000_000_000]}},
+        {"kind": "Restocked", "at": 120_000, "body": {"from": 2, "to": [market_run.SOURCE], "amounts": [2_000_000],
+                                                      "floats": [75_000_000_000]}},
+    ]
+    ex = [{"name": "north", "float": 50_000_000_000}, {"name": "harbor", "float": 50_000_000_000}]
+    r = market_run.count(recs, ex, wallet_depth=40)["restocks"]
+    assert r == {"count": 2, "in": 4.0, "out": 2.0, "floats": [[60_000, 0.5], [60_000, 1.0], [120_000, 1.5]]}
+    assert "restocks" not in market_run.count([], ex, wallet_depth=40)
+
+
+def test_wanted_targets_measure_the_wanted_flow_and_the_float_band():
+    """The wanted net buying is (want_buy - want_sell) / depth per step;
+    brought back to the start price it is the S0 that rests the start; the
+    refused share is the wanted buying the exchanges did not pay."""
+    from market import engine
+
+    #        step ada  buy sell base depth imp pull wb   ws  forced supply excess
+    moves = [[1, 1.0, 30, 10, 0, 100, 0, 0, 60, 10, 5, 50, 0.0],
+             [2, 2.0, 50, 10, 0, 100, 0, 0, 40, 20, 0, 50, -0.3]]
+    floats = [[3_600_000 + i, f] for i, f in enumerate((0.5, 1.0, 1.5))] + [[0, 9.0]]
+    t = engine.wanted_targets(moves, {"restocks": {"count": 3, "in": 4.0, "out": 1.0, "floats": floats}})
+    assert t["want_buy"] == 100 and t["want_sell"] == 30 and t["forced"] == 5 and t["supply"] == 100
+    assert t["refused_share"] == pytest.approx(0.2)
+    assert t["wanted_net"] == pytest.approx(0.35) and t["wanted_net_early"] == pytest.approx(0.35)
+    assert t["wanted_net_at_start"] == pytest.approx((0.5 + 0.2 * 2) / 2)
+    assert t["supply_depths"] == pytest.approx(0.5)
+    assert t["restocks"] == 3 and t["float_band"] == pytest.approx([0.525, 1.0, 1.475])
+    assert engine.wanted_targets([m[:8] for m in moves], {}) == {}
+
+
 # chain_depth_run: a run's printed report and the spread over seeds
 
 REPORT = """epochs 24, actors 395 (genesis 204), blocks 1440, records 3289164
