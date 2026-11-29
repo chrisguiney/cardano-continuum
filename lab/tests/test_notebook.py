@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb", "selling.ipynb", "depth.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb", "selling.ipynb", "depth.ipynb", "hawkes.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -169,6 +169,19 @@ def test_depth_runs_on_the_committed_data():
     assert "(iv) whole step, dmin 0.3" in printed and "control, scope step" in printed and "alpha + beta" in printed
     assert "GARCH(1,1)" in printed and "J6" in printed and "pump then dump" in printed
     assert images(notebook) >= 9
+
+
+def test_hawkes_runs_on_the_committed_data():
+    """The Hawkes notebook measures the excitation variants: the process
+    and its cascade, real ADA's volume lead and lag, the tuning sweeps,
+    the Monte Carlo moments, the branching ratio estimated back, the crash
+    aftershocks and the scorecard, drawing every figure."""
+    notebook = run_notebook("hawkes.ipynb", {})
+    printed = text_of(notebook)
+    assert "mean cascade" in printed and "leads ln V by a day" in printed and "fitted to real ADA" in printed
+    assert "flow acf lag 1" in printed and "estimated, mu known" in printed and "price half-life" in printed
+    assert "GARCH(1,1)" in printed and "J7" in printed
+    assert images(notebook) >= 6
 
 
 def test_guide_runs_on_real_data_when_asked(request):
