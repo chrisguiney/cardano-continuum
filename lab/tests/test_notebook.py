@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb", "selling.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -145,6 +145,17 @@ def test_closed_runs_on_the_committed_data():
     assert "half-life h (median)" in printed and "closed (defaults)" in printed and "current (open)" in printed
     assert "news priced" in printed and "J held-out" in printed and "GARCH(1,1)" in printed
     assert images(notebook) >= 10
+
+
+def test_selling_runs_on_the_committed_data():
+    """The selling notebook measures today's rule against the proposed one:
+    the Odean ratio, the panic's loop gain, the crash tests, the dip slope,
+    volume against |return| and the scorecard, drawing every figure."""
+    notebook = run_notebook("selling.ipynb", {})
+    printed = text_of(notebook)
+    assert "Odean (1998)" in printed and "loop gain bound L" in printed and "stop max" in printed
+    assert "dip slope" in printed and "vol_corr (engine alignment)" in printed and "ABM proposed" in printed
+    assert images(notebook) >= 8
 
 
 def test_guide_runs_on_real_data_when_asked(request):

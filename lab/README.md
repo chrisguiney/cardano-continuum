@@ -91,6 +91,18 @@ forgets the fundamental's news, scores it on the market scorecard, and ends
 with the decisions and a plan for the Go change. No engine runs;
 `make lab-test` runs it top to bottom.
 
+The [selling notebook](selling.ipynb) tests a proposal to replace the
+wallets' selling rule (`internal/agenda/trade.go` `sell`, which sells
+harder the deeper the loss) with a disposition effect (gains realised more
+readily than losses, Odean's PGR/PLR) and a threshold panic (Granovetter)
+that answers to the speed of a fall and fires once per episode. It runs a
+vectorised agent-based model of the m1 wallets on the news/noise walk
+(`market/selling.py`): today's rule against the proposed one over 500
+seeds, the Odean ratio, the panic's loop-gain bound, crash tests at kappa 0
+and 0.3, the dip slope, volume against |return|, and the scorecard against
+real ADA and GARCH, ending with the decisions and a port plan. No engine
+runs; `make lab-test` runs it top to bottom.
+
 The [guide notebook](guide.ipynb) explains the ideas behind all of this with
 sliders, the real preview and preprod fits side by side, and a placeholder for
 mainnet that fills in when `profiles/mainnet.yaml` exists. `make lab-test`
@@ -136,7 +148,7 @@ has a comment saying why that value and how sensitive results are to it.
 | `humans_run.py` | a fake run's humans (log and store) to one small JSON for the guide; standard library only |
 | `price_lib.py` | the ADA price's SDE: mean-field ODEs with the baseline, their rates, residual and half-life, the raw flow's fixed point, Euler-Maruyama paths, a run's flow fit; pure but for `load_run` |
 | `price_run.py` | a fake run's Quote and Price records to one small JSON for the price notebook; standard library only |
-| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), the closed market's mean field beside today's open one (`closed.py`), engine targets from run summaries, J; pure but for `data` |
+| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), the closed market's mean field beside today's open one (`closed.py`), the selling-rule agent model (`selling.py`), engine targets from run summaries, J; pure but for `data` |
 | `market_run.py` | fake runs' logs (plain or gzipped) to per-run summaries, and a sweep of them to `data/engine_sweep.json` |
 | `chain_depth_run.py` | per-depth sweeps (market_run summaries and each run's printed report) to `data/chain_depth_sweep.json` |
 | `profile_yaml.py` | fitted numbers to profile YAML and target JSON, pure |
