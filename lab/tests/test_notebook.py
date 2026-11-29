@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb", "closed.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -133,6 +133,18 @@ def test_noise_runs_on_the_committed_data():
     assert "proposed inside 0.25x-4x over 4 h" in printed and "half-life of a 50% crash" in printed
     assert "vol-first (B)" in printed and "C strong pull" in printed and "real ADA variance ratio" in printed
     assert images(notebook) >= 7
+
+
+def test_closed_runs_on_the_committed_data():
+    """The closed-market notebook calibrates the wanted flow from the
+    sweep, predicts current against closed over 1,000 twins, tests the
+    news anchor, scores the market and draws every figure."""
+    notebook = run_notebook("closed.ipynb", {})
+    printed = text_of(notebook)
+    assert "the floats' cap on filled net buying" in printed and "profile arithmetic" in printed
+    assert "half-life h (median)" in printed and "closed (defaults)" in printed and "current (open)" in printed
+    assert "news priced" in printed and "J held-out" in printed and "GARCH(1,1)" in printed
+    assert images(notebook) >= 10
 
 
 def test_guide_runs_on_real_data_when_asked(request):

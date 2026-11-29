@@ -75,6 +75,22 @@ ADA's volatility and the band, and ends with the options for a decision and
 a plan for the Go change. No engine runs; `make lab-test` runs it top to
 bottom.
 
+The [closed-market notebook](closed.ipynb) tests a proposal to close the
+market: count the order flow that was wanted, filled or not; restock the
+exchanges' floats from a supply stream (standing supply S0 per wallet,
+elasticity eta, restock rate rho toward a target float); and move the price
+on excess demand with no baseline (`market/closed.py`, beside today's open
+rule in the same API). It derives the resting price and the flow's
+recovery rate, reads the wanted flow off the committed sweep's first ten
+minutes (the proposal's 0.0175 depths is the floats' cap, not the demand),
+shows when impact does and does not set the level, chooses the supply's
+numbers, predicts dry share, float band, flow share of a crash's healing and
+half-life over 1,000 twins with confidence intervals, finds that a closed
+market with fiat-sized buying pins the price to its own resting point and
+forgets the fundamental's news, scores it on the market scorecard, and ends
+with the decisions and a plan for the Go change. No engine runs;
+`make lab-test` runs it top to bottom.
+
 The [guide notebook](guide.ipynb) explains the ideas behind all of this with
 sliders, the real preview and preprod fits side by side, and a placeholder for
 mainnet that fills in when `profiles/mainnet.yaml` exists. `make lab-test`
@@ -120,7 +136,7 @@ has a comment saying why that value and how sensitive results are to it.
 | `humans_run.py` | a fake run's humans (log and store) to one small JSON for the guide; standard library only |
 | `price_lib.py` | the ADA price's SDE: mean-field ODEs with the baseline, their rates, residual and half-life, the raw flow's fixed point, Euler-Maruyama paths, a run's flow fit; pure but for `load_run` |
 | `price_run.py` | a fake run's Quote and Price records to one small JSON for the price notebook; standard library only |
-| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), engine targets from run summaries, J; pure but for `data` |
+| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), the closed market's mean field beside today's open one (`closed.py`), engine targets from run summaries, J; pure but for `data` |
 | `market_run.py` | fake runs' logs (plain or gzipped) to per-run summaries, and a sweep of them to `data/engine_sweep.json` |
 | `chain_depth_run.py` | per-depth sweeps (market_run summaries and each run's printed report) to `data/chain_depth_sweep.json` |
 | `profile_yaml.py` | fitted numbers to profile YAML and target JSON, pure |
