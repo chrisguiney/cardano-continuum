@@ -8,6 +8,8 @@ like the real one, and by how much does a change improve it?
     split    the walk split into news (the fundamental) and noise (the gap)
     closed   the closed market: wanted flow, a supply stream that restocks
              the floats, the price on excess demand; and today's open rule
+    depth    depth that thins when recent volatility runs high, and impact
+             that decays on several timescales, on the split walk
     selling  the wallets' selling rule, today's and a proposed one, in an
              agent-based model on the split walk
     engine   the same moments and the simulation-only targets from a run's
@@ -16,5 +18,6 @@ like the real one, and by how much does a change improve it?
     data     the committed real and simulated data
 
 market.ipynb walks through all of it; noise.ipynb tests the split;
-closed.ipynb tests the closed market; selling.ipynb tests the selling rule.
+closed.ipynb tests the closed market; selling.ipynb tests the selling rule;
+depth.ipynb tests thinning depth and the multi-timescale kernel.
 """
