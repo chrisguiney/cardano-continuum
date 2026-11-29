@@ -10,16 +10,22 @@ type Quote struct {
 }
 
 // Price is the body of a Price decision: ADA/USD's move to Step, recorded
-// for every step whose predecessor had trades. Buy and Sell are the ADA
-// the wallets' orders bought and sold in the step before; Impact is the
-// log move their net flow made and Pull the fundamental's, beside the
+// for every step whose predecessor had trades or a baseline, so every step
+// once a trade has set the baseline. Buy and Sell are the ADA
+// the wallets' orders bought and sold in the step before; Base is the
+// baseline their net flow was measured against (its moving average, that
+// flow included) and Depth the book's depth in ADA; Impact is the log move
+// the excess over the baseline made and Pull the fundamental's, beside the
 // exogenous walk's (internal/market). ADA is ADA/USD at Step. Replaying the
-// flows onto the seed's walk reproduces every quote.
+// flows onto the seed's walk, with the active wallets, reproduces every
+// quote.
 type Price struct {
 	Step   int     `json:"step"`
 	ADA    float64 `json:"ada"`
 	Buy    float64 `json:"buy"`
 	Sell   float64 `json:"sell"`
+	Base   float64 `json:"base"`
+	Depth  float64 `json:"depth"`
 	Impact float64 `json:"impact"`
 	Pull   float64 `json:"pull"`
 }

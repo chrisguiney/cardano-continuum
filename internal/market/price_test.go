@@ -12,32 +12,40 @@ const stepMs = sched.Time(10_000)
 
 func near(a, b float64) bool { return math.Abs(a-b) <= 1e-12*max(1, math.Abs(a), math.Abs(b)) }
 
-// A fill of ada moves the next step's price by impact*tanh(ada/depth), never the
-// price of the step it was quoted in: the price that fills an order is the
-// one quoted for its step (models/specs/price-feedback NoLookAhead).
+// wallets is the active wallets the tests' markets have: the book's depth
+// is wallets times the wallet depth.
+const wallets = 100
+
+// depth is the default market's book depth at wallets.
+func depth() float64 { return wallets * profile.DefaultMarkets().ADA.WalletDepth }
+
+// A fill of ada moves the next step's price by impact*tanh(excess/depth),
+// never the price of the step it was quoted in: the price that fills an
+// order is the one quoted for its step (models/specs/price-feedback
+// NoLookAhead). Step 2's flow is the third the baseline sees, so it
+// averages it in at a third and two thirds of the buy are excess.
 func TestFillMovesOnlyTheNextStep(t *testing.T) {
 	a, b := path(1), path(1)
 	at := 2*stepMs + 5_000
-	a.Price().Advance(at)
-	b.Price().Advance(at)
+	a.Price().Advance(at, wallets)
+	b.Price().Advance(at, wallets)
 	quoted := a.ADA(at)
 
-	a.Price().Fill(at, true, 2_000)
+	a.Price().Fill(at, true, depth())
 	if a.ADA(at) != quoted {
 		t.Fatalf("a fill moved its own step's price: %v to %v", quoted, a.ADA(at))
 	}
 
 	next := 3 * stepMs
-	moves := a.Price().Advance(next)
-	b.Price().Advance(next)
-	ada := profile.DefaultMarkets().ADA
-	impact, _ := ada.Feedback()
-	want := impact * math.Tanh(2_000/ada.Depth)
+	moves := a.Price().Advance(next, wallets)
+	b.Price().Advance(next, wallets)
+	impact, _ := profile.DefaultMarkets().ADA.Feedback()
+	want := impact * math.Tanh(2.0/3)
 	if got := math.Log(a.ADA(next) / b.ADA(next)); !near(got, want) {
-		t.Fatalf("buy of 2000 ADA moved log price %v, want %v", got, want)
+		t.Fatalf("buy of one depth moved log price %v, want %v", got, want)
 	}
 
-	if len(moves) != 1 || moves[0].Step != 3 || moves[0].Buy != 2_000 || moves[0].Sell != 0 || !near(moves[0].Impact, want) || moves[0].ADA != a.ADA(next) {
+	if len(moves) != 1 || moves[0].Step != 3 || moves[0].Buy != depth() || !near(moves[0].Base, depth()/3) || moves[0].Depth != depth() || moves[0].Sell != 0 || !near(moves[0].Impact, want) || moves[0].ADA != a.ADA(next) {
 		t.Fatalf("moves %+v, want one to step 3 with the buy", moves)
 	}
 }
@@ -47,13 +55,13 @@ func TestFlowNets(t *testing.T) {
 	a, b, c := path(1), path(1), path(1)
 	at := stepMs
 	for _, p := range []*Path{a, b, c} {
-		p.Price().Advance(at)
+		p.Price().Advance(at, wallets)
 	}
 	a.Price().Fill(at, true, 500)
 	a.Price().Fill(at, false, 500)
 	b.Price().Fill(at, false, 500)
 	for _, p := range []*Path{a, b, c} {
-		p.Price().Advance(2 * stepMs)
+		p.Price().Advance(2*stepMs, wallets)
 	}
 	if a.ADA(2*stepMs) != c.ADA(2*stepMs) {
 		t.Fatal("an equal buy and sale moved the price")
@@ -72,8 +80,8 @@ func TestReadsAheadAreForecasts(t *testing.T) {
 	_ = a.Trend(0, 2*hour)
 	for k := sched.Time(1); k < 400; k++ {
 		at := k * stepMs
-		a.Price().Advance(at)
-		b.Price().Advance(at)
+		a.Price().Advance(at, wallets)
+		b.Price().Advance(at, wallets)
 		a.Price().Fill(at, k%3 == 0, 300)
 		b.Price().Fill(at, k%3 == 0, 300)
 	}
@@ -97,7 +105,7 @@ func TestHistoryIsRealised(t *testing.T) {
 	seen := map[sched.Time]float64{}
 	for k := sched.Time(0); k <= 400; k++ {
 		at := k * stepMs
-		p.Price().Advance(at)
+		p.Price().Advance(at, wallets)
 		seen[at] = p.ADA(at)
 		p.Price().Fill(at, k%2 == 0, float64(100+k%7*50))
 	}
@@ -117,7 +125,7 @@ func TestSaveLoadContinues(t *testing.T) {
 	a := path(6)
 	fill := func(p *Path, k sched.Time) {
 		at := k * stepMs
-		p.Price().Advance(at)
+		p.Price().Advance(at, wallets)
 		p.Price().Fill(at, k%5 < 2, float64(200+k%11*40))
 	}
 
@@ -147,55 +155,127 @@ func TestLoadRefusesForeignState(t *testing.T) {
 	}
 }
 
-// Kappa pulls the price back to the fundamental: without noise, a pump
-// decays at exp(-kappa t).
-func TestKappaPullsToFundamental(t *testing.T) {
+// quiet is the default market without the walk's noise, regime or jumps.
+func quiet() profile.Markets {
 	m := profile.DefaultMarkets()
 	m.ADA.Vol, m.ADA.Drift, m.ADA.JumpRate = 0, 0, 0
-	p := New(seed(1), m)
-	p.Price().Advance(0)
-	p.Price().Fill(0, true, 1e9)
-	p.Price().Advance(stepMs)
-	pump := math.Log(p.ADA(stepMs) / m.ADA.Start)
+	return m
+}
 
-	p.Price().Advance(stepMs + hour)
+// Kappa pulls the price back to the fundamental: without noise or flow, a
+// shock decays at exp(-kappa t).
+func TestKappaPullsToFundamental(t *testing.T) {
+	m := quiet()
+	m.ADA.Shocks = []profile.Shock{{At: float64(stepMs) / 1000, Log: 0.5}}
+	p := New(seed(1), m)
+	p.Price().Advance(stepMs, wallets)
+	p.Price().Advance(stepMs+hour, wallets)
 	_, kappa := m.ADA.Feedback()
 	left := math.Log(p.ADA(stepMs+hour) / m.ADA.Start)
-	if want := pump * math.Pow(1-kappa*float64(stepMs)/float64(hour), 360); !near(left, want) {
-		t.Fatalf("pump %v left %v after an hour, want %v", pump, left, want)
+	if want := 0.5 * math.Pow(1-kappa*float64(stepMs)/float64(hour), 360); !near(left, want) {
+		t.Fatalf("shock 0.5 left %v after an hour, want %v", left, want)
+	}
+}
+
+// A standing net buy, the steady inflow of income bought in, is the
+// baseline the flow is measured against, so it does not ratchet the price:
+// with no noise and no fundamental, four hours of the same net buy every
+// step leave log price within 0.01 of where it started. Against raw flow
+// the same buying would lift it by impact*tanh(net/depth) every step.
+func TestBiasDoesNotRatchet(t *testing.T) {
+	m := quiet()
+	m.ADA.Kappa = new(float64)
+	p := New(seed(2), m)
+	for k := sched.Time(0); k < 4*360; k++ {
+		at := k * stepMs
+		p.Price().Advance(at, wallets)
+		p.Price().Fill(at, true, depth())
+		p.Price().Fill(at, false, depth()/2)
+	}
+	end := 4 * 360 * stepMs
+	p.Price().Advance(end, wallets)
+	if d := math.Log(p.ADA(end) / m.ADA.Start); math.Abs(d) > 0.01 {
+		t.Fatalf("a standing net buy moved log price %+.3f in 4h", d)
+	}
+}
+
+// A surge over the baseline moves the price: after an hour of standing
+// net buying, ten minutes of an extra depth of buying a step lift log price
+// by at least half of what the same excess would make against a baseline
+// that did not adapt at all.
+func TestSurgeMoves(t *testing.T) {
+	m := quiet()
+	m.ADA.Kappa = new(float64)
+	p := New(seed(2), m)
+	surge := sched.Time(360)
+	for k := sched.Time(0); k < surge+60; k++ {
+		at := k * stepMs
+		p.Price().Advance(at, wallets)
+		p.Price().Fill(at, true, depth()/2)
+		if k >= surge {
+			p.Price().Fill(at, true, depth())
+		}
+	}
+	before := p.ADA(surge * stepMs)
+	end := (surge + 60) * stepMs
+	p.Price().Advance(end, wallets)
+	impact, _ := m.ADA.Feedback()
+	if got, full := math.Log(p.ADA(end)/before), 60*impact*math.Tanh(1); got < full/2 {
+		t.Fatalf("surge lifted log price %.3f, want at least %.3f", got, full/2)
+	}
+}
+
+// The book's depth scales with the active wallets, so impact means the
+// same at any population: ten times the wallets trading ten times the
+// flow walk the same price.
+func TestDepthScalesWithWallets(t *testing.T) {
+	a, b := path(7), path(7)
+	for k := sched.Time(0); k < 600; k++ {
+		at := k * stepMs
+		a.Price().Advance(at, 200)
+		b.Price().Advance(at, 2000)
+		ada := float64(100 + k%13*70)
+		a.Price().Fill(at, k%3 != 0, ada)
+		b.Price().Fill(at, k%3 != 0, 10*ada)
+	}
+	end := 600 * stepMs
+	a.Price().Advance(end, 200)
+	b.Price().Advance(end, 2000)
+	if !near(math.Log(a.ADA(end)), math.Log(b.ADA(end))) {
+		t.Fatalf("200 wallets walk to %v, 2000 wallets trading ten times the flow to %v", a.ADA(end), b.ADA(end))
 	}
 }
 
 // Dip buying recovers a crash (models/specs/price-feedback Recovers): with
 // no fundamental, a population that buys in proportion to the drawdown
-// takes the price from a crash below a fifth of its start back above half its start within a few
-// run hours, on every seed, while the walk's noise runs on.
+// takes the price from a crash below a fifth of its start back above half
+// its start within six run hours, on every seed, while the walk's noise
+// runs on.
 func TestDipBuyingRecovers(t *testing.T) {
 	m := profile.DefaultMarkets()
 	m.ADA.Kappa = new(float64)
+	crash := 360 * stepMs
+	m.ADA.Shocks = []profile.Shock{{At: float64(crash) / 1000, Log: -3}}
 	for s := range uint64(8) {
 		p := New(seed(s), m)
-		for k := sched.Time(0); k < 400; k++ {
-			p.Price().Advance(k * stepMs)
-			p.Price().Fill(k*stepMs, false, 10*m.ADA.Depth)
+		for k := sched.Time(0); k <= 360; k++ {
+			p.Price().Advance(k*stepMs, wallets)
 		}
-		crash := 400 * stepMs
-		p.Price().Advance(crash)
 		start := p.ADA(crash)
 		if start > m.ADA.Start/5 {
 			t.Fatalf("seed %d: crash to %v, want below a fifth", s, start)
 		}
 
 		recovered := sched.Time(-1)
-		for k := sched.Time(400); k < 400+6*360; k++ {
+		for k := sched.Time(360); k < 360+6*360; k++ {
 			at := k * stepMs
-			p.Price().Advance(at)
+			p.Price().Advance(at, wallets)
 			if p.ADA(at) > m.ADA.Start/2 {
 				recovered = at
 				break
 			}
 			draw := max(0, -math.Log(p.ADA(at)/m.ADA.Start))
-			p.Price().Fill(at, true, m.ADA.Depth*draw)
+			p.Price().Fill(at, true, depth()*draw)
 		}
 		if recovered < 0 {
 			t.Fatalf("seed %d: no recovery from %v within 6h", s, start)
@@ -203,22 +283,25 @@ func TestDipBuyingRecovers(t *testing.T) {
 	}
 }
 
-// Under the defaults the pull keeps the walk in a band with no floor or
+// With no flow the pull alone keeps the walk in a band with no floor or
 // cap in the rules (models/specs/price-feedback Bounded): over a hundred
-// run hours with no flow, log price stays within 5 of the fundamental on
-// every seed, where the old walk lost Vol²/2 an hour.
+// run hours, log price stays within 5 of the fundamental on every seed,
+// where the old walk lost Vol²/2 an hour.
 func TestPriceStaysBounded(t *testing.T) {
 	m := profile.DefaultMarkets()
+	m.ADA.Kappa = ptr(0.5)
 	for s := range uint64(8) {
 		p := New(seed(s), m)
 		for at := sched.Time(0); at <= 100*hour; at += stepMs {
-			p.Price().Advance(at)
+			p.Price().Advance(at, wallets)
 			if d := math.Log(p.ADA(at) / m.ADA.Start); math.Abs(d) > 5 {
 				t.Fatalf("seed %d: log price %+.2f off the fundamental at %.1fh", s, d, float64(at)/float64(hour))
 			}
 		}
 	}
 }
+
+func ptr(v float64) *float64 { return &v }
 
 // A shock moves the exogenous walk at its step by its log size, and
 // nothing before it: the price at the shock's step is the unshocked one
@@ -229,8 +312,8 @@ func TestShockMovesItsStep(t *testing.T) {
 	m.ADA.Shocks = []profile.Shock{{At: float64(at+4_000) / 1000, Log: -0.693}}
 	a, b := New(seed(3), m), path(3)
 	for k := sched.Time(0); k <= 30; k++ {
-		a.Price().Advance(k * stepMs)
-		b.Price().Advance(k * stepMs)
+		a.Price().Advance(k*stepMs, wallets)
+		b.Price().Advance(k*stepMs, wallets)
 		if k < 30 && a.ADA(k*stepMs) != b.ADA(k*stepMs) {
 			t.Fatalf("step %d: shocked %v before its step, unshocked %v", k, a.ADA(k*stepMs), b.ADA(k*stepMs))
 		}

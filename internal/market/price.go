@@ -21,6 +21,9 @@ type State struct {
 	Buy float64 `json:"buy"`
 	// Sell is the ADA sold during Step.
 	Sell float64 `json:"sell"`
+	// Base is the baseline: the moving average of net flow over the steps
+	// before Step.
+	Base float64 `json:"base"`
 	// Recent is ln ADA/USD at the steps before Step, oldest first, as far
 	// back as the longest window reads.
 	Recent []float64 `json:"recent"`
@@ -37,7 +40,12 @@ type Move struct {
 	Buy float64
 	// Sell is the ADA sold in the step before.
 	Sell float64
-	// Impact is the log move the net flow made.
+	// Base is the baseline the step before's net flow was measured against,
+	// that flow averaged in.
+	Base float64
+	// Depth is the book's depth the step before's excess flow moved.
+	Depth float64
+	// Impact is the log move the excess flow made.
 	Impact float64
 	// Pull is the log move the fundamental's pull made.
 	Pull float64
@@ -46,27 +54,57 @@ type Move struct {
 // Price is ADA/USD as engine state, a Path's: the engine moves it
 // (Advance), adds the wallets' trades to it (Fill) and snapshots it (Save,
 // Load). Step k+1 is step k moved by the exogenous walk's step (curve), the
-// pull back to the fundamental and the impact of step k's net flow:
+// pull back to the fundamental and the impact of step k's excess flow:
 //
 //	ln P[k+1] = ln P[k] + (X[k+1] - X[k]) + kappa (ln F[k] - ln P[k]) dt
-//	            + impact tanh((buy[k] - sell[k]) / depth)
+//	            + impact tanh((flow[k] - base[k]) / depth[k])
+//	flow[k]   = buy[k] - sell[k]
+//	base[k]   = base[k-1] + a[k] (flow[k] - base[k-1]),  base[-1] = 0
+//	a[k]      = max(1/(k+1), 1 - exp(-dt/baseline))
+//	depth[k]  = walletDepth * active wallets
 //
 // with ln F[k] = ln start + trend k dt. Flow and depth are in ADA: an
 // order book's USD depth scales with the price, so USD flow over USD depth
 // is ADA flow over ADA depth, and a crash does not shrink the impact of the
-// dip buying that lifts it. A fill is quoted at its own step's price and
-// moves only the next one, so no order sees a price its own flow made. Steps the engine has not reached are forecasts, today's price moved
-// by the exogenous walk alone, and reading one changes nothing: a birth or
-// death hazard thins against them.
+// dip buying that lifts it.
+//
+// The baseline is why a standing net buy does not ratchet the price. The
+// population buys in more than it sells (income invested every month), so
+// against raw flow every step would lift it and only kappa would hold it
+// down; against the baseline that steady part moves nothing, and only flow
+// that departs from it does: a crash's dip-buying surge, a panic. Over
+// baseline seconds the baseline absorbs a departure that lasts, so it is a
+// high-pass filter: a step change of flow moves log price by about
+// impact/depth times the change times baseline/dt, then stops. In the
+// mean-field of lab/price.ipynb, with dip buyers adding D ADA a step per
+// unit of log gap, a crash's gap falls at rate c D + 1/baseline per hour
+// (c = impact n/depth, n steps an hour) to 1/(1 + c D baseline) of its
+// size, and kappa closes that rest. a[k] starts at 1/(k+1), the running
+// mean, so the first steps' flow is the baseline at once instead of
+// ratcheting the price while an average from zero catches up; the cost is
+// that a lone early trade weighs in the baseline like the whole steady
+// flow until the average fills.
+//
+// The depth is proportional to the active wallets because the flow is:
+// ten times the population trades about ten times the ADA, so the same
+// impact per wallet's flow holds at any scale. A fill is quoted at its own
+// step's price and moves only the next one, so no order sees a price its
+// own flow made. Steps the engine has not reached are forecasts, today's
+// price moved by the exogenous walk alone, and reading one changes
+// nothing: a birth or death hazard thins against them.
 type Price struct {
 	// c is the exogenous walk.
 	c *curve
-	// impact is the log move one depth of net flow makes, at most.
+	// impact is the log move one depth of excess flow makes, at most.
 	impact float64
 	// kappa is the pull to the fundamental per hour.
 	kappa float64
-	// depth is the ADA of net flow that moves log price by impact.
-	depth float64
+	// walletDepth is the ADA of excess flow per active wallet that moves
+	// log price by impact.
+	walletDepth float64
+	// alpha is the baseline's weight on a step's flow once the running mean
+	// has filled: 1 - exp(-dt/baseline).
+	alpha float64
 	// fund0 is the fundamental's log level at step zero.
 	fund0 float64
 	// trend is the fundamental's log drift per step.
@@ -82,14 +120,15 @@ func newPrice(c *curve) *Price {
 	impact, kappa := a.Feedback()
 	window := max(c.m.Births.Window, c.m.Deaths.Window)
 	return &Price{
-		c:      c,
-		impact: impact,
-		kappa:  kappa,
-		depth:  a.Depth,
-		fund0:  math.Log(a.Start),
-		trend:  a.Trend * c.dt,
-		keep:   int(math.Ceil(window/c.m.Step)) + 1,
-		s:      State{Log: math.Log(a.Start)},
+		c:           c,
+		impact:      impact,
+		kappa:       kappa,
+		walletDepth: a.WalletDepth,
+		alpha:       -math.Expm1(-c.m.Step / a.Baseline),
+		fund0:       math.Log(a.Start),
+		trend:       a.Trend * c.dt,
+		keep:        int(math.Ceil(window/c.m.Step)) + 1,
+		s:           State{Log: math.Log(a.Start)},
 	}
 }
 
@@ -117,42 +156,51 @@ func (p *Price) log(k int) float64 {
 }
 
 // Advance moves the price to the step t falls in, applying each step's
-// flow to the next, and returns the moves of the steps that had flow. The
-// engine advances to every event's time before it reads the market there.
-func (p *Price) Advance(t sched.Time) []Move {
+// flow to the next against a book as deep as wallets active wallets make
+// it, and returns the moves the flow made: those of every step with flow
+// or a baseline, so each step once a trade has set the baseline. The engine
+// advances to every event's time before it reads the market there.
+func (p *Price) Advance(t sched.Time, wallets int) []Move {
 	k := p.c.step0(t)
+	depth := p.walletDepth * float64(max(wallets, 1))
 	var out []Move
 	for p.s.Step < k {
-		if m, flowed := p.next(); flowed {
+		if m, moved := p.next(depth); moved {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-// next moves the price one step.
-func (p *Price) next() (Move, bool) {
+// next moves the price one step against a book depth ADA deep, and
+// reports whether flow could have moved it: a step with neither flow nor a
+// baseline has no excess.
+func (p *Price) next(depth float64) (Move, bool) {
 	s := &p.s
 	k := s.Step
 	pull := p.kappa * (p.fund0 + p.trend*float64(k) - s.Log) * p.c.dt
-	impact := p.impact * math.Tanh((s.Buy-s.Sell)/p.depth)
+	flow := s.Buy - s.Sell
+	base := s.Base + max(1/float64(k+1), p.alpha)*(flow-s.Base)
+	impact := p.impact * math.Tanh((flow-base)/depth)
 	walk := p.c.point(k+1).ada - p.c.point(k).ada
 	m := Move{
 		Step:   k + 1,
 		ADA:    math.Exp(s.Log + walk + pull + impact),
 		Buy:    s.Buy,
 		Sell:   s.Sell,
+		Base:   base,
+		Depth:  depth,
 		Impact: impact,
 		Pull:   pull,
 	}
-	flowed := s.Buy != 0 || s.Sell != 0
+	moved := flow != 0 || s.Base != 0
 
 	s.Recent = append(s.Recent, s.Log)
 	if len(s.Recent) > p.keep {
 		s.Recent = slices.Delete(s.Recent, 0, len(s.Recent)-p.keep)
 	}
-	s.Step, s.Log, s.Buy, s.Sell = k+1, s.Log+walk+pull+impact, 0, 0
-	return m, flowed
+	s.Step, s.Log, s.Buy, s.Sell, s.Base = k+1, s.Log+walk+pull+impact, 0, 0, base
+	return m, moved
 }
 
 // Fill adds a trade of ada at t, which the engine has advanced to, to the
@@ -177,6 +225,9 @@ func (p *Price) Save() State {
 func (p *Price) Load(s State) error {
 	if len(s.Recent) > p.keep || len(s.Recent) > s.Step || s.Step < 0 {
 		return fmt.Errorf("market: price state at step %d holds %d past steps, want at most %d", s.Step, len(s.Recent), min(p.keep, max(s.Step, 0)))
+	}
+	if math.IsNaN(s.Base) || math.IsInf(s.Base, 0) {
+		return fmt.Errorf("market: price state at step %d has baseline %v, want a finite flow", s.Step, s.Base)
 	}
 	s.Recent = slices.Clone(s.Recent)
 	p.s = s

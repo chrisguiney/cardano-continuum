@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
@@ -456,8 +457,10 @@ type quoteAt struct {
 }
 
 // replayQuotes rebuilds ADA/USD from the log alone, the seed's walk moved
-// by each Price record's flow, and requires every Quote record to quote
-// it: the log carries every input the endogenous price depends on.
+// by each Price record's flow against its depth, and requires every Quote
+// record to quote it: the log carries every input the endogenous price
+// depends on. A step without a record had neither flow nor a baseline, so
+// no depth moves it.
 func replayQuotes(t *testing.T, cfg Config, recs []eventlog.Record) []quoteAt {
 	t.Helper()
 	path := market.New(cfg.Seed, *cfg.Markets)
@@ -473,10 +476,11 @@ func replayQuotes(t *testing.T, cfg Config, recs []eventlog.Record) []quoteAt {
 				t.Fatal(err)
 			}
 			at := sched.Time(pr.Step-1) * step
-			px.Advance(at)
+			wallets := int(math.Round(pr.Depth / cfg.Markets.ADA.WalletDepth))
+			px.Advance(at, wallets)
 			px.Fill(at, true, pr.Buy)
 			px.Fill(at, false, pr.Sell)
-			if px.Advance(at + step); path.ADA(at+step) != pr.ADA {
+			if px.Advance(at+step, wallets); path.ADA(at+step) != pr.ADA {
 				t.Fatalf("price record %+v, replayed %v", pr, path.ADA(at+step))
 			}
 		case KindQuote:
@@ -484,7 +488,7 @@ func replayQuotes(t *testing.T, cfg Config, recs []eventlog.Record) []quoteAt {
 			if err := eventlog.Decode(rec.Body, &q); err != nil {
 				t.Fatal(err)
 			}
-			if px.Advance(rec.At); q.ADA != path.ADA(rec.At) {
+			if px.Advance(rec.At, 1); q.ADA != path.ADA(rec.At) {
 				t.Fatalf("quote at %d: ADA %v, replayed %v", rec.At, q.ADA, path.ADA(rec.At))
 			}
 			out = append(out, quoteAt{Quote: q, at: rec.At})

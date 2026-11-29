@@ -5,6 +5,7 @@ import (
 
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/market"
+	"github.com/chrisguiney/cardano-continuum/internal/population"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
 )
@@ -15,6 +16,8 @@ import (
 type Price struct {
 	// px is the market's price; nil when off.
 	px *market.Price
+	// r is the roster whose active wallets set the book's depth.
+	r *Roster
 	// emit logs the Price records.
 	emit Emitter
 }
@@ -25,24 +28,29 @@ func newPrice(m *Market, emit Emitter) *Price {
 	}
 	return &Price{
 		px:   m.path.Price(),
+		r:    m.r,
 		emit: emit,
 	}
 }
 
 // Advance moves ADA/USD to at's step, logging a Price record for each
-// step a trade moved. The engine calls it before every event, so whatever
-// reads the market at at reads the price quoted for at's step.
+// step a trade moved; the book is as deep as the active wallets make it
+// now. The engine calls it before every event, so whatever reads the market
+// at at reads the price quoted for at's step.
 func (p *Price) Advance(at sched.Time) {
 	if p.px == nil {
 		return
 	}
 
-	for _, mv := range p.px.Advance(at) {
+	wallets := p.r.census.Count(profile.Wallet, population.Active)
+	for _, mv := range p.px.Advance(at, wallets) {
 		p.emit.Emit(at, wire.KindPrice, 0, wire.Price{
 			Step:   mv.Step,
 			ADA:    mv.ADA,
 			Buy:    mv.Buy,
 			Sell:   mv.Sell,
+			Base:   mv.Base,
+			Depth:  mv.Depth,
 			Impact: mv.Impact,
 			Pull:   mv.Pull,
 		})

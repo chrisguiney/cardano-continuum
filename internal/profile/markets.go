@@ -45,14 +45,16 @@ type Markets struct {
 // jumps, plus the feedback of the wallets' own trades. Per step of dt
 // hours, log rate moves by
 //
-//	(Drift*regime + Kappa*(ln F - ln P)) dt + Vol √dt z + jumps + Impact*tanh(flow/Depth)
+//	(Drift*regime + Kappa*(ln F - ln P)) dt + Vol √dt z + jumps
+//	    + Impact*tanh((flow - base) / (WalletDepth*wallets))
 //
 // where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
 // jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, F is
-// the fundamental (Start trending at Trend per hour) and flow is the ADA
-// the wallets bought less what they sold in the step before. Flow and
-// Depth are in ADA: a book's USD depth scales with the price, so this is
-// USD flow over a USD depth that moves with the price. There
+// the fundamental (Start trending at Trend per hour), flow is the ADA the
+// wallets bought less what they sold in the step before, base is flow's
+// moving average over Baseline seconds and wallets is the active wallets.
+// Flow and depth are in ADA: a book's USD depth scales with the price, so
+// this is USD flow over a USD depth that moves with the price. There
 // is no -Vol²/2 term: ln P, not P, is driftless without regime and flow, so
 // the median price holds its level instead of decaying at Vol²/2 an hour.
 // internal/market implements it; lab/price.ipynb derives its dynamics.
@@ -71,10 +73,17 @@ type ADAPath struct {
 	JumpMean float64 `yaml:"jump_mean"`
 	// JumpSD is a jump's log size spread.
 	JumpSD float64 `yaml:"jump_sd"`
-	// Depth is the ADA of one step's net flow that moves log rate by
-	// Impact. Flow saturates through tanh, so no step moves it by more than
-	// Impact. Scale it with the population's trade volume.
-	Depth float64 `yaml:"depth"`
+	// WalletDepth is the ADA of one step's net flow per active wallet that
+	// moves log rate by Impact: the book is WalletDepth times the active
+	// wallets deep, so a population ten times the size, trading ten times
+	// the flow, moves the price alike. Flow saturates through tanh, so no
+	// step moves it by more than Impact.
+	WalletDepth float64 `yaml:"wallet_depth"`
+	// Baseline is the seconds over which the standing net flow is averaged
+	// (the time constant of its moving average): only flow above or below
+	// it moves the price, so a steady inflow, such as income bought in
+	// every month, does not ratchet it, while a surge of dip buying does.
+	Baseline float64 `yaml:"baseline"`
 	// Impact is the log move one Depth of net buying makes; 0 leaves the
 	// path exogenous. Nil takes the default, so 0 can be set.
 	Impact *float64 `yaml:"impact"`
@@ -210,9 +219,10 @@ const ada = 1_000_000
 // crash's dip buying recovers it within run hours; lab/price.ipynb derives
 // the half-life they give.
 const (
-	defaultDepth  = 2000
-	defaultImpact = 0.01
-	defaultKappa  = 0.5
+	defaultWalletDepth = 10
+	defaultBaseline    = 14400
+	defaultImpact      = 0.01
+	defaultKappa       = 0.5
 )
 
 func ptr(v float64) *float64 { return &v }
@@ -232,15 +242,16 @@ func DefaultMarkets() Markets {
 	return Markets{
 		Step: 10, QuoteEvery: 60,
 		ADA: ADAPath{
-			Start:      snap.ADA.USD,
-			Vol:        0.8,
-			Drift:      0.4,
-			RegimeRate: 2,
-			JumpRate:   3,
-			JumpSD:     0.08,
-			Depth:      defaultDepth,
-			Impact:     ptr(defaultImpact),
-			Kappa:      ptr(defaultKappa),
+			Start:       snap.ADA.USD,
+			Vol:         0.8,
+			Drift:       0.4,
+			RegimeRate:  2,
+			JumpRate:    3,
+			JumpSD:      0.08,
+			WalletDepth: defaultWalletDepth,
+			Baseline:    defaultBaseline,
+			Impact:      ptr(defaultImpact),
+			Kappa:       ptr(defaultKappa),
 		},
 		FX:         FXPath{Vol: 0.02, Reversion: 1, DriftScale: 0.2},
 		Currencies: cs,
@@ -289,7 +300,8 @@ func (m Markets) fill() Markets {
 	or(&m.ADA.JumpRate, d.ADA.JumpRate)
 	or(&m.ADA.JumpMean, d.ADA.JumpMean)
 	or(&m.ADA.JumpSD, d.ADA.JumpSD)
-	or(&m.ADA.Depth, d.ADA.Depth)
+	or(&m.ADA.WalletDepth, d.ADA.WalletDepth)
+	or(&m.ADA.Baseline, d.ADA.Baseline)
 	if m.ADA.Impact == nil {
 		m.ADA.Impact = d.ADA.Impact
 	}
@@ -334,7 +346,7 @@ func (m Markets) validate() error {
 	}{
 		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.vol", m.ADA.Vol},
 		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
-		{"ada.depth", m.ADA.Depth}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
+		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.baseline", m.ADA.Baseline}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
 		{"venue.loyalty", m.Venue.Loyalty}, {"venue.noise", m.Venue.Noise}, {"births.window", m.Births.Window},
 		{"births.min", m.Births.Min},
@@ -355,8 +367,8 @@ func (m Markets) validate() error {
 		}
 	}
 
-	if !(m.ADA.Depth > 0) {
-		return fieldErr("markets.ada.depth", "must be > 0, got %s", ff(m.ADA.Depth))
+	if !(m.ADA.WalletDepth > 0) || !(m.ADA.Baseline > 0) {
+		return fieldErr("markets.ada", "need wallet_depth > 0 and baseline > 0, got %s and %s", ff(m.ADA.WalletDepth), ff(m.ADA.Baseline))
 	}
 	if !(m.Extra >= 0 && m.Extra < 1) {
 		return fieldErr("markets.extra", "must be in [0, 1), got %s", ff(m.Extra))

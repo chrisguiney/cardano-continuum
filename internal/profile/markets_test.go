@@ -106,7 +106,9 @@ func TestMarketsRejects(t *testing.T) {
 		"currency revert":  "  currencies: [{code: USD, share: 1, usd: 1, reversion: -1}]\n",
 		"currency drift":   "  currencies: [{code: USD, share: 1, usd: 1, drift: .nan}]\n",
 		"drift scale":      "  fx: {drift_scale: -1}\n",
-		"depth":            "  ada: {depth: -1}\n",
+		"depth":            "  ada: {wallet_depth: -1}\n",
+		"old depth":        "  ada: {depth: 2000}\n",
+		"baseline":         "  ada: {baseline: -1}\n",
 		"impact":           "  ada: {impact: -0.1}\n",
 		"kappa":            "  ada: {kappa: .inf}\n",
 		"trend":            "  ada: {trend: .nan}\n",
@@ -263,8 +265,8 @@ func TestFXOfFallsBack(t *testing.T) {
 // zero kappa a price with no fundamental.
 func TestMarketsFeedbackDefaults(t *testing.T) {
 	d := DefaultMarkets().ADA
-	if d.Depth <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
-		t.Fatalf("defaults %+v: want depth, impact and kappa positive, symmetric jumps", d)
+	if d.WalletDepth <= 0 || d.Baseline <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
+		t.Fatalf("defaults %+v: want wallet depth, baseline, impact and kappa positive, symmetric jumps", d)
 	}
 
 	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {impact: 0, kappa: 0, trend: 0.1}\n"))
@@ -272,7 +274,7 @@ func TestMarketsFeedbackDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := f.Markets.ADA
-	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.Depth != d.Depth {
-		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth defaulted", a)
+	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.WalletDepth != d.WalletDepth || a.Baseline != d.Baseline {
+		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth and baseline defaulted", a)
 	}
 }
