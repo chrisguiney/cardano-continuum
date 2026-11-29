@@ -109,6 +109,7 @@ func TestMarketsRejects(t *testing.T) {
 		"depth":            "  ada: {wallet_depth: -1}\n",
 		"old depth":        "  ada: {depth: 2000}\n",
 		"baseline":         "  ada: {baseline: -1}\n",
+		"average":          "  ada: {average: -1}\n",
 		"impact":           "  ada: {impact: -0.1}\n",
 		"kappa":            "  ada: {kappa: .inf}\n",
 		"trend":            "  ada: {trend: .nan}\n",
@@ -265,7 +266,7 @@ func TestFXOfFallsBack(t *testing.T) {
 // zero kappa a price with no fundamental.
 func TestMarketsFeedbackDefaults(t *testing.T) {
 	d := DefaultMarkets().ADA
-	if d.WalletDepth <= 0 || d.Baseline <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
+	if d.WalletDepth <= 0 || d.Baseline <= 0 || d.Average <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
 		t.Fatalf("defaults %+v: want wallet depth, baseline, impact and kappa positive, symmetric jumps", d)
 	}
 

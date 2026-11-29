@@ -84,6 +84,9 @@ type ADAPath struct {
 	// it moves the price, so a steady inflow, such as income bought in
 	// every month, does not ratchet it, while a surge of dip buying does.
 	Baseline float64 `yaml:"baseline"`
+	// Average is the seconds over which ADA/USD's moving average is taken:
+	// the level a dip buyer compares the price to (market Path.Dip).
+	Average float64 `yaml:"average"`
 	// Impact is the log move one Depth of net buying makes; 0 leaves the
 	// path exogenous. Nil takes the default, so 0 can be set.
 	Impact *float64 `yaml:"impact"`
@@ -214,15 +217,18 @@ type DeathResponse struct {
 
 const ada = 1_000_000
 
-// The price feedback's defaults (ADAPath), synthetic, not fitted: sized so
-// the default population's busiest steps move ADA by a few percent and a
-// crash's dip buying recovers it within run hours; lab/price.ipynb derives
-// the half-life they give.
+// The price feedback's defaults (ADAPath), synthetic, not fitted: impact
+// over wallet depth sized so the default population's dip buying, not the
+// weak kappa, closes most of a crash within run hours, with the impact
+// high enough that a step saturates only past a whale's order;
+// lab/price.ipynb derives the half-life they give and lists the measured
+// ones.
 const (
-	defaultWalletDepth = 10
-	defaultBaseline    = 14400
-	defaultImpact      = 0.01
-	defaultKappa       = 0.5
+	defaultWalletDepth = 40
+	defaultBaseline    = 7200
+	defaultAverage     = 7200
+	defaultImpact      = 0.2
+	defaultKappa       = 0.1
 )
 
 func ptr(v float64) *float64 { return &v }
@@ -250,6 +256,7 @@ func DefaultMarkets() Markets {
 			JumpSD:      0.08,
 			WalletDepth: defaultWalletDepth,
 			Baseline:    defaultBaseline,
+			Average:     defaultAverage,
 			Impact:      ptr(defaultImpact),
 			Kappa:       ptr(defaultKappa),
 		},
@@ -302,6 +309,7 @@ func (m Markets) fill() Markets {
 	or(&m.ADA.JumpSD, d.ADA.JumpSD)
 	or(&m.ADA.WalletDepth, d.ADA.WalletDepth)
 	or(&m.ADA.Baseline, d.ADA.Baseline)
+	or(&m.ADA.Average, d.ADA.Average)
 	if m.ADA.Impact == nil {
 		m.ADA.Impact = d.ADA.Impact
 	}
@@ -346,7 +354,7 @@ func (m Markets) validate() error {
 	}{
 		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.vol", m.ADA.Vol},
 		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
-		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.baseline", m.ADA.Baseline}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
+		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.baseline", m.ADA.Baseline}, {"ada.average", m.ADA.Average}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
 		{"venue.loyalty", m.Venue.Loyalty}, {"venue.noise", m.Venue.Noise}, {"births.window", m.Births.Window},
 		{"births.min", m.Births.Min},
@@ -367,8 +375,8 @@ func (m Markets) validate() error {
 		}
 	}
 
-	if !(m.ADA.WalletDepth > 0) || !(m.ADA.Baseline > 0) {
-		return fieldErr("markets.ada", "need wallet_depth > 0 and baseline > 0, got %s and %s", ff(m.ADA.WalletDepth), ff(m.ADA.Baseline))
+	if !(m.ADA.WalletDepth > 0) || !(m.ADA.Baseline > 0) || !(m.ADA.Average > 0) {
+		return fieldErr("markets.ada", "need wallet_depth, baseline and average > 0, got %s, %s and %s", ff(m.ADA.WalletDepth), ff(m.ADA.Baseline), ff(m.ADA.Average))
 	}
 	if !(m.Extra >= 0 && m.Extra < 1) {
 		return fieldErr("markets.extra", "must be in [0, 1), got %s", ff(m.Extra))

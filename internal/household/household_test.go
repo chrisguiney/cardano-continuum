@@ -44,8 +44,12 @@ func TestDrawConvertsUSDToCents(t *testing.T) {
 		t.Fatalf("income %d at 0.5 USD/unit vs %d at 1", b.Income, usd.Income)
 	}
 
-	if b.Steps != 2 || b.Style != DCA {
-		t.Fatalf("steps %d style %s, want 2 dca", b.Steps, b.Style)
+	if b.Steps != 2 || b.Style != Dip {
+		t.Fatalf("steps %d style %s, want 2, and a holder buying the dips", b.Steps, b.Style)
+	}
+
+	if p, _ := Draw(tier, d.Invest, "yield", 1, stream(1)); p.Style != DCA {
+		t.Fatalf("yield style %s, want dca", p.Style)
 	}
 
 	if p, _ := Draw(tier, d.Invest, "profit", 1, stream(1)); p.Style != Momentum {
@@ -100,25 +104,29 @@ func TestTranche(t *testing.T) {
 	t.Parallel()
 	b := budget()
 	s := State{Disposable: 100_000, Bills: 200_000}
-	if got := Tranche(b, s, 10_000_000, 0); got != 5_000 {
+	if got := Tranche(b, s, 10_000_000, Signal{}); got != 5_000 {
 		t.Fatalf("dca tranche %d, want 0.2 * 100000 / 4 = 5000", got)
 	}
 
-	if got := Tranche(b, s, 203_000, 0); got != 3_000 {
+	if got := Tranche(b, s, 203_000, Signal{}); got != 3_000 {
 		t.Fatalf("tranche %d, want what is above the buffer, 3000", got)
 	}
 
-	if got := Tranche(b, s, 150_000, 0); got != 0 {
+	if got := Tranche(b, s, 150_000, Signal{}); got != 0 {
 		t.Fatalf("tranche %d inside the buffer, want 0", got)
 	}
 
 	b.Style = Dip
-	if fall, rise := Tranche(b, s, 10_000_000, -0.2), Tranche(b, s, 10_000_000, 0.2); fall <= 5_000 || rise >= 5_000 {
-		t.Fatalf("dip buys %d in a fall and %d in a rise", fall, rise)
+	under, over := Tranche(b, s, 10_000_000, Signal{Dip: -0.2}), Tranche(b, s, 10_000_000, Signal{Dip: 0.2})
+	if under <= 5_000 || over >= 5_000 {
+		t.Fatalf("dip buys %d under the average and %d over it", under, over)
+	}
+	if got := Tranche(b, s, 10_000_000, Signal{Trend: -0.3}); got != 5_000 {
+		t.Fatalf("dip buys %d at the average after a fall, want 5000: it leans on the average, not the trend", got)
 	}
 
 	b.Style = Momentum
-	if fall, rise := Tranche(b, s, 10_000_000, -0.2), Tranche(b, s, 10_000_000, 0.2); fall >= 5_000 || rise <= 5_000 {
+	if fall, rise := Tranche(b, s, 10_000_000, Signal{Trend: -0.2}), Tranche(b, s, 10_000_000, Signal{Trend: 0.2}); fall >= 5_000 || rise <= 5_000 {
 		t.Fatalf("momentum buys %d in a fall and %d in a rise", fall, rise)
 	}
 }
@@ -147,22 +155,46 @@ func TestAccrue(t *testing.T) {
 	t.Parallel()
 	b := budget()
 	s := State{Disposable: 100_000, Bills: 200_000}
-	buy, left := Accrue(b, s, 0, 10_000_000, 12_000, 0)
+	buy, left := Accrue(b, s, 0, 10_000_000, 12_000, Signal{})
 	if buy != 0 || left != 5_000 {
 		t.Fatalf("first step buys %d, keeps %d; want 0 and 5000 put aside", buy, left)
 	}
 
-	buy, left = Accrue(b, s, 10_000, 10_000_000, 12_000, 0)
+	buy, left = Accrue(b, s, 10_000, 10_000_000, 12_000, Signal{})
 	if buy != 15_000 || left != 0 {
 		t.Fatalf("third step buys %d, keeps %d; want all 15000", buy, left)
 	}
 
-	buy, left = Accrue(b, s, 10_000, 213_000, 12_000, 0)
+	buy, left = Accrue(b, s, 10_000, 213_000, 12_000, Signal{})
 	if buy != 13_000 || left != 2_000 {
 		t.Fatalf("buys %d keeps %d; want the 13000 above the buffer, 2000 kept", buy, left)
 	}
 
-	if _, left = Accrue(b, s, 1_000_000, 0, 12_000, 0); left != 20_000 {
+	if _, left = Accrue(b, s, 1_000_000, 0, 12_000, Signal{}); left != 20_000 {
 		t.Fatalf("put aside %d, want it capped at a month's 20000", left)
+	}
+}
+
+// A dip buyer keeps savings for dips: under the average it may spend past
+// a month's investment, as far as its style's scale, from fiat above the
+// buffer; at or over the average a month stays the limit.
+func TestAccrueDipSpendsSavings(t *testing.T) {
+	t.Parallel()
+	b := budget()
+	b.Style = Dip
+	s := State{Disposable: 100_000, Bills: 200_000}
+	month := int64(b.Share * float64(s.Disposable))
+	buy, _ := Accrue(b, s, 1_000_000, 10_000_000, 12_000, Signal{Dip: -0.5})
+	if buy <= month {
+		t.Fatalf("dip buyer buys %d under the average, want more than a month's %d", buy, month)
+	}
+
+	if buy, _ = Accrue(b, s, 1_000_000, 10_000_000, 12_000, Signal{}); buy != month {
+		t.Fatalf("dip buyer buys %d at the average, want a month's %d", buy, month)
+	}
+
+	b.Style = Momentum
+	if buy, _ = Accrue(b, s, 1_000_000, 10_000_000, 12_000, Signal{Trend: 0.5}); buy != month {
+		t.Fatalf("momentum buyer buys %d in a rally, want at most a month's %d", buy, month)
 	}
 }

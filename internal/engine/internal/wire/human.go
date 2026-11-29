@@ -63,7 +63,8 @@ type Employment struct {
 // Invested is the body of an Invested decision: a human's purchase of ADA
 // from its income into one of its wallets, recorded once the buy Intent is
 // submitted; once settled it has a Traded record. Trend is the market's log
-// return the style read.
+// return a Momentum style reads and Dip ADA's log price less its moving
+// average, which a Dip style reads.
 type Invested struct {
 	Intent uint64  `json:"intent"`
 	Human  uint64  `json:"human"`
@@ -71,6 +72,7 @@ type Invested struct {
 	Cents  int64   `json:"cents"`
 	Style  string  `json:"style"`
 	Trend  float64 `json:"trend"`
+	Dip    float64 `json:"dip"`
 }
 
 // HumanLeft is the body of a HumanLeft decision: a human with no wallet

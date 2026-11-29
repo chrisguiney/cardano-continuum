@@ -116,8 +116,8 @@ type Effect struct {
 	// Move, when not zero, is a savings wallet whose ADA moves to From
 	// first, because From holds too little to sell.
 	Move population.ActorID
-	// Trend is the market's log return the purchase's style read.
-	Trend float64
+	// Signal is the market as the purchase's style read it.
+	Signal household.Signal
 }
 
 // Step runs human id's money step at at: a payday and the month's bills
@@ -142,9 +142,12 @@ func (mo *Money) Step(at sched.Time, id population.HumanID, least uint64) Effect
 		eff = mo.month(at, h, k)
 	}
 
-	eff.Trend = mo.pp.m.path.Trend(h.Trader.Primary, at)
+	eff.Signal = household.Signal{
+		Trend: mo.pp.m.path.Trend(h.Trader.Primary, at),
+		Dip:   mo.pp.m.path.Dip(at),
+	}
 	floor := household.Hold(least, mo.pp.m.path.Mid(h.Trader.Primary, at))
-	eff.Buy, pu.Carry = household.Accrue(pu.Budget, pu.State, pu.Carry, mo.Available(h), floor, eff.Trend)
+	eff.Buy, pu.Carry = household.Accrue(pu.Budget, pu.State, pu.Carry, mo.Available(h), floor, eff.Signal)
 	if eff.Buy > 0 {
 		eff.Into = mo.wallet(h, population.Savings, population.Spending, population.Trading, population.General)
 	}

@@ -18,6 +18,9 @@ type Position struct {
 	// Trend is the log change of ADA in the currency over the market's
 	// window: positive is a rally.
 	Trend float64 `json:"trend"`
+	// Dip is ADA's log price less its moving average (market Path.Dip):
+	// negative under it.
+	Dip float64 `json:"dip"`
 	// Dry is true when no exchange has ADA free to pay a buy out, so the
 	// wallet cannot buy now.
 	Dry bool `json:"dry,omitempty"`
@@ -36,11 +39,13 @@ type Trading interface {
 
 // Trade scores against idle's 1. A wallet buys and sells now and then,
 // about as often as a holder pays; the trend over the market window scales
-// its buying (rallies draw buyers), a gain past takeGain draws profit
-// taking, and a loss past LossGain is where traits split sellers from
-// holders: the sale grows with loss aversion, impatience and the depth of
-// the loss, while a hodl wallet holds for the recovery and buys the dip:
-// under water its buying scales by exp(-trendGain * gain) instead, up to
+// a trader's buying (rallies draw buyers), while a hodl wallet's buying
+// scales by exp(-trendGain * dip) against ADA's moving average instead
+// (more under it, less over it). A gain past takeGain draws profit taking,
+// and a loss past LossGain is where traits split sellers from holders: the
+// sale grows with loss aversion, impatience and the depth of the loss,
+// while a hodl wallet holds for the recovery and buys the dip: under water
+// its buying scales by exp(-trendGain * gain) when that is more, up to
 // trendCeil, so holders are the flow that lifts a crashed price.
 const (
 	buyScore   = 0.02
@@ -77,6 +82,11 @@ func trade(a population.Actor, v View, bal purse, hodl bool) []Score {
 	pull := min(trendCeil, max(trendFloor, math.Exp(trendGain*finite0(pos.Trend))))
 	buy := Score{Kind: profile.IntentBuyADA, Value: buyScore * pull,
 		Why: fmt.Sprintf("ADA %+.1f%% in %s over the window: buys at %.2fx", 100*pos.Trend, pos.Currency, pull)}
+	if hodl {
+		pull = min(trendCeil, max(trendFloor, math.Exp(-trendGain*finite0(pos.Dip))))
+		buy.Value = buyScore * pull
+		buy.Why = fmt.Sprintf("ADA %+.1f%% against its average: hodl, buys at %.2fx", 100*pos.Dip, pull)
+	}
 	if dip := min(trendCeil, math.Exp(-trendGain*finite0(pos.Gain))); hodl && pos.Gain < 0 && dip > pull {
 		buy.Value = buyScore * dip
 		buy.Why = fmt.Sprintf("down %.0f%% on cost in %s: hodl, buys the dip at %.2fx", -100*pos.Gain, pos.Currency, dip)

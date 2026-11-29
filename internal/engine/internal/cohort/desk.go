@@ -33,6 +33,7 @@ func (d *Desk) Position(id population.ActorID, t sched.Time) (agenda.Position, b
 		Currency: d.m.Code(tr.Primary),
 		Gain:     d.m.path.Mid(tr.Primary, t)/tr.Basis - 1,
 		Trend:    d.m.path.Trend(tr.Primary, t),
+		Dip:      d.m.path.Dip(t),
 	}, true
 }
 

@@ -10,8 +10,9 @@ import (
 // Style is how a human times its purchases.
 type Style string
 
-// Investment styles. DCA buys a fixed share; Dip buys more after a fall
-// and less after a rise; Momentum the reverse.
+// Investment styles. DCA buys a fixed share; Dip buys more while ADA is
+// under its moving average and less while it is over; Momentum buys more
+// after a rise and less after a fall.
 const (
 	DCA      Style = "dca"
 	Dip      Style = "dip"
@@ -21,9 +22,13 @@ const (
 // Styles lists every investment style, sorted.
 func Styles() []Style { return []Style{DCA, Dip, Momentum} }
 
-// styles is the style each motivation invests with: holders and stakers
-// average in, traders chase the trend, dapp users buy the dips.
+// styles is the style each motivation invests with: holders and dapp users
+// buy the dips, traders chase the trend, stakers and the rest average in.
+// Holders are most of a default population, so their dip buying is the
+// flow that lifts a crashed price (internal/market Price) and outweighs the
+// traders' momentum.
 var styles = map[profile.AgendaName]Style{
+	"hodl":        Dip,
 	"profit":      Momentum,
 	"opportunist": Momentum,
 	"dapp":        Dip,
@@ -42,9 +47,13 @@ const (
 	// noise is the spread of a month's pay and bills around their means:
 	// each is scaled by a uniform draw in [1-noise/2, 1+noise/2].
 	noise = 0.1
-	// trendGain and the clamp shape Dip and Momentum: exp(±trendGain *
-	// trend), within [minScale, maxScale].
+	// trendGain and the clamp shape Momentum, exp(trendGain * trend), and
+	// dipGain and the clamp Dip, exp(-dipGain * dip), each within
+	// [minScale, maxScale]. Dip leans twice as hard as Momentum: with ADA
+	// 20% under its average a dip buyer buys about three times its share,
+	// so dip buying outweighs the traders' chase in a default population.
 	trendGain = 3
+	dipGain   = 6
 	minScale  = 0.25
 	maxScale  = 4
 	// centsPerUnit is the cents in a unit of any currency.
@@ -153,32 +162,57 @@ func Month(b Budget, s State, available int64, r *rand.Rand) Monthly {
 
 func jitter(r *rand.Rand) float64 { return 1 + noise*(r.Float64()-0.5) }
 
-// Tranche is the cents one step invests: the share of last month's
-// disposable income over the month's steps, scaled by the style for the
-// trend (the market's log return over its window), and never more than
-// the available fiat above the buffer of bills. It draws nothing.
-func Tranche(b Budget, s State, available int64, trend float64) int64 {
-	scale := 1.0
-	switch b.Style {
-	case Dip:
-		scale = min(max(math.Exp(-trendGain*trend), minScale), maxScale)
-	case Momentum:
-		scale = min(max(math.Exp(trendGain*trend), minScale), maxScale)
-	}
+// Signal is the market as a purchase's style reads it, in the human's
+// primary currency.
+type Signal struct {
+	// Trend is ADA's log return over the market's window; Momentum reads it.
+	Trend float64
+	// Dip is ADA's log price less its moving average (market Path.Dip):
+	// negative under it. Dip reads it.
+	Dip float64
+}
 
-	want := int64(b.Share * float64(s.Disposable) / float64(b.Steps) * scale)
+// Tranche is the cents one step invests: the share of last month's
+// disposable income over the month's steps, scaled by the style for sig,
+// and never more than the available fiat above the buffer of bills. It
+// draws nothing.
+//
+// Dip leans on the moving average, not the trend, because a trend over
+// the market's short window forgets a crash once the window has passed
+// while the price is still down: the average keeps a dip buyer buying
+// until the price is back or the average has caught up with it.
+func Tranche(b Budget, s State, available int64, sig Signal) int64 {
+	want := int64(b.Share * float64(s.Disposable) / float64(b.Steps) * scale(b.Style, sig))
 	room := available - int64(math.Ceil(b.Buffer*float64(s.Bills)))
 	return max(min(want, room), 0)
+}
+
+// scale is the factor style puts on a tranche for sig.
+func scale(style Style, sig Signal) float64 {
+	switch style {
+	case Dip:
+		return min(max(math.Exp(-dipGain*sig.Dip), minScale), maxScale)
+	case Momentum:
+		return min(max(math.Exp(trendGain*sig.Trend), minScale), maxScale)
+	}
+	return 1
 }
 
 // Accrue adds a step's tranche to what the human has put aside (carry)
 // and says how much to buy now: what is put aside, within the available
 // fiat above the buffer, once it reaches least cents (the smallest trade
 // worth making). The rest stays put aside, at most one month's investment,
-// so a human short of its buffer for months does not build up a hoard.
-func Accrue(b Budget, s State, carry, available, least int64, trend float64) (buy, left int64) {
+// so a human short of its buffer for months does not build up a hoard. A
+// Dip human under the average may put aside its style's scale of months:
+// it buys a dip from its savings, which is what lets dip buying outweigh
+// a month's worth of momentum.
+func Accrue(b Budget, s State, carry, available, least int64, sig Signal) (buy, left int64) {
 	month := int64(b.Share * float64(s.Disposable))
-	carry = min(carry+Tranche(b, s, math.MaxInt64, trend), max(month, 0))
+	limit := month
+	if b.Style == Dip {
+		limit = int64(float64(month) * max(1, scale(b.Style, sig)))
+	}
+	carry = min(carry+Tranche(b, s, math.MaxInt64, sig), max(limit, 0))
 	room := available - int64(math.Ceil(b.Buffer*float64(s.Bills)))
 	buy = max(min(carry, room), 0)
 	if buy < least || buy == 0 {

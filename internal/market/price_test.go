@@ -22,8 +22,8 @@ func depth() float64 { return wallets * profile.DefaultMarkets().ADA.WalletDepth
 // A fill of ada moves the next step's price by impact*tanh(excess/depth),
 // never the price of the step it was quoted in: the price that fills an
 // order is the one quoted for its step (models/specs/price-feedback
-// NoLookAhead). Step 2's flow is the third the baseline sees, so it
-// averages it in at a third and two thirds of the buy are excess.
+// NoLookAhead). The baseline averages the buy in at alpha, so 1 - alpha
+// of it is excess.
 func TestFillMovesOnlyTheNextStep(t *testing.T) {
 	a, b := path(1), path(1)
 	at := 2*stepMs + 5_000
@@ -39,13 +39,15 @@ func TestFillMovesOnlyTheNextStep(t *testing.T) {
 	next := 3 * stepMs
 	moves := a.Price().Advance(next, wallets)
 	b.Price().Advance(next, wallets)
-	impact, _ := profile.DefaultMarkets().ADA.Feedback()
-	want := impact * math.Tanh(2.0/3)
+	ada := profile.DefaultMarkets().ADA
+	impact, _ := ada.Feedback()
+	alpha := -math.Expm1(-profile.DefaultMarkets().Step / ada.Baseline)
+	want := impact * math.Tanh(1-alpha)
 	if got := math.Log(a.ADA(next) / b.ADA(next)); !near(got, want) {
 		t.Fatalf("buy of one depth moved log price %v, want %v", got, want)
 	}
 
-	if len(moves) != 1 || moves[0].Step != 3 || moves[0].Buy != depth() || !near(moves[0].Base, depth()/3) || moves[0].Depth != depth() || moves[0].Sell != 0 || !near(moves[0].Impact, want) || moves[0].ADA != a.ADA(next) {
+	if len(moves) != 1 || moves[0].Step != 3 || moves[0].Buy != depth() || !near(moves[0].Base, alpha*depth()) || moves[0].Depth != depth() || moves[0].Sell != 0 || !near(moves[0].Impact, want) || moves[0].ADA != a.ADA(next) {
 		t.Fatalf("moves %+v, want one to step 3 with the buy", moves)
 	}
 }
@@ -140,7 +142,7 @@ func TestSaveLoadContinues(t *testing.T) {
 	for k := sched.Time(300); k < 600; k++ {
 		fill(a, k)
 		fill(b, k)
-		if at := k * stepMs; a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) {
+		if at := k * stepMs; a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) || a.Dip(at) != b.Dip(at) {
 			t.Fatalf("step %d: loaded path %v, original %v", k, b.ADA(at), a.ADA(at))
 		}
 	}
@@ -179,23 +181,30 @@ func TestKappaPullsToFundamental(t *testing.T) {
 
 // A standing net buy, the steady inflow of income bought in, is the
 // baseline the flow is measured against, so it does not ratchet the price:
-// with no noise and no fundamental, four hours of the same net buy every
-// step leave log price within 0.01 of where it started. Against raw flow
-// the same buying would lift it by impact*tanh(net/depth) every step.
+// with no noise and no fundamental, once the baseline has caught up (twelve
+// of its time constants) another two of the same net buy every step move
+// log price by less than 0.01, where against raw flow they would lift it by
+// impact*tanh(net/depth) every step.
 func TestBiasDoesNotRatchet(t *testing.T) {
 	m := quiet()
 	m.ADA.Kappa = new(float64)
 	p := New(seed(2), m)
-	for k := sched.Time(0); k < 4*360; k++ {
-		at := k * stepMs
-		p.Price().Advance(at, wallets)
-		p.Price().Fill(at, true, depth())
-		p.Price().Fill(at, false, depth()/2)
+	tau := sched.Time(m.ADA.Baseline * 1000)
+	buy := func(from, to sched.Time) {
+		for at := from; at < to; at += stepMs {
+			p.Price().Advance(at, wallets)
+			p.Price().Fill(at, true, depth()/2)
+			p.Price().Fill(at, false, depth()/4)
+		}
+		p.Price().Advance(to, wallets)
 	}
-	end := 4 * 360 * stepMs
-	p.Price().Advance(end, wallets)
-	if d := math.Log(p.ADA(end) / m.ADA.Start); math.Abs(d) > 0.01 {
-		t.Fatalf("a standing net buy moved log price %+.3f in 4h", d)
+
+	buy(0, 12*tau)
+	settled := p.ADA(12 * tau)
+	buy(12*tau, 14*tau)
+	impact, _ := m.ADA.Feedback()
+	if d, raw := math.Log(p.ADA(14*tau)/settled), float64(2*tau/stepMs)*impact*math.Tanh(0.25); math.Abs(d) > 0.01 {
+		t.Fatalf("a standing net buy moved log price %+.3f in two baselines once settled; raw flow would move it %+.1f", d, raw)
 	}
 }
 
@@ -320,5 +329,32 @@ func TestShockMovesItsStep(t *testing.T) {
 	}
 	if got := math.Log(a.ADA(at) / b.ADA(at)); !near(got, -0.693) {
 		t.Fatalf("shock moved log price %v at its step, want -0.693", got)
+	}
+}
+
+// Dip is the price's distance under its moving average: a shock of -0.5
+// reads as almost all of it at once, and the average catches up over its
+// window, so a third of the window later the dip is still most of it.
+func TestDipReadsTheMovingAverage(t *testing.T) {
+	m := quiet()
+	m.ADA.Kappa = new(float64)
+	shock := 10 * stepMs
+	m.ADA.Shocks = []profile.Shock{{At: float64(shock) / 1000, Log: -0.5}}
+	p := New(seed(4), m)
+	p.Price().Advance(shock-stepMs, wallets)
+	if d := p.Dip(shock - stepMs); d != 0 {
+		t.Fatalf("dip %v before any move, want 0", d)
+	}
+
+	p.Price().Advance(shock, wallets)
+	beta := -math.Expm1(-m.Step / m.ADA.Average)
+	if d := p.Dip(shock); !near(d, -0.5*(1-beta)) {
+		t.Fatalf("dip %v right after the shock, want %v", d, -0.5*(1-beta))
+	}
+
+	later := shock + sched.Time(m.ADA.Average*1000/3)
+	p.Price().Advance(later, wallets)
+	if d := p.Dip(later); !(d < -0.3 && d > -0.5) {
+		t.Fatalf("dip %v a third of the window later, want most of the shock still", d)
 	}
 }

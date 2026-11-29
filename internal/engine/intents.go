@@ -147,13 +147,13 @@ func (s starter) money(ctx context.Context, at sched.Time, h population.HumanID)
 	}
 
 	if eff.Sell > 0 && eff.From != 0 {
-		if err := s.trade(ctx, at, h, eff.From, eff.Sell, false, eff.Trend); err != nil {
+		if err := s.trade(ctx, at, h, eff.From, eff.Sell, false, eff.Signal); err != nil {
 			return err
 		}
 	}
 
 	if eff.Buy > 0 && eff.Into != 0 {
-		return s.trade(ctx, at, h, eff.Into, eff.Buy, true, eff.Trend)
+		return s.trade(ctx, at, h, eff.Into, eff.Buy, true, eff.Signal)
 	}
 	return nil
 }
@@ -163,7 +163,7 @@ func (s starter) money(ctx context.Context, at sched.Time, h population.HumanID)
 // Invested decision once it is submitted. The order holds its cents (Money.Fund's rule)
 // and is sized at the venue's price, within what the venue (a buy) or the
 // wallet (a sale) can pay.
-func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID, id population.ActorID, cents int64, buy bool, trend float64) error {
+func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID, id population.ActorID, cents int64, buy bool, sig household.Signal) error {
 	e := s.e
 	a, _ := e.co.Get(id)
 	kind, label := profile.IntentSellADA, "forced_sale"
@@ -184,7 +184,7 @@ func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID,
 	}
 
 	if why == "" && buy {
-		e.jr.Emit(at, KindInvested, id, Invested{Intent: p.ID, Human: uint64(h), Wallet: uint64(id), Cents: p.Order.Cents, Style: string(e.co.People.Get(h).Purse.Budget.Style), Trend: trend})
+		e.jr.Emit(at, KindInvested, id, Invested{Intent: p.ID, Human: uint64(h), Wallet: uint64(id), Cents: p.Order.Cents, Style: string(e.co.People.Get(h).Purse.Budget.Style), Trend: sig.Trend, Dip: sig.Dip})
 	}
 
 	if why != "" {

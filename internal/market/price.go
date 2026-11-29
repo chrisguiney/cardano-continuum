@@ -24,6 +24,9 @@ type State struct {
 	// Base is the baseline: the moving average of net flow over the steps
 	// before Step.
 	Base float64 `json:"base"`
+	// Mean is the moving average of Log, up to Step: the level Path.Dip
+	// measures a dip against.
+	Mean float64 `json:"mean"`
 	// Recent is ln ADA/USD at the steps before Step, oldest first, as far
 	// back as the longest window reads.
 	Recent []float64 `json:"recent"`
@@ -59,8 +62,8 @@ type Move struct {
 //	ln P[k+1] = ln P[k] + (X[k+1] - X[k]) + kappa (ln F[k] - ln P[k]) dt
 //	            + impact tanh((flow[k] - base[k]) / depth[k])
 //	flow[k]   = buy[k] - sell[k]
-//	base[k]   = base[k-1] + a[k] (flow[k] - base[k-1]),  base[-1] = 0
-//	a[k]      = max(1/(k+1), 1 - exp(-dt/baseline))
+//	base[k]   = base[k-1] + a (flow[k] - base[k-1]),  base[-1] = 0
+//	a         = 1 - exp(-dt/baseline)
 //	depth[k]  = walletDepth * active wallets
 //
 // with ln F[k] = ln start + trend k dt. Flow and depth are in ADA: an
@@ -79,11 +82,18 @@ type Move struct {
 // mean-field of lab/price.ipynb, with dip buyers adding D ADA a step per
 // unit of log gap, a crash's gap falls at rate c D + 1/baseline per hour
 // (c = impact n/depth, n steps an hour) to 1/(1 + c D baseline) of its
-// size, and kappa closes that rest. a[k] starts at 1/(k+1), the running
-// mean, so the first steps' flow is the baseline at once instead of
-// ratcheting the price while an average from zero catches up; the cost is
-// that a lone early trade weighs in the baseline like the whole steady
-// flow until the average fills.
+// size, and kappa closes that rest, at about kappa/(1 + c D baseline):
+// slower than kappa alone, because as the price climbs back the dip buying
+// the baseline took as normal fades and reads as selling.
+//
+// The baseline starts at zero and is a plain moving average from the first
+// step. A running mean while it fills would absorb a run's opening, when
+// every new household buys at once, as the normal flow, and then read the
+// hours after it as selling, which took the default profile's seed 8 to a
+// fiftieth of its start in the first hour; from zero the
+// opening lifts the price once instead, by about impact/depth times the
+// standing flow times baseline/dt, and the price stops moving with it once
+// the average has caught up.
 //
 // The depth is proportional to the active wallets because the flow is:
 // ten times the population trades about ten times the ADA, so the same
@@ -102,9 +112,11 @@ type Price struct {
 	// walletDepth is the ADA of excess flow per active wallet that moves
 	// log price by impact.
 	walletDepth float64
-	// alpha is the baseline's weight on a step's flow once the running mean
-	// has filled: 1 - exp(-dt/baseline).
+	// alpha is the baseline's weight on a step's flow: 1 - exp(-dt/baseline).
 	alpha float64
+	// beta is the moving average's weight on a step's log price:
+	// 1 - exp(-dt/average).
+	beta float64
 	// fund0 is the fundamental's log level at step zero.
 	fund0 float64
 	// trend is the fundamental's log drift per step.
@@ -125,10 +137,11 @@ func newPrice(c *curve) *Price {
 		kappa:       kappa,
 		walletDepth: a.WalletDepth,
 		alpha:       -math.Expm1(-c.m.Step / a.Baseline),
+		beta:        -math.Expm1(-c.m.Step / a.Average),
 		fund0:       math.Log(a.Start),
 		trend:       a.Trend * c.dt,
 		keep:        int(math.Ceil(window/c.m.Step)) + 1,
-		s:           State{Log: math.Log(a.Start)},
+		s:           State{Log: math.Log(a.Start), Mean: math.Log(a.Start)},
 	}
 }
 
@@ -180,7 +193,7 @@ func (p *Price) next(depth float64) (Move, bool) {
 	k := s.Step
 	pull := p.kappa * (p.fund0 + p.trend*float64(k) - s.Log) * p.c.dt
 	flow := s.Buy - s.Sell
-	base := s.Base + max(1/float64(k+1), p.alpha)*(flow-s.Base)
+	base := s.Base + p.alpha*(flow-s.Base)
 	impact := p.impact * math.Tanh((flow-base)/depth)
 	walk := p.c.point(k+1).ada - p.c.point(k).ada
 	m := Move{
@@ -199,9 +212,15 @@ func (p *Price) next(depth float64) (Move, bool) {
 	if len(s.Recent) > p.keep {
 		s.Recent = slices.Delete(s.Recent, 0, len(s.Recent)-p.keep)
 	}
-	s.Step, s.Log, s.Buy, s.Sell, s.Base = k+1, s.Log+walk+pull+impact, 0, 0, base
+	next := s.Log + walk + pull + impact
+	s.Step, s.Log, s.Buy, s.Sell, s.Base = k+1, next, 0, 0, base
+	s.Mean += p.beta * (next - s.Mean)
 	return m, moved
 }
+
+// dip is ln ADA/USD at step k less its moving average at the engine's
+// step: negative under the average.
+func (p *Price) dip(k int) float64 { return p.log(k) - p.s.Mean }
 
 // Fill adds a trade of ada at t, which the engine has advanced to, to the
 // step's flow: a buy, or a sale.
@@ -226,8 +245,8 @@ func (p *Price) Load(s State) error {
 	if len(s.Recent) > p.keep || len(s.Recent) > s.Step || s.Step < 0 {
 		return fmt.Errorf("market: price state at step %d holds %d past steps, want at most %d", s.Step, len(s.Recent), min(p.keep, max(s.Step, 0)))
 	}
-	if math.IsNaN(s.Base) || math.IsInf(s.Base, 0) {
-		return fmt.Errorf("market: price state at step %d has baseline %v, want a finite flow", s.Step, s.Base)
+	if math.IsNaN(s.Base) || math.IsInf(s.Base, 0) || math.IsNaN(s.Mean) || math.IsInf(s.Mean, 0) {
+		return fmt.Errorf("market: price state at step %d has baseline %v and mean %v, want finite numbers", s.Step, s.Base, s.Mean)
 	}
 	s.Recent = slices.Clone(s.Recent)
 	p.s = s

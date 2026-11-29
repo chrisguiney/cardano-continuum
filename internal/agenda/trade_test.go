@@ -106,8 +106,8 @@ func TestDrawdownSellVsHodl(t *testing.T) {
 	}
 }
 
-// On a gain past the take-profit line a wallet takes profit; in a rally it
-// buys more, in a slide less.
+// On a gain past the take-profit line a wallet takes profit; in a rally a
+// trader buys more, in a slide less.
 func TestRallyBuysAndProfitTaking(t *testing.T) {
 	a := trader(1, 0.5)
 	sellAt := func(g float64) float64 {
@@ -117,10 +117,27 @@ func TestRallyBuysAndProfitTaking(t *testing.T) {
 		t.Fatal("no profit taking on a 40% gain")
 	}
 	buyAt := func(trend float64) float64 {
-		return value(mustFor(t, "hodl").Score(a, market(Position{Trend: trend})), profile.IntentBuyADA)
+		return value(mustFor(t, "profit").Score(a, market(Position{Trend: trend})), profile.IntentBuyADA)
 	}
 	if !(buyAt(0.1) > buyAt(0) && buyAt(0) > buyAt(-0.1)) {
 		t.Fatalf("buys %v %v %v do not follow the trend", buyAt(-0.1), buyAt(0), buyAt(0.1))
+	}
+}
+
+// A holder leans against the price, not with it: it buys more the further
+// ADA is under its moving average and less over it, whatever the trend over
+// the short window says, so holders' buying lifts a crashed price instead
+// of chasing it (models/specs/price-feedback).
+func TestHodlBuysUnderTheAverage(t *testing.T) {
+	a := trader(1, 0.5)
+	buy := func(dip, trend float64) float64 {
+		return value(mustFor(t, "hodl").Score(a, market(Position{Dip: dip, Trend: trend})), profile.IntentBuyADA)
+	}
+	if !(buy(-0.3, 0) > buy(0, 0) && buy(0, 0) > buy(0.3, 0)) {
+		t.Fatalf("hodl buys %v %v %v under, at and over the average", buy(-0.3, 0), buy(0, 0), buy(0.3, 0))
+	}
+	if buy(0, 0.2) != buy(0, -0.2) {
+		t.Fatal("a holder's buys follow the short trend")
 	}
 }
 
