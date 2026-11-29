@@ -16,8 +16,9 @@ type Quote struct {
 // the ADA the wallets' orders bought and sold in the step before (volume);
 // WantBuy and WantSell what they wanted to buy and sell there, filled or
 // not, and Forced the part of WantSell forced sales wanted; Supply is the
-// supply stream's ADA and Excess the excess demand in depths, wanted buys
-// less wanted sales less the supply over Depth, the book's depth in ADA;
+// supply stream's ADA and Excess the excess demand in depths, the moving
+// average of wanted buys less wanted sales over the depth, less the supply
+// over Depth, the book's depth in ADA;
 // Impact is the log move the excess made and Pull the fundamental's,
 // beside the exogenous walk's (internal/market). ADA is ADA/USD at Step
 // and Fund the fundamental's ADA/USD there, so ln(ADA/Fund) is the gap.

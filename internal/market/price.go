@@ -29,6 +29,9 @@ type State struct {
 	// Forced is the part of WantSell that forced sales wanted: households
 	// selling to raise a sum of fiat.
 	Forced float64 `json:"forced"`
+	// Net is the moving average of the wanted net flow, in depths of the
+	// full book, over the steps before Step: what the excess demand reads.
+	Net float64 `json:"net"`
 	// Supplied is the supply stream's ADA over the steps before Step, in
 	// all: what the exchanges' restocks have to deliver.
 	Supplied float64 `json:"supplied"`
@@ -74,8 +77,9 @@ type Move struct {
 	Forced float64
 	// Supply is the supply stream's ADA in the step before.
 	Supply float64
-	// Excess is the step before's excess demand, in depths: wanted buys
-	// less wanted sales less the supply, over Depth.
+	// Excess is the step before's excess demand, in depths: the moving
+	// average of wanted buys less wanted sales over the depth, less the
+	// supply over Depth.
 	Excess float64
 	// Depth is the book's depth the step before's excess demand moved.
 	Depth float64
@@ -93,7 +97,9 @@ type Move struct {
 //
 //	ln P[k+1] = ln P[k] + (X[k+1] - X[k]) + kappa (ln F[k] - ln P[k]) dt
 //	            + impact tanh(e[k])
-//	e[k]      = (wantBuy[k] - wantSell[k] - S[k]) / depth[k]
+//	e[k]      = n[k] - S[k] / depth[k]
+//	n[k]      = n[k-1] + g ((wantBuy[k] - wantSell[k]) / depth[k] - n[k-1])
+//	g         = 1 - exp(-dt/smooth),  n[-1] = 0
 //	S[k]      = s0 walletDepth N[k] exp(eta (ln P[k] - ln F[k]))
 //	depth[k]  = walletDepth max(N[k], 1)
 //
@@ -104,6 +110,20 @@ type Move struct {
 // the price instead of silencing its buyers. S is the supply of ADA from
 // outside the population that restocks the exchanges; it is what stops a
 // standing net buy from ratcheting the price, so there is no baseline.
+// n averages the wanted net flow over smooth seconds before tanh saturates
+// the excess: the wanted flow comes in lumps (a step's sd several depths),
+// and saturated one step at a time a lump counts for less than the quiet
+// steps around it, so the price would rest where the saturated steps
+// cancel, below where the mean wanted flow meets the supply. Averaged, it
+// rests at the mean, the resting price the derivation below assumes. The
+// window is short against a recovery, so a crash's buying still reaches
+// the price within a few steps; the supply, which leans on the price
+// itself, is not averaged, so most of the restoring gain has no lag. A
+// thinning of the book applies to the excess after the average. The
+// average spreads a whale's order of D depths over the window: no step
+// moves by more than impact, and the whole order by about
+// impact (ln(g D) + 1) / g, some twenty impacts for a hundred depths at a
+// minute.
 // Households buy and are forced to sell sums of fiat, so the cheaper ADA
 // is the more of it they want: with s0 the start's wanted net buying per
 // wallet, the start is the resting price, and a displaced price returns
@@ -116,10 +136,10 @@ type Move struct {
 //
 // Flow and depth are in ADA: an order book's USD depth scales with the
 // price, so USD flow over USD depth is ADA flow over ADA depth. tanh
-// saturates the excess, so a whale's order moves the price by at most
-// impact. The depth and the supply are proportional to the active wallets
-// because the flow is: a population that grows while each wallet trades as
-// before moves nothing. An order is quoted at its own step's price and
+// saturates the excess, so no step moves the price by more than impact.
+// The depth and the supply are proportional to the active wallets because
+// the flow is: a population that grows while each wallet trades as before
+// moves nothing. An order is quoted at its own step's price and
 // moves only the next one, so no order sees a price its own flow made.
 // Steps the engine has not reached are forecasts, today's price moved by
 // the exogenous walk alone, and reading one changes nothing: a birth or
@@ -138,6 +158,9 @@ type Price struct {
 	s0 float64
 	// eta is the supply's elasticity to the gap ln P - ln F.
 	eta float64
+	// gamma is the wanted net flow's average's weight on a step:
+	// 1 - exp(-dt/smooth), 1 with no averaging.
+	gamma float64
 	// beta is the moving average's weight on a step's log price:
 	// 1 - exp(-dt/average).
 	beta float64
@@ -159,6 +182,7 @@ func newPrice(c *curve) *Price {
 		walletDepth: a.WalletDepth,
 		s0:          s0,
 		eta:         eta,
+		gamma:       -math.Expm1(-c.m.Step / *a.Smooth),
 		beta:        -math.Expm1(-c.m.Step / a.Average),
 		keep:        int(math.Ceil(window/c.m.Step)) + 1,
 		s:           State{Log: math.Log(a.Start), Mean: math.Log(a.Start)},
@@ -213,7 +237,8 @@ func (p *Price) next(wallets int) (Move, bool) {
 	depth := p.walletDepth * float64(max(wallets, 1))
 	gap := s.Log - p.c.point(k).fund
 	supply := p.s0 * p.walletDepth * float64(wallets) * math.Exp(p.eta*gap)
-	excess := (s.WantBuy - s.WantSell - supply) / depth
+	net := s.Net + p.gamma*((s.WantBuy-s.WantSell)/depth-s.Net)
+	excess := net - supply/depth
 	pull := -p.kappa * gap * p.c.dt
 	impact := p.impact * math.Tanh(excess)
 	walk := p.c.point(k+1).ada - p.c.point(k).ada
@@ -229,7 +254,7 @@ func (p *Price) next(wallets int) (Move, bool) {
 	if len(s.Recent) > p.keep {
 		s.Recent = slices.Delete(s.Recent, 0, len(s.Recent)-p.keep)
 	}
-	s.Step, s.Log, s.Supplied = k+1, next, s.Supplied+supply
+	s.Step, s.Log, s.Net, s.Supplied = k+1, next, net, s.Supplied+supply
 	s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced = 0, 0, 0, 0, 0
 	s.Mean += p.beta * (next - s.Mean)
 	return m, moved
@@ -287,7 +312,7 @@ func (p *Price) Load(s State) error {
 	if len(s.Recent) > p.keep || len(s.Recent) > s.Step || s.Step < 0 {
 		return fmt.Errorf("market: price state at step %d holds %d past steps, want at most %d", s.Step, len(s.Recent), min(p.keep, max(s.Step, 0)))
 	}
-	for _, v := range []float64{s.Log, s.Mean, s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced, s.Supplied} {
+	for _, v := range []float64{s.Log, s.Mean, s.Net, s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced, s.Supplied} {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return fmt.Errorf("market: price state at step %d holds %v, want finite numbers", s.Step, v)
 		}

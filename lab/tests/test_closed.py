@@ -136,6 +136,21 @@ def test_supply_per_wallet_does_not_ratchet_as_the_population_grows():
     assert closed.level(fixed, 1.0, wallets=fixed.wallets * math.exp(1.0)) == pytest.approx(1.0, rel=1e-9)
 
 
+def test_averaging_rests_lumpy_flow_at_its_mean():
+    """Wanted flow as lumpy as the engine's (a step's net flow sd 1.8
+    depths, the port's sweep) saturates step by step: each lump counts for
+    less than the quiet steps against the supply, so heard a step at a
+    time the price sinks well below where the mean meets the supply.
+    Averaged over a minute before tanh (internal/market/price.go smooth),
+    it stays near that resting point."""
+    walk = calm()
+    lumpy = closed.Flow(fiat=0.5, sd=1.8)
+    ends = {sm: closed.simulate(closed.Market(walk=walk, flow=lumpy, smooth=sm), 4.0, seed=1, paths=200).ln_p[:, -1].mean()
+            for sm in (60.0, 0.0)}
+    assert ends[60.0] > -0.1
+    assert ends[0.0] < -0.25
+
+
 def test_the_open_rule_is_todays_baseline():
     """rule="open" is internal/market/price.go: the filled net flow,
     saturated, less its moving average. A standing net buy the floats can
@@ -205,9 +220,10 @@ def go_fixture():
 
 def test_go_closed_market_agrees_with_the_mean_field():
     """internal/market's closed market is this one: on the fixture
-    TestLabClosedFixture writes (200 seeds of the default market, a
-    population wanting fiat-sized buys of s0 depths a wallet at the start
-    price, no flow noise, and each seed's twin crashed by half at the
+    TestLabClosedFixture writes (200 seeds of the default market, its
+    wanted flow averaged over smooth seconds, a population wanting
+    fiat-sized buys of s0 depths a wallet at the start price, no flow
+    noise, and each seed's twin crashed by half at the
     first hour), the four-hour moves' means and spreads, the news priced
     (the four-hour slope of ln P on ln F), the band share, the crash's
     half-life and the flow's share of its healing agree with 1,000 mean
@@ -220,7 +236,7 @@ def test_go_closed_market_agrees_with_the_mean_field():
     assert walk == split.from_markets(guide_lib.markets_params())
     m = closed.Market(walk=walk, flow=closed.Flow(fiat=fx["fiat"], sd=0.0), impact=fx["impact"],
                       wallet_depth=fx["wallet_depth"], wallets=float(fx["wallets"]), eta=s["eta"], s0=s["s0"],
-                      anchor="fund")
+                      anchor="fund", smooth=fx["smooth"])
     rc = closed.recovery(m, fx["shock"], fx["shock_at"] / 3600, fx["hours"] - fx["shock_at"] / 3600, seed=5, paths=1000)
     p = rc["plain"]
     widest = np.abs(p.ln_p).max(axis=1)

@@ -49,14 +49,15 @@ type Markets struct {
 //	ln F' = ln F + (Trend + Drift*regime) dt + NewsVol √dt z1 + jumps
 //	ln P' = ln P + (ln F' - ln F) + NoiseVol √dt z2
 //	        + Kappa*(ln F - ln P) dt + Impact*tanh(e)
-//	e     = (wanted buys - wanted sales - S) / depth
+//	e     = avg((wanted buys - wanted sales) / depth) - S / depth
 //	S     = Supply.S0 * depth * exp(Supply.Eta (ln P - ln F))
 //
 // where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
 // jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, the
 // wanted buys and sales are the ADA the wallets' orders wanted in the step
-// before, filled or not, depth is WalletDepth times the active wallets,
-// and S is the standing supply the exchanges are restocked with. The
+// before, filled or not, avg is their moving average over Smooth seconds,
+// depth is WalletDepth times the active wallets, and S is the standing
+// supply the exchanges are restocked with. The
 // regime and the jumps are news: they reprice the fundamental. A Shock
 // moves the price alone, so the pull and the flow heal it.
 //
@@ -99,6 +100,14 @@ type ADAPath struct {
 	// Average is the seconds over which ADA/USD's moving average is taken:
 	// the level a dip buyer compares the price to (market Price.Dip).
 	Average float64 `yaml:"average"`
+	// Smooth is the seconds over which the wanted net flow, in depths, is
+	// averaged (a moving average's time constant) before it meets the
+	// supply and tanh saturates the excess: a lumpy flow then rests the
+	// price where its mean meets the supply, as lab/closed.ipynb derives,
+	// instead of where its saturated steps cancel. A minute, so a crash's
+	// buying and news still move the price within a few steps. 0 hears
+	// each step alone. Nil takes the default.
+	Smooth *float64 `yaml:"smooth"`
 	// Impact is the log move one depth of saturated excess demand makes; 0
 	// leaves the path exogenous. Nil takes the default,
 	// so 0 can be set.
@@ -127,10 +136,13 @@ type ADAPath struct {
 // each one.
 type Supply struct {
 	// S0 is the standing supply per active wallet per step, in depths
-	// (WalletDepth ADA) at the fundamental: the default is the wanted net
-	// buying the drain of the exchanges' floats measured in the first ten
-	// minutes of the committed engine sweep (a floor, lab/closed.ipynb
-	// section 5), so the start is the resting price. Scaling with the
+	// (WalletDepth ADA) at the fundamental. The default is fitted to the
+	// engine's own wanted flow, so the start is the resting price: the
+	// wanted net buying, (wanted buys - wanted sales) / depth brought back
+	// to the start price (times P/P0, fiat-sized), averaged over the first
+	// thirty run minutes of fake runs of seeds 1-8 at 200 wallets with
+	// s0 1.1, the median over seeds (one seed's 3.3 skews the pooled mean,
+	// 1.48). It is fitted, but to the engine's synthetic population. Scaling with the
 	// active wallets, a growing population trading as before leaves the
 	// price where it was. 0 is no supply. Nil takes the default.
 	S0 *float64 `yaml:"s0"`
@@ -302,10 +314,11 @@ const ada = 1_000_000
 // kappa 0.3, and the rest is news.
 const (
 	defaultWalletDepth = 40
-	defaultS0          = 0.381
+	defaultS0          = 1.34
 	defaultEta         = 4
 	defaultRho         = 8
 	defaultEvery       = 60
+	defaultSmooth      = 60
 	defaultAverage     = 7200
 	defaultImpact      = 0.02
 	defaultKappa       = 0.3
@@ -338,6 +351,7 @@ func DefaultMarkets() Markets {
 			JumpSD:      0.08,
 			WalletDepth: defaultWalletDepth,
 			Average:     defaultAverage,
+			Smooth:      ptr(defaultSmooth),
 			Impact:      ptr(defaultImpact),
 			Kappa:       ptr(defaultKappa),
 			Supply:      Supply{S0: ptr(defaultS0), Eta: ptr(defaultEta), Rho: ptr(defaultRho), Every: defaultEvery},
@@ -398,6 +412,9 @@ func (m Markets) fill() Markets {
 	if m.ADA.Kappa == nil {
 		m.ADA.Kappa = d.ADA.Kappa
 	}
+	if m.ADA.Smooth == nil {
+		m.ADA.Smooth = d.ADA.Smooth
+	}
 	if m.ADA.Supply.S0 == nil {
 		m.ADA.Supply.S0 = d.ADA.Supply.S0
 	}
@@ -446,7 +463,7 @@ func (m Markets) validate() error {
 	}{
 		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.news_vol", m.ADA.NewsVol}, {"ada.noise_vol", m.ADA.NoiseVol},
 		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
-		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.average", m.ADA.Average}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
+		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.average", m.ADA.Average}, {"ada.smooth", *m.ADA.Smooth}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
 		{"ada.supply.s0", *m.ADA.Supply.S0}, {"ada.supply.eta", *m.ADA.Supply.Eta}, {"ada.supply.rho", *m.ADA.Supply.Rho}, {"ada.supply.every", m.ADA.Supply.Every},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
 		{"venue.loyalty", m.Venue.Loyalty}, {"venue.noise", m.Venue.Noise}, {"births.window", m.Births.Window},

@@ -17,7 +17,8 @@ import (
 const closedWallets = 172
 
 // closedFixture is what the closed market walks for lab/tests/test_closed.py
-// to check market.closed against: the default market, a population
+// to check market.closed against: the default market, its wanted flow
+// averaged over Smooth seconds, a population
 // wanting fiat-sized buys of Fiat depths a wallet a step at the start price
 // (so the start rests), with no flow noise, over Hours, and a twin of each
 // path crashed by Shock at ShockAt.
@@ -25,6 +26,7 @@ type closedFixture struct {
 	ADA     fixtureADA   `json:"ada"`
 	Supply  closedSupply `json:"supply"`
 	Impact  float64      `json:"impact"`
+	Smooth  float64      `json:"smooth"`
 	Depth   float64      `json:"wallet_depth"`
 	Wallets int          `json:"wallets"`
 	Fiat    float64      `json:"fiat"`
@@ -109,7 +111,7 @@ func TestLabClosedFixture(t *testing.T) {
 	f := closedFixture{
 		ADA: fixtureADA{NewsVol: a.NewsVol, NoiseVol: a.NoiseVol, Kappa: kappa, Trend: a.Trend, Drift: a.Drift,
 			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD},
-		Supply: closedSupply{S0: s0, Eta: eta}, Impact: impact, Depth: a.WalletDepth, Wallets: closedWallets,
+		Supply: closedSupply{S0: s0, Eta: eta}, Impact: impact, Smooth: *a.Smooth, Depth: a.WalletDepth, Wallets: closedWallets,
 		Fiat: s0, Step: m.Step, Hours: 4, ShockAt: 3600, Shock: -0.693,
 	}
 	hit := m

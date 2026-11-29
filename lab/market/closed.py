@@ -18,7 +18,8 @@ active wallets, d = wallet_depth N the book's depth and u = ln P - ln P0:
     want_sell = (sell + forced P0/P) wallet_depth N        sales, wanted
     S         = s0 wallet_depth N exp(eta (ln P - ln ref))  standing supply
     restock_v = S / V + rho dt (I* - I_v)                  per venue
-    e         = (want_buy - want_sell - S) / d             excess demand
+    n'        = n + g ((want_buy - want_sell) / d - n)       wanted net, averaged
+    e         = n' - S / d                                 excess demand
     ln P'     = ln P + news + noise + kappa (ln F - ln P) dt + impact tanh(e)
 
 fiat and forced are sized in fiat (a household tranche, a forced sale to
@@ -28,6 +29,10 @@ average (anchor "mean", price.go's Mean), or the fundamental (anchor
 "fund"). s0 defaults to the value that makes the start the resting point.
 A buy a venue cannot pay is refused, as on chain, but still counts in e.
 The rho term only moves ADA in and out of the floats: it is not in e.
+g = 1 - exp(-step / smooth) averages the wanted net flow over smooth
+seconds before tanh saturates the excess (internal/market/price.go): with
+lumpy flow the price then rests where the mean wanted flow meets the
+supply. smooth 0 (the default here) hears each step alone.
 
 Flow noise: each venue's wanted buys and sales are their means times
 independent mean-one lognormal draws, scaled so the net flow's sd per step
@@ -69,8 +74,9 @@ class Market:
     hour, the target float I* per venue (the starting float when None), the
     standing supply s0 per wallet per step in depths (the start's resting
     value when None), whether it scales with the wallets ("wallet") or is
-    a fixed total ("fixed"), and what the elasticity reads ("mean" or
-    "fund")."""
+    a fixed total ("fixed"), what the elasticity reads ("mean" or
+    "fund"), and the seconds the wanted net flow is averaged over before
+    tanh (0: each step alone)."""
     walk: sp.Split
     flow: Flow
     rule: str = "closed"
@@ -89,6 +95,7 @@ class Market:
     s0: float | None = None
     supply: str = "wallet"
     anchor: str = "mean"
+    smooth: float = 0.0
 
     @property
     def n(self) -> float:
@@ -107,7 +114,7 @@ def from_markets(m: dict, flow: Flow, **kw) -> Market:
     and mean float (lovelace in the profile)."""
     a, ex = m["ada"], m["exchanges"]
     base = dict(walk=sp.from_markets(m), flow=flow, impact=a["impact"], wallet_depth=a["wallet_depth"],
-                baseline=a["baseline"], average=a["average"], venues=len(ex),
+                baseline=a["baseline"], average=a["average"], smooth=a.get("smooth", 0.0), venues=len(ex),
                 floats=float(np.mean([e["float"] for e in ex])) / 1e6)
     base.update(kw)
     return Market(**base)
@@ -240,6 +247,8 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
     lm = lp.copy()
     inv = np.full((paths, V), m.floats)
     base = np.zeros(paths)
+    nbar = np.zeros(paths)
+    gam = -math.expm1(-w.step / m.smooth) if m.smooth > 0 else 1.0
     rec["ln_p"][:, 0], rec["ln_mean"][:, 0] = lp, lm
     rec["inv"][:, 0], rec["inv_min"][:, 0] = inv.sum(axis=1), inv.min(axis=1)
     bull = np.ones(paths, dtype=bool)
@@ -289,7 +298,8 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
 
         wb, ws, fb = buy_v.sum(axis=1), sell_v.sum(axis=1), fill.sum(axis=1)
         if closed:
-            e = (wb - ws - supply) / depth
+            nbar = nbar + gam * ((wb - ws) / depth - nbar)
+            e = nbar - supply / depth
             imp = m.impact * np.tanh(e)
         else:
             q = np.tanh((fb - ws) / depth)

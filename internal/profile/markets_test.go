@@ -113,6 +113,7 @@ func TestMarketsRejects(t *testing.T) {
 		"supply eta":       "  ada: {supply: {eta: .nan}}\n",
 		"supply rho":       "  ada: {supply: {rho: -1}}\n",
 		"supply every":     "  ada: {supply: {every: 5}}\n",
+		"smooth":           "  ada: {smooth: -1}\n",
 		"average":          "  ada: {average: -1}\n",
 		"impact":           "  ada: {impact: -0.1}\n",
 		"kappa":            "  ada: {kappa: .inf}\n",
@@ -274,17 +275,20 @@ func TestMarketsFeedbackDefaults(t *testing.T) {
 	if d.WalletDepth <= 0 || d.Average <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
 		t.Fatalf("defaults %+v: want wallet depth, impact and kappa positive, symmetric jumps", d)
 	}
-	if s := d.Supply; *s.S0 != 0.381 || *s.Eta != 4 || *s.Rho != 8 || s.Target != 0 || s.Every != 60 {
-		t.Fatalf("supply defaults %+v: want s0 0.381, eta 4, rho 8, target the floats, every 60 s", s)
+	if s := d.Supply; *s.S0 != 1.34 || *s.Eta != 4 || *s.Rho != 8 || s.Target != 0 || s.Every != 60 {
+		t.Fatalf("supply defaults %+v: want s0 1.34, eta 4, rho 8, target the floats, every 60 s", s)
 	}
 
-	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {impact: 0, kappa: 0, trend: 0.1, supply: {s0: 0, eta: 0, rho: 0}}\n"))
+	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {impact: 0, kappa: 0, trend: 0.1, smooth: 0, supply: {s0: 0, eta: 0, rho: 0}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := f.Markets.ADA
 	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.WalletDepth != d.WalletDepth || a.Average != d.Average {
 		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth and average defaulted", a)
+	}
+	if *d.Smooth != 60 || *a.Smooth != 0 {
+		t.Fatalf("smooth %v by default, %v set to 0: want 60 and 0 kept", *d.Smooth, *a.Smooth)
 	}
 	if s := a.Supply; *s.S0 != 0 || *s.Eta != 0 || *s.Rho != 0 || s.Every != d.Supply.Every {
 		t.Fatalf("supply %+v: want s0, eta and rho 0 kept, every defaulted", s)

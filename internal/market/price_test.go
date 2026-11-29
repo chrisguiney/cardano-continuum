@@ -183,13 +183,45 @@ func TestLoadRefusesForeignState(t *testing.T) {
 }
 
 // quiet is the default market without the walk's noise, regime or jumps,
-// and without the supply stream: only the flow a test makes and the pull
-// move the price.
+// without the supply stream, and with each step's wanted flow heard
+// alone, unaveraged: only the flow a test makes and the pull move the
+// price.
 func quiet() profile.Markets {
 	m := profile.DefaultMarkets()
 	m.ADA.NewsVol, m.ADA.NoiseVol, m.ADA.Drift, m.ADA.JumpRate = 0, 0, 0, 0
 	m.ADA.Supply.S0 = new(float64)
+	m.ADA.Smooth = new(float64)
 	return m
+}
+
+// Lumpy wanted flow rests where its mean meets the supply once the price
+// averages it before tanh saturates it: a fiat-sized buy of six times the
+// supply one step in six, nothing between, leaves the start within 0.02
+// over four hours when averaged over a minute, where heard a step at a
+// time the saturated lump counts for less than the five quiet steps
+// against the supply and the price sinks by more than 0.2.
+func TestAveragedExcessRestsAtMeanWanted(t *testing.T) {
+	const q = 0.5
+	for _, c := range []struct {
+		smooth float64
+		rests  bool
+	}{{60, true}, {0, false}} {
+		m := closed(q, 0)
+		m.ADA.Smooth = ptr(c.smooth)
+		p := New(seed(1), m)
+		for k := range 4 * 360 {
+			at := sched.Time(k) * stepMs
+			p.Price().Advance(at, wallets)
+			if k%6 == 0 {
+				p.Price().Want(at, Buy, 6*q*depth()*m.ADA.Start/p.ADA(at))
+			}
+		}
+		p.Price().Advance(4*hour, wallets)
+		d := math.Log(p.ADA(4*hour) / m.ADA.Start)
+		if rests := math.Abs(d) < 0.02; rests != c.rests || (!c.rests && d > -0.2) {
+			t.Fatalf("smooth %v s: log price moved %+.3f in four hours, want resting %v", c.smooth, d, c.rests)
+		}
+	}
 }
 
 // closed is quiet with a supply stream of s0 depths per wallet a step,
