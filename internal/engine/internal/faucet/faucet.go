@@ -1,7 +1,10 @@
 // Package faucet is the economy's source on a devnet: every Every slots it
 // tops up each live wallet holding under half its profile's budget, back to
 // the budget, in one fan-out transaction. One round is in flight at a time,
-// since the faucet's change is not spendable until the round settles.
+// since the faucet's change is not spendable until the round settles. In a
+// run with a market its wallet is also the source that restocks the
+// exchanges (Stock), in a fake run as on a devnet; the faucet then leaves
+// the exchanges to the restock.
 //
 // The composite orders every call. Faucet emits Refill and Skipped, and
 // reserves and starts the round's transaction through Book; the node's
@@ -107,6 +110,22 @@ type Spec struct {
 	Every uint64
 	// Headroom is what a round holds back for its fee and change.
 	Headroom uint64
+	// Stock restocks the exchanges from the faucet's wallet; nil without a
+	// market.
+	Stock Stock
+}
+
+// Stock is the exchanges' restock from the faucet's wallet
+// (internal/engine/internal/restock).
+type Stock interface {
+	// Start queues the first round.
+	Start()
+	// Round runs one round at at.
+	Round(ctx context.Context, at sched.Time) error
+	// Save is the restock's snapshot section; Load queues the round a
+	// snapshot saved.
+	Save() wire.Stock
+	Load(s wire.Stock) error
 }
 
 // Env is what the faucet shares with the rest of the engine.
@@ -120,12 +139,48 @@ type Env struct {
 	TTL      TTL
 }
 
-// Faucet owns the refill round and its schedule.
+// Faucet owns the refill round and its schedule, and the restock.
 type Faucet struct {
 	spec Spec
 	env  Env
 	// at is the next round's time; zero without a faucet.
 	at sched.Time
+}
+
+// Restock runs the exchanges' restock round at at.
+func (f *Faucet) Restock(ctx context.Context, at sched.Time) error {
+	if f.spec.Stock == nil {
+		return nil
+	}
+	return f.spec.Stock.Round(ctx, at)
+}
+
+// StartStock queues the first restock round, when the run restocks.
+func (f *Faucet) StartStock() {
+	if f.spec.Stock != nil {
+		f.spec.Stock.Start()
+	}
+}
+
+// SaveStock is the restock's snapshot section; nil when the run does not
+// restock.
+func (f *Faucet) SaveStock() *wire.Stock {
+	if f.spec.Stock == nil {
+		return nil
+	}
+	s := f.spec.Stock.Save()
+	return &s
+}
+
+// LoadStock queues the restock round a snapshot saved.
+func (f *Faucet) LoadStock(s *wire.Stock) error {
+	switch {
+	case f.spec.Stock == nil && s == nil:
+		return nil
+	case f.spec.Stock == nil || s == nil:
+		return fmt.Errorf("faucet: snapshot has restock state %v, run restocks %v", s != nil, f.spec.Stock != nil)
+	}
+	return f.spec.Stock.Load(*s)
 }
 
 // New returns a faucet that does nothing until Start or Load.
@@ -204,7 +259,7 @@ func (f *Faucet) Refill(ctx context.Context, at sched.Time) error {
 // refilling reports whether a refill is unfinished.
 func (f *Faucet) refilling() bool {
 	for p := range f.env.Book.All() {
-		if p.Refill {
+		if p.Refill && !p.Restock {
 			return true
 		}
 	}

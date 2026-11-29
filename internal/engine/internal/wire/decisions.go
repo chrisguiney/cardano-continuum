@@ -173,6 +173,25 @@ type Refill struct {
 	Tx      []byte   `json:"tx"`
 }
 
+// Restocked is the body of a Restocked decision: the supply source pays
+// the exchanges To[i] Amounts[i] in one transaction, or one exchange
+// (From) pays its float's excess back to the source (To). Floats are the
+// lovelace each exchange it moves held before it: To's for a restock,
+// From's for a return. Like a refill it has no retry machine: a refused
+// one is released and the next round makes up what it owed.
+type Restocked struct {
+	Intent  uint64   `json:"intent"`
+	ID      TxID     `json:"id"`
+	From    uint64   `json:"from"`
+	To      []uint64 `json:"to"`
+	Amounts []uint64 `json:"amounts"`
+	Floats  []uint64 `json:"floats"`
+	Fee     uint64   `json:"fee"`
+	TTL     uint64   `json:"ttl"`
+	Inputs  []Ref    `json:"inputs"`
+	Tx      []byte   `json:"tx"`
+}
+
 // Skipped is the body of a Skipped decision: an intent the engine chose but
 // did not act on.
 type Skipped struct {

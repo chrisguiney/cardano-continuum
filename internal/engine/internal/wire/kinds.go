@@ -12,6 +12,7 @@ const (
 	KindRefused      = "Refused"
 	KindGaveUp       = "GaveUp"
 	KindRefill       = "Refill"
+	KindRestocked    = "Restocked"
 	KindGuarded      = "Guarded"
 	KindPoolTier     = "PoolTier"
 	KindRepair       = "Repair"
@@ -43,7 +44,7 @@ const (
 func DecisionKinds() []string {
 	return []string{
 		KindSpawned, KindTransition, KindIntentChosen, KindIdleWakes, KindSubmitted, KindSkipped, KindReleased,
-		KindConfirmed, KindRefused, KindGaveUp, KindRefill, KindGuarded, KindPoolTier, KindRepair,
+		KindConfirmed, KindRefused, KindGaveUp, KindRefill, KindRestocked, KindGuarded, KindPoolTier, KindRepair,
 		KindIncident, KindControlled, KindImageChange, KindDeployed, KindProtocol, KindQuote, KindPrice, KindTraded,
 		KindTreasury, KindHumanBorn, KindHumanLeft, KindIncome, KindExpense, KindEmployment, KindInvested,
 	}

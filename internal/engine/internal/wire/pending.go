@@ -35,8 +35,12 @@ type Pending struct {
 	ID uint64 `json:"id"`
 	// Actor is the actor the intent is for.
 	Actor uint64 `json:"actor"`
-	// Refill marks the faucet's refill, which no retry machine drives.
+	// Refill marks a transfer of the economy's source, a faucet refill or
+	// a restock, which no retry machine drives.
 	Refill bool `json:"refill,omitzero"`
+	// Restock marks a restock: the source's payment to the exchanges, or
+	// an exchange's return to the source.
+	Restock bool `json:"restock,omitzero"`
 	// Wanted is the lovelace a buy wanted before its venue's free ADA cut
 	// it: what the price heard when the buy was decided.
 	Wanted uint64 `json:"wanted,omitzero"`

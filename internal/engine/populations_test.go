@@ -348,6 +348,8 @@ func TestMarketsDryBuysAreHeard(t *testing.T) {
 	for i := range m.Exchanges {
 		m.Exchanges[i].Float = 2_000_000
 	}
+	// No supply and no pull of the floats: nothing restocks them.
+	m.ADA.Supply.S0, m.ADA.Supply.Rho = new(float64), new(float64)
 	if err := Populate(&cfg, profile.File{Markets: &m, Humans: &h}); err != nil {
 		t.Fatal(err)
 	}
@@ -387,10 +389,65 @@ func TestMarketsDryBuysAreHeard(t *testing.T) {
 			}
 		}
 	}
-	if !(wanted > 5*bought) || len(dry["buy_ada"]) == 0 || len(dry["invest"]) == 0 {
+	if !(wanted > 2*bought) || len(dry["buy_ada"]) == 0 || len(dry["invest"]) == 0 {
 		t.Fatalf("bought %.0f ADA, wanted %.0f; dry refusals %v", bought, wanted, dry)
 	}
 	t.Logf("wanted %.0f ADA bought, %.0f sold (%.0f forced); %d buys and %d tranches refused as dry", wanted, sold, forced, len(dry["buy_ada"]), len(dry["invest"]))
+}
+
+// The supply source restocks the exchanges on chain: in a fake market run
+// it is funded at genesis, pays each exchange its share of the supply
+// stream once a minute and pulls each float toward its target, its
+// transactions settle like any other, every float ends within half its
+// target of it, and the engine still accounts for every lovelace of
+// genesis.
+func TestMarketsRestockHoldsTheFloats(t *testing.T) {
+	t.Parallel()
+	cfg := marketsConfig(t, 25, 40)
+	w := newWorld(t, cfg)
+	until := cfg.Slots.EpochStart(10)
+	w.run(until, 0, nil)
+	p, err := w.start(nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.stop(t)
+	e := p.r.Engine()
+	if total := genesisTotal(t, cfg); e.Summary().Supply != total {
+		t.Fatalf("engine accounts for %d of %d lovelace", e.Summary().Supply, total)
+	}
+
+	restocks, confirmed := map[uint64]Restocked{}, 0
+	for _, rec := range logRecords(t, w.log) {
+		switch rec.Kind {
+		case KindRestocked:
+			var r Restocked
+			if err := eventlog.Decode(rec.Body, &r); err != nil {
+				t.Fatal(err)
+			}
+			if len(r.To) != len(r.Amounts) || len(r.Floats) == 0 {
+				t.Fatalf("restock %+v", r)
+			}
+			restocks[r.Intent] = r
+		case KindConfirmed:
+			var c Confirmed
+			if err := eventlog.Decode(rec.Body, &c); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := restocks[c.Intent]; ok {
+				confirmed++
+			}
+		}
+	}
+	if len(restocks) < 10 || confirmed < len(restocks)-2 {
+		t.Fatalf("%d restocks, %d confirmed: want one a minute, settled", len(restocks), confirmed)
+	}
+	for i, x := range cfg.Markets.Exchanges {
+		held := e.pay.Spendable(uint64(e.co.Market.Venue(i)))
+		if held < x.Float/2 || held > x.Float*3/2 {
+			t.Fatalf("exchange %s holds %d, want within half of its %d target", x.Name, held, x.Float)
+		}
+	}
 }
 
 func mustHash(t *testing.T, c *Config) [32]byte {

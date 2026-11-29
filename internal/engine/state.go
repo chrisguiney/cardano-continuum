@@ -83,6 +83,9 @@ func Restore(cfg Config, raw []byte) (*Engine, error) {
 	if cfg.Faucet > 0 {
 		e.fc.Load(s.RefillAt)
 	}
+	if err := e.fc.LoadStock(s.Stock); err != nil {
+		return nil, err
+	}
 	// After the cohort: arming an adversary sets its ceiling, and the spends
 	// load on top of it.
 	e.adv.Load(s.Attack.Charges, s.Attack.Contested, s.Attack.Sandwiches)
@@ -187,6 +190,9 @@ func (c evsched) Adopt(at sched.Time, i uint64) {
 
 // Refill implements faucet.Clock.
 func (c evsched) Refill(at sched.Time) { c.Push(at, clock.Event{Kind: clock.Refill}) }
+
+// Restock implements restock.Clock.
+func (c evsched) Restock(at sched.Time) { c.Push(at, clock.Event{Kind: clock.Restock}) }
 
 // Deploy implements intent.Clock.
 func (c evsched) Deploy(at sched.Time) { c.Push(at, clock.Event{Kind: clock.Deploy}) }

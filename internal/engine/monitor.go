@@ -32,7 +32,7 @@ func (s settled) Addresses() []common.Address {
 	for _, id := range e.co.IDs() {
 		out = append(out, e.co.Rec(id).Wallet.Address())
 	}
-	if e.cfg.Faucet > 0 {
+	if sourced(&e.cfg) {
 		out = append(out, e.co.Wallet(population.ActorID(faucetActor)).Address())
 	}
 	return out

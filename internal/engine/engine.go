@@ -119,9 +119,13 @@ func New(cfg Config) (*Engine, error) {
 	}
 	e.co.Market.Bind()
 	e.co.Market.Start()
-	if cfg.Faucet > 0 {
+	e.fc.StartStock()
+	switch {
+	case cfg.Faucet > 0:
 		owners = []population.ActorID{faucetActor}
 		e.fc.Start()
+	case sourced(&cfg):
+		owners = append(owners, faucetActor)
 	}
 	var genesis []plan.Utxo
 	for i, f := range funds {
@@ -287,6 +291,7 @@ func (e *Engine) Snapshot() ([]byte, error) {
 		Price:     e.co.Price.Save(),
 		Cohort:    cohortRec{Actors: actors, Births: births, Quote: e.co.Market.Save(), Humans: e.co.People.Save(), Idle: saveIdle(e)},
 		RefillAt:  e.fc.Save(),
+		Stock:     e.fc.SaveStock(),
 		Attack:    attackRec{Charges: charges, Contested: contested, Sandwiches: sandwiches},
 		Pay:       ps,
 		Lost:      e.jd.Lost(),
@@ -455,6 +460,8 @@ func (e *Engine) run(ctx context.Context, at sched.Time, ev clock.Event) error {
 	case clock.Retry:
 	case clock.Refill:
 		return e.fc.Refill(ctx, at)
+	case clock.Restock:
+		return e.fc.Restock(ctx, at)
 	case clock.Adopt:
 		e.st.Adopt(at, ev.Intent)
 	case clock.Deploy:

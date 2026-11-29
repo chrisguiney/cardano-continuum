@@ -148,6 +148,34 @@ func TestRefillWaitsForTheRoundInFlight(t *testing.T) {
 	}
 }
 
+// A restock in flight is the restock's own round: it does not hold the
+// faucet's refill back.
+func TestRefillDoesNotWaitForARestock(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, 1000)
+	r.b.pending[7] = &wire.Pending{ID: 7, Refill: true, Restock: true}
+	if err := r.f.Refill(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.j.got) != 1 || r.j.got[0].kind != wire.KindRefill {
+		t.Fatalf("journal %+v, want the round started beside the restock", r.j.got)
+	}
+}
+
+// Without a market there is no restock: its round does nothing and its
+// snapshot section is empty.
+func TestNoStockWithoutAMarket(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, 1000)
+	r.f.StartStock()
+	if err := r.f.Restock(context.Background(), 60_000); err != nil || r.f.SaveStock() != nil || len(r.j.got) != 0 {
+		t.Fatalf("restock without a market: %v, %+v, %+v", err, r.f.SaveStock(), r.j.got)
+	}
+	if err := r.f.LoadStock(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRefillSkipsWhenItCannotCover(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, 10)

@@ -15,10 +15,11 @@ import (
 func TestPendingRoundTrip(t *testing.T) {
 	ref := Ref{Tx: TxID{7}, Index: 2}
 	p := Pending{
-		ID:     1,
-		Actor:  2,
-		Refill: true,
-		Wanted: 13,
+		ID:      1,
+		Actor:   2,
+		Refill:  true,
+		Restock: true,
+		Wanted:  13,
 		Attempt: Attempt{
 			Tx:        TxID{3},
 			TTL:       4,

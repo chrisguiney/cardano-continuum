@@ -13,7 +13,8 @@ import (
 // Tally is what a log says about payments.
 type Tally struct {
 	// Payments and Refills count intents, not attempts: a rebuild of a
-	// payment is a second Submitted record for the same intent.
+	// payment is a second Submitted record for the same intent. Refills
+	// count the exchanges' restocks too.
 	Payments, Refills int
 	Confirmed         int
 	// Paid counts the confirmed payments, refills left out.
@@ -87,13 +88,13 @@ func (a *Audit) Add(rec eventlog.Record) error {
 		a.kind[s.Intent] = cmp.Or(s.Kind, "send")
 	}
 	switch rec.Kind {
-	case wire.KindSubmitted, wire.KindRefill:
+	case wire.KindSubmitted, wire.KindRefill, wire.KindRestocked:
 		id, err := intentOf(rec)
 		if err != nil || a.seen[id] {
 			return err
 		}
 		a.seen[id] = true
-		if rec.Kind == wire.KindRefill {
+		if rec.Kind != wire.KindSubmitted {
 			a.refills[id] = true
 			a.Refills++
 		} else {
@@ -159,6 +160,8 @@ func intentOf(rec eventlog.Record) (uint64, error) {
 		id, err = decodeIntent(rec.Body, func(b wire.Submitted) uint64 { return b.Intent })
 	case wire.KindRefill:
 		id, err = decodeIntent(rec.Body, func(b wire.Refill) uint64 { return b.Intent })
+	case wire.KindRestocked:
+		id, err = decodeIntent(rec.Body, func(b wire.Restocked) uint64 { return b.Intent })
 	case wire.KindConfirmed:
 		id, err = decodeIntent(rec.Body, func(b wire.Confirmed) uint64 { return b.Intent })
 	case wire.KindReleased:

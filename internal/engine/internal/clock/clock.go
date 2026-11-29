@@ -36,6 +36,8 @@ const (
 	// Money is one human's money step (payday, bills, a purchase); Actor
 	// carries the HumanID. It runs before Quote, which stays last.
 	Money
+	// Restock is the supply source's round of the exchanges' restocks.
+	Restock
 	// Quote records the market. It runs last at its time, so a record
 	// reads the market every other same-time event saw.
 	Quote

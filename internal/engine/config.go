@@ -295,8 +295,9 @@ func (c *Config) validate() error {
 }
 
 // Genesis returns the genesis outputs: actors 1..n in cohort order, each
-// funded with its profile's budget, or with a Faucet only the faucet's
-// output. Actors born later start with nothing.
+// funded with its profile's budget, then a market's supply source with
+// fakeSupply; or with a Faucet only the faucet's output. Actors born later
+// start with nothing.
 func (c *Config) Genesis() ([]Fund, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
@@ -320,6 +321,13 @@ func (c *Config) Genesis() ([]Fund, error) {
 			id++
 			out = append(out, Fund{Actor: id, Address: ks.Wallet(keys.ActorID(id)).Address(), Lovelace: uint64(p.Budget)})
 		}
+	}
+	if sourced(c) {
+		w, err := faucetWallet(c)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Fund{Actor: uint64(faucetActor), Address: w.Address(), Lovelace: fakeSupply})
 	}
 	return out, nil
 }

@@ -55,6 +55,7 @@ type (
 	Invested        = wire.Invested
 	Ref             = wire.Ref
 	Refill          = wire.Refill
+	Restocked       = wire.Restocked
 	Refused         = wire.Refused
 	Released        = wire.Released
 	Repair          = wire.Repair
@@ -96,6 +97,7 @@ const (
 	KindEmployment   = wire.KindEmployment
 	KindInvested     = wire.KindInvested
 	KindRefill       = wire.KindRefill
+	KindRestocked    = wire.KindRestocked
 	KindRefused      = wire.KindRefused
 	KindReleased     = wire.KindReleased
 	KindRepair       = wire.KindRepair
@@ -153,6 +155,8 @@ type snapshot struct {
 	Cohort cohortRec `json:"cohort"`
 	// RefillAt is the faucet's next round; zero without a faucet.
 	RefillAt sched.Time `json:"refill_at,omitzero"`
+	// Stock is the exchanges' restock; nil without a market.
+	Stock *wire.Stock `json:"stock,omitempty"`
 	// Attack is the adversaries' accounts.
 	Attack attackRec `json:"attack"`
 	// Pay is the planner ledger, its counters and the unfinished intents.

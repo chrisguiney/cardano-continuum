@@ -111,8 +111,10 @@ func TestServeOverFinishedRun(t *testing.T) {
 	if code := srv.getJSON(t, "/api/overview", &snap); code != 200 || snap.LastSeq == 0 || snap.Population.Total != actors {
 		t.Fatalf("overview %d %+v", code, snap)
 	}
+	// The actors that made transactions add the supply source, which
+	// restocks the exchanges.
 	var page struct{ Total int }
-	if code := srv.getJSON(t, "/api/actors?limit=5&sort=txs&dir=desc", &page); code != 200 || page.Total != actors {
+	if code := srv.getJSON(t, "/api/actors?limit=5&sort=txs&dir=desc", &page); code != 200 || page.Total != actors+1 {
 		t.Fatalf("actors %d %+v", code, page)
 	}
 	var e struct{ Error string }

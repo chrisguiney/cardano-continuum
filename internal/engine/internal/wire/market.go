@@ -1,5 +1,7 @@
 package wire
 
+import "github.com/chrisguiney/cardano-continuum/internal/sched"
+
 // Quote is the body of a Quote decision: the market at the record's time.
 // ADA is ADA/USD; Mids are each currency's mid rate and Venues each
 // exchange's quotes, in units of the currency per ADA.
@@ -35,6 +37,16 @@ type Price struct {
 	Depth    float64 `json:"depth"`
 	Impact   float64 `json:"impact"`
 	Pull     float64 `json:"pull"`
+}
+
+// Stock is the exchanges' restock's snapshot section
+// (internal/engine/internal/restock).
+type Stock struct {
+	// At is the next round's time.
+	At sched.Time `json:"at"`
+	// Delivered is, per exchange, the lovelace of the supply stream
+	// already paid to it.
+	Delivered []float64 `json:"delivered"`
 }
 
 // Mid is one currency's mid rate.

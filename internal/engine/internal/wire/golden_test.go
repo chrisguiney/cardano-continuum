@@ -30,6 +30,7 @@ func bodies() map[string]any {
 		KindRefused:        &Refused{},
 		KindGaveUp:         &GaveUp{},
 		KindRefill:         &Refill{},
+		KindRestocked:      &Restocked{},
 		KindGuarded:        &Guarded{},
 		KindPoolTier:       &PoolTier{},
 		KindRepair:         &Repair{},
