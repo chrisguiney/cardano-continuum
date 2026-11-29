@@ -310,6 +310,83 @@ func TestUnsyncedLogReopens(t *testing.T) {
 	}
 }
 
+// An unsynced log buffers appends: the file lags by at most pendMax bytes,
+// yet Scan, TruncateAfter and a reopen after Close see every record.
+func TestUnsyncedLogBuffers(t *testing.T) {
+	ctx := context.Background()
+	p := filepath.Join(t.TempDir(), "log")
+	f, err := OpenUnsynced(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onDisk := func() int64 {
+		st, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Size()
+	}
+	scanned := func() uint64 {
+		var n uint64
+		if err := f.Scan(ctx, 1, func(r Record) error {
+			if n++; r.Seq != n {
+				t.Fatalf("scan seq %d, want %d", r.Seq, n)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if err := f.Append(ctx, block(t, 1, 1), block(t, 2, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if n := onDisk(); n != 0 {
+		t.Fatalf("two records reached the file unbuffered: %d bytes", n)
+	}
+	if n := scanned(); n != 2 {
+		t.Fatalf("scan saw %d records, want 2", n)
+	}
+	// The scan wrote the buffer; append until pendMax forces another write.
+	for slot, flushed := uint64(3), onDisk(); onDisk() == flushed; slot++ {
+		if err := f.Append(ctx, block(t, slot, 1)); err != nil {
+			t.Fatal(err)
+		}
+		if lag := f.size - onDisk(); lag > pendMax {
+			t.Fatalf("file lags the log by %d bytes, over %d", lag, pendMax)
+		}
+	}
+	last := f.LastSeq()
+	if err := f.Append(ctx, block(t, last+1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.TruncateAfter(ctx, last); err != nil {
+		t.Fatal(err)
+	}
+	if n := scanned(); n != last {
+		t.Fatalf("after truncate: scan saw %d records, want %d", n, last)
+	}
+	if err := f.Append(ctx, block(t, last+1, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	g, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = g.Close() }()
+	if g.LastSeq() != last+1 {
+		t.Fatalf("reopened: last %d, want %d", g.LastSeq(), last+1)
+	}
+	var tail Record
+	_ = g.Scan(ctx, last+1, func(r Record) error { tail = r; return nil })
+	if tail.Actor != 2 {
+		t.Fatalf("reopened: last record from actor %d, want the one appended after the truncate", tail.Actor)
+	}
+}
+
 func TestSyncAdvancesDurableSeq(t *testing.T) {
 	ctx := context.Background()
 	f, err := Open(filepath.Join(t.TempDir(), "log"))

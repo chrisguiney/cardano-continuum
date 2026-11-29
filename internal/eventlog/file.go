@@ -16,15 +16,23 @@ type FileLog struct {
 	f *os.File
 	// fsync is f.Sync, or a no-op for a log opened with OpenUnsynced.
 	fsync func() error
+	// buffered is set for OpenUnsynced.
+	buffered bool
 
-	mu      sync.Mutex // protects offs, size, durable, closed, failed
+	mu      sync.Mutex // protects offs, size, durable, closed, failed, pend
 	offs    []int64    // offs[i] is the file offset of seq i+1
 	size    int64
 	durable uint64
 	closed  bool
-	// failed is set when a torn tail could not be cut: the file and the
-	// index disagree, so every later write is refused.
+	// failed is set when a torn tail could not be cut, or a buffered
+	// write failed: the file and the index disagree, so every later write
+	// is refused.
 	failed error
+	// pend holds a buffered log's appended frames not yet written, the
+	// bytes from offset size-len(pend). They reach the file once pend
+	// passes pendMax, and before Scan reads, TruncateAfter cuts or Close
+	// closes the file.
+	pend []byte
 }
 
 // Open opens or creates the log at path. A final frame that is incomplete,
@@ -38,8 +46,10 @@ func Open(path string) (*FileLog, error) {
 
 // OpenUnsynced is Open for a log that need not survive a crash of the
 // process writing it: the log never fsyncs, and Sync only advances
-// DurableSeq. Records still reach the OS as they are appended, so the log
-// costs no memory per record beyond its offset index.
+// DurableSeq. Appends are buffered and reach the OS at least every pendMax
+// bytes, so the log costs at most that much memory beyond its offset
+// index, and a reader of the file by path, such as a tail, lags the
+// writer by at most that much.
 func OpenUnsynced(path string) (*FileLog, error) {
 	return open(path, false)
 }
@@ -52,6 +62,7 @@ func open(path string, durable bool) (*FileLog, error) {
 	l := &FileLog{f: f, fsync: f.Sync}
 	if !durable {
 		l.fsync = func() error { return nil }
+		l.buffered = true
 	}
 	if err := l.recover(); err != nil {
 		_ = f.Close()
@@ -117,8 +128,8 @@ func (l *FileLog) recover() error {
 	return nil
 }
 
-// Append implements Writer. The write reaches the OS but is not durable
-// until Sync.
+// Append implements Writer. The write reaches the OS, or for a log opened
+// with OpenUnsynced the buffer, but is not durable until Sync.
 func (l *FileLog) Append(ctx context.Context, recs ...Record) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -143,6 +154,15 @@ func (l *FileLog) Append(ctx context.Context, recs ...Record) error {
 			return err
 		}
 	}
+	if l.buffered {
+		l.pend = append(l.pend, buf...)
+		l.size += int64(len(buf))
+		l.offs = append(l.offs, offs...)
+		if len(l.pend) >= pendMax {
+			return l.flush()
+		}
+		return nil
+	}
 	if _, err := l.f.WriteAt(buf, l.size); err != nil {
 		// A partial write leaves a torn tail; cut it so the index and
 		// file agree.
@@ -155,6 +175,23 @@ func (l *FileLog) Append(ctx context.Context, recs ...Record) error {
 	}
 	l.size += int64(len(buf))
 	l.offs = append(l.offs, offs...)
+	return nil
+}
+
+// pendMax bounds a buffered log's unwritten bytes: large enough that a
+// write is rare per record, small enough to bound a tail's lag.
+const pendMax = 1 << 20
+
+// flush writes pend. The caller holds mu.
+func (l *FileLog) flush() error {
+	if len(l.pend) == 0 {
+		return nil
+	}
+	if _, err := l.f.WriteAt(l.pend, l.size-int64(len(l.pend))); err != nil {
+		l.failed = fmt.Errorf("eventlog: flush: %w", err)
+		return l.failed
+	}
+	l.pend = l.pend[:0]
 	return nil
 }
 
@@ -197,6 +234,10 @@ func (l *FileLog) Scan(ctx context.Context, from uint64, fn func(Record) error) 
 	if n == 0 || from > uint64(n) {
 		l.mu.Unlock()
 		return nil
+	}
+	if err := l.flush(); err != nil {
+		l.mu.Unlock()
+		return err
 	}
 	from = max(from, 1)
 	start := l.offs[from-1]
@@ -256,6 +297,9 @@ func (l *FileLog) TruncateAfter(ctx context.Context, seq uint64) error {
 	if seq >= uint64(len(l.offs)) {
 		return nil
 	}
+	if err := l.flush(); err != nil {
+		return err
+	}
 	cut := l.offs[seq]
 	if err := l.f.Truncate(cut); err != nil {
 		return fmt.Errorf("eventlog: truncate: %w", err)
@@ -278,7 +322,10 @@ func (l *FileLog) Close() error {
 		return nil
 	}
 	l.closed = true
-	err := l.fsync()
+	err := l.flush()
+	if err == nil {
+		err = l.fsync()
+	}
 	if cerr := l.f.Close(); err == nil {
 		err = cerr
 	}
