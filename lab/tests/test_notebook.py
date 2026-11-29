@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -111,6 +111,17 @@ def test_price_runs_on_the_run_fixture():
     printed = text_of(notebook)
     assert "half-life" in printed and "fit over" in printed
     assert images(notebook) >= 6
+
+
+def test_market_runs_on_the_committed_data():
+    """The market notebook measures real ADA, checks the three findings on
+    the committed sweep, fits GARCH and prints both scorecards, drawing
+    every figure."""
+    notebook = run_notebook("market.ipynb", {})
+    printed = text_of(notebook)
+    assert "ENGINE TODAY" in printed and "GARCH(1,1), tuning seeds" in printed and "J held-out" in printed
+    assert "inside 0.25x-4x" in printed and "impact share of variance" in printed
+    assert images(notebook) >= 7
 
 
 def test_guide_runs_on_real_data_when_asked(request):
