@@ -449,10 +449,19 @@ PANIC_SCORE = 0.2
 PATIENCE_SCALE = 3.0
 
 
+# The baseline of the engine's old open price rule, which the closed market
+# replaced: the lab's models of that rule (price_lib, market.closed's
+# rule "open", market.selling) still read it from markets.ada.
+OPEN_BASELINE = 3600.0
+
+
 def markets_params() -> dict:
-    """The markets section of the shipped m1 profile: every default spelled out."""
+    """The markets section of the shipped m1 profile: every default spelled
+    out, and the old open rule's baseline beside them."""
     with open(os.path.join(profiles_dir(), "m1.yaml")) as f:
-        return yaml.safe_load(f)["markets"]
+        m = yaml.safe_load(f)["markets"]
+    m["ada"].setdefault("baseline", OPEN_BASELINE)
+    return m
 
 
 @dataclass

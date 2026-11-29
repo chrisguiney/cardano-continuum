@@ -91,18 +91,27 @@ markets:
   # wanders as far as real ADA's: about 89% of runs stay within 0.25x-4x
   # of their start over one run hour, a third over four (lab/noise.ipynb,
   # option B).
-  # Each step's net buying (ADA bought less sold), saturated at the book's
-  # depth (wallet_depth * active wallets), moves log price by impact times
-  # its excess over its moving average over baseline seconds, per depth:
-  # the steady inflow of income bought in is the baseline and moves
-  # nothing, a surge of dip buying or a panic does, and the book deepens
-  # with the population. average is the seconds of ADA/USD's moving average, the
-  # level dip buyers buy under. kappa pulls log price back to the
-  # fundamental per hour (0: none).
+  # Each step's excess demand, the ADA the wallets wanted to buy (filled or
+  # not) less what they wanted to sell less the supply, saturated at the
+  # book's depth (wallet_depth * active wallets), moves log price by impact
+  # per depth, and the book deepens with the population. average is the
+  # seconds of ADA/USD's moving average, the level dip buyers buy under.
+  # kappa pulls log price back to the fundamental per hour (0: none).
   # trend is the fundamental's log drift per hour. shocks (none here) are
   # scheduled log moves of the price alone, {at: seconds, log: size}, to
-  # crash it on purpose. lab/price.ipynb derives the recovery these give.
-  ada: {start: 0.146596, news_vol: 0.6953, noise_vol: 0.2324, drift: 0, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.08, wallet_depth: 40, baseline: 3600, average: 7200, impact: 0.02, kappa: 0.3, trend: 0}
+  # crash it on purpose.
+  # supply is the ADA that restocks the exchanges from outside the
+  # population (the faucet on a devnet, a source funded at genesis in a
+  # fake run), all synthetic: s0 depths per active wallet per step at the
+  # fundamental, the floor the floats' drain measured on the wanted net
+  # buying, so the start is the resting price; eta, how much more is
+  # offered per log unit above the fundamental, so the price keeps about
+  # eta/(1+eta) of its news; rho, the pull per hour of each float back to
+  # target (0: each exchange's float); every, the seconds between one
+  # exchange's restocks. lab/closed.ipynb derives each.
+  ada:
+    {start: 0.146596, news_vol: 0.6953, noise_vol: 0.2324, drift: 0, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.08, wallet_depth: 40, average: 7200, impact: 0.02, kappa: 0.3, trend: 0,
+     supply: {s0: 0.381, eta: 4, rho: 8, target: 0, every: 60}}
   # The fallback for a currency that sets no vol or reversion of its own;
   # drift_scale multiplies each currency's yearly drift down to a run's span.
   fx: {vol: 0.02, reversion: 1, drift_scale: 0.2}

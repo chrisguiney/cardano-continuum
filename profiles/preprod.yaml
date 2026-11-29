@@ -250,9 +250,9 @@ markets:
   # ADA/USD, the currencies' rates and dynamics and the exchanges take their
   # defaults: rates are seeded from a snapshot of live FX and ADA prices
   # (make market-snapshot), the shares are synthetic. ADA/USD's feedback
-  # (ada.wallet_depth, baseline, impact, kappa, trend: the wallets' net
-  # buying moves the price) takes the defaults m1.yaml spells out; the book
-  # deepens with the active wallets.
+  # (ada.wallet_depth, impact, kappa, trend and the supply: the wallets'
+  # wanted buying less selling less the supply moves the price) takes the
+  # defaults m1.yaml spells out; the book deepens with the active wallets.
   # The chance of each further preferred currency: most wallets have none.
   extra: 0.15
   venue: {conversion: 0.01, loyalty: 0.003, noise: 0.002}

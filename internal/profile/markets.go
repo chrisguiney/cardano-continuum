@@ -43,20 +43,22 @@ type Markets struct {
 
 // ADAPath is ADA/USD: a log fundamental that news moves, a price that
 // takes the news at once and wanders off the fundamental on noise trading,
-// a pull back, and the feedback of the wallets' own trades. Per step of dt
-// hours,
+// a pull back, and the excess demand of the wallets' own orders against a
+// supply of ADA from outside. Per step of dt hours,
 //
 //	ln F' = ln F + (Trend + Drift*regime) dt + NewsVol √dt z1 + jumps
 //	ln P' = ln P + (ln F' - ln F) + NoiseVol √dt z2
-//	        + Kappa*(ln F - ln P) dt + Impact*(q - base),  q = tanh(flow/depth)
+//	        + Kappa*(ln F - ln P) dt + Impact*tanh(e)
+//	e     = (wanted buys - wanted sales - S) / depth
+//	S     = Supply.S0 * depth * exp(Supply.Eta (ln P - ln F))
 //
 // where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
-// jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, flow
-// is the ADA the wallets bought less what they sold in the step before, q
-// is that flow in depths (WalletDepth times the active wallets), saturated
-// at one, and base is q's moving average over Baseline seconds. The regime
-// and the jumps are news: they reprice the fundamental. A Shock moves the
-// price alone, so the pull heals it.
+// jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, the
+// wanted buys and sales are the ADA the wallets' orders wanted in the step
+// before, filled or not, depth is WalletDepth times the active wallets,
+// and S is the standing supply the exchanges are restocked with. The
+// regime and the jumps are news: they reprice the fundamental. A Shock
+// moves the price alone, so the pull and the flow heal it.
 //
 // Without the flow, the gap ln P - ln F is an Ornstein-Uhlenbeck process
 // whose spread settles at NoiseVol/√(2 Kappa), while ln F wanders as a walk.
@@ -66,8 +68,8 @@ type Markets struct {
 // this is USD flow over a USD depth that moves with the price. There
 // is no -vol²/2 term: ln P, not P, is driftless without regime and flow, so
 // the median price holds its level instead of decaying.
-// internal/market implements it; lab/price.ipynb derives the feedback's
-// dynamics and lab/noise.ipynb the split into news and noise.
+// internal/market implements it; lab/noise.ipynb derives the split into
+// news and noise and lab/closed.ipynb the excess demand and the supply.
 type ADAPath struct {
 	// Start is ADA/USD at time zero, and the fundamental's starting level.
 	Start float64 `yaml:"start"`
@@ -94,16 +96,11 @@ type ADAPath struct {
 	// times the flow, moves the price alike. A step's flow saturates at the
 	// depth through tanh, so no step moves it by more than twice Impact.
 	WalletDepth float64 `yaml:"wallet_depth"`
-	// Baseline is the seconds over which the standing net flow is averaged
-	// (the time constant of its moving average): only flow above or below
-	// it moves the price, so a steady inflow, such as income bought in
-	// every month, does not ratchet it, while a surge of dip buying does.
-	Baseline float64 `yaml:"baseline"`
 	// Average is the seconds over which ADA/USD's moving average is taken:
 	// the level a dip buyer compares the price to (market Price.Dip).
 	Average float64 `yaml:"average"`
-	// Impact is the log move one depth of saturated net buying over the
-	// baseline makes; 0 leaves the path exogenous. Nil takes the default,
+	// Impact is the log move one depth of saturated excess demand makes; 0
+	// leaves the path exogenous. Nil takes the default,
 	// so 0 can be set.
 	Impact *float64 `yaml:"impact"`
 	// Kappa is the pull of log rate back to the fundamental per hour; 0 is
@@ -114,6 +111,61 @@ type ADAPath struct {
 	// Shocks are scheduled moves of the exogenous walk, such as a crash to
 	// test recovery against; none by default.
 	Shocks []Shock `yaml:"shocks,omitempty"`
+	// Supply is the ADA that comes into the exchanges from outside the
+	// population.
+	Supply Supply `yaml:"supply"`
+}
+
+// Supply is the stream of ADA that restocks the exchanges' floats from
+// outside the wallets (on a devnet the faucet; in a fake run a source
+// funded at genesis): the holders, reserves and other markets the
+// population is a small sample of. It is what stops the population's
+// standing net buy from ratcheting the price: fiat-sized buying of B a
+// step meets S0 depths a wallet at P* = B / (S0 depth), and above P* buys
+// fewer ADA. Every number here is synthetic: exchange trades are off
+// chain, and nothing in the chain data fits them. lab/closed.ipynb derives
+// each one.
+type Supply struct {
+	// S0 is the standing supply per active wallet per step, in depths
+	// (WalletDepth ADA) at the fundamental: the default is the wanted net
+	// buying the drain of the exchanges' floats measured in the first ten
+	// minutes of the committed engine sweep (a floor, lab/closed.ipynb
+	// section 5), so the start is the resting price. Scaling with the
+	// active wallets, a growing population trading as before leaves the
+	// price where it was. 0 is no supply. Nil takes the default.
+	S0 *float64 `yaml:"s0"`
+	// Eta is the supply's elasticity to the price's gap to the
+	// fundamental: more is offered above F, less below. It is how much
+	// news the price keeps: the resting price follows a share
+	// Eta/(1+Eta) of the fundamental's moves (about 0.8 at 4). Chosen,
+	// not fitted. Nil takes the default.
+	Eta *float64 `yaml:"eta"`
+	// Rho is the pull per hour of each exchange's float back to Target:
+	// a drained float is refilled and a swollen one pays ADA back. It
+	// moves ADA in and out of the floats, not into the market, so it is
+	// not in the excess demand. Chosen for the float band. Nil takes the
+	// default.
+	Rho *float64 `yaml:"rho"`
+	// Target is the lovelace each exchange's float is restocked toward; 0
+	// takes the exchange's own Float.
+	Target uint64 `yaml:"target"`
+	// Every is the seconds between restocks of each exchange: the supply
+	// accrues every step and is delivered in one transaction an interval.
+	Every float64 `yaml:"every"`
+}
+
+// Terms are the supply's s0, eta and rho, zero where unset.
+func (s Supply) Terms() (s0, eta, rho float64) {
+	if s.S0 != nil {
+		s0 = *s.S0
+	}
+	if s.Eta != nil {
+		eta = *s.Eta
+	}
+	if s.Rho != nil {
+		rho = *s.Rho
+	}
+	return s0, eta, rho
 }
 
 // Shock is one scheduled move of ADA/USD's exogenous walk: at the step At
@@ -234,27 +286,26 @@ type DeathResponse struct {
 
 const ada = 1_000_000
 
-// The price feedback's defaults (ADAPath), synthetic, not fitted. The
-// gain, impact times baseline/dt (7.2 per depth), is what one lasting
-// change of the standing flow moves log price by; the default
-// population's dip buying is too weak against its standing flow and its
-// noise for a gain that would let it lead a recovery without wrecking the
-// price (lab/price.ipynb has the numbers), so kappa still closes most of a
-// crash and the flow helps. lab/price.ipynb lists the measured half-lives.
+// The price feedback's defaults (ADAPath), synthetic, not fitted. With the
+// wanted flow counted and the supply restocking the floats, the wallets'
+// fiat-sized buying heals a crash: a halving is half healed in about ten
+// run minutes, the flow doing over 90% of it against kappa's pull, and the
+// floats hold within about 0.6-1.3 of their target at rho 8
+// (lab/closed.ipynb sections 8 and 9). The supply reads the fundamental
+// with eta 4, so the price keeps about 79% of its news over four hours and
+// about half of four-hour runs stay within 0.25x-4x of their start.
 //
 // The walk's defaults are fitted to real ADA's volatility first
 // (lab/noise.ipynb, option B): news, noise and jumps add up to the daily
 // variance of the year behind the snapshot's ada.vol (0.75 a year, a step
 // standing for a day), the noise is what gives the gap a spread of 0.3 at
-// kappa 0.3, so a halving stands 2.3 spreads out and heals with a
-// half-life of 2.3 run hours, and the rest is news. The regime is off: its
-// variance went to the news, and it added neither clustering nor tail.
-// The price then wanders as far as real ADA's: about 89% of runs stay
-// within 0.25x-4x of their start over one run hour (a profile year), about
-// a third over four.
+// kappa 0.3, and the rest is news.
 const (
 	defaultWalletDepth = 40
-	defaultBaseline    = 3600
+	defaultS0          = 0.381
+	defaultEta         = 4
+	defaultRho         = 8
+	defaultEvery       = 60
 	defaultAverage     = 7200
 	defaultImpact      = 0.02
 	defaultKappa       = 0.3
@@ -286,10 +337,10 @@ func DefaultMarkets() Markets {
 			JumpRate:    3,
 			JumpSD:      0.08,
 			WalletDepth: defaultWalletDepth,
-			Baseline:    defaultBaseline,
 			Average:     defaultAverage,
 			Impact:      ptr(defaultImpact),
 			Kappa:       ptr(defaultKappa),
+			Supply:      Supply{S0: ptr(defaultS0), Eta: ptr(defaultEta), Rho: ptr(defaultRho), Every: defaultEvery},
 		},
 		FX:         FXPath{Vol: 0.02, Reversion: 1, DriftScale: 0.2},
 		Currencies: cs,
@@ -340,7 +391,6 @@ func (m Markets) fill() Markets {
 	or(&m.ADA.JumpMean, d.ADA.JumpMean)
 	or(&m.ADA.JumpSD, d.ADA.JumpSD)
 	or(&m.ADA.WalletDepth, d.ADA.WalletDepth)
-	or(&m.ADA.Baseline, d.ADA.Baseline)
 	or(&m.ADA.Average, d.ADA.Average)
 	if m.ADA.Impact == nil {
 		m.ADA.Impact = d.ADA.Impact
@@ -348,6 +398,16 @@ func (m Markets) fill() Markets {
 	if m.ADA.Kappa == nil {
 		m.ADA.Kappa = d.ADA.Kappa
 	}
+	if m.ADA.Supply.S0 == nil {
+		m.ADA.Supply.S0 = d.ADA.Supply.S0
+	}
+	if m.ADA.Supply.Eta == nil {
+		m.ADA.Supply.Eta = d.ADA.Supply.Eta
+	}
+	if m.ADA.Supply.Rho == nil {
+		m.ADA.Supply.Rho = d.ADA.Supply.Rho
+	}
+	or(&m.ADA.Supply.Every, d.ADA.Supply.Every)
 	or(&m.FX.Vol, d.FX.Vol)
 	or(&m.FX.Reversion, d.FX.Reversion)
 	or(&m.FX.DriftScale, d.FX.DriftScale)
@@ -386,7 +446,8 @@ func (m Markets) validate() error {
 	}{
 		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.news_vol", m.ADA.NewsVol}, {"ada.noise_vol", m.ADA.NoiseVol},
 		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
-		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.baseline", m.ADA.Baseline}, {"ada.average", m.ADA.Average}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
+		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.average", m.ADA.Average}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
+		{"ada.supply.s0", *m.ADA.Supply.S0}, {"ada.supply.eta", *m.ADA.Supply.Eta}, {"ada.supply.rho", *m.ADA.Supply.Rho}, {"ada.supply.every", m.ADA.Supply.Every},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
 		{"venue.loyalty", m.Venue.Loyalty}, {"venue.noise", m.Venue.Noise}, {"births.window", m.Births.Window},
 		{"births.min", m.Births.Min},
@@ -407,8 +468,11 @@ func (m Markets) validate() error {
 		}
 	}
 
-	if !(m.ADA.WalletDepth > 0) || !(m.ADA.Baseline > 0) || !(m.ADA.Average > 0) {
-		return fieldErr("markets.ada", "need wallet_depth, baseline and average > 0, got %s, %s and %s", ff(m.ADA.WalletDepth), ff(m.ADA.Baseline), ff(m.ADA.Average))
+	if !(m.ADA.WalletDepth > 0) || !(m.ADA.Average > 0) {
+		return fieldErr("markets.ada", "need wallet_depth and average > 0, got %s and %s", ff(m.ADA.WalletDepth), ff(m.ADA.Average))
+	}
+	if m.ADA.Supply.Every < m.Step {
+		return fieldErr("markets.ada.supply.every", "must be at least step (%s), got %s", ff(m.Step), ff(m.ADA.Supply.Every))
 	}
 	if !(m.Extra >= 0 && m.Extra < 1) {
 		return fieldErr("markets.extra", "must be in [0, 1), got %s", ff(m.Extra))

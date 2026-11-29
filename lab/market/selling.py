@@ -190,7 +190,10 @@ def from_m1(path: str | None = None) -> World:
     kinds = tuple(replace(k, share=k.share / total) for k in kinds)
     m = doc["markets"]
     a, d = m["ada"], m["deaths"]
-    fb = Feedback(impact=a["impact"], baseline=a["baseline"], average=a["average"], wallet_depth=a["wallet_depth"],
+    # The engine's closed market has no baseline; this model is of the
+    # open rule, so it keeps the open rule's when the profile has none.
+    fb = Feedback(impact=a["impact"], baseline=a.get("baseline", Feedback.baseline), average=a["average"],
+                  wallet_depth=a["wallet_depth"],
                   trend_window=m["births"]["window"], death_window=d["window"], death_beta=d["beta"],
                   death_min=d["min"], death_max=d["max"], death_hodl=d["hodl"], step=m["step"])
     return World(kinds=kinds, feedback=fb)

@@ -108,7 +108,11 @@ func TestMarketsRejects(t *testing.T) {
 		"drift scale":      "  fx: {drift_scale: -1}\n",
 		"depth":            "  ada: {wallet_depth: -1}\n",
 		"old depth":        "  ada: {depth: 2000}\n",
-		"baseline":         "  ada: {baseline: -1}\n",
+		"old baseline":     "  ada: {baseline: 3600}\n",
+		"supply s0":        "  ada: {supply: {s0: -0.1}}\n",
+		"supply eta":       "  ada: {supply: {eta: .nan}}\n",
+		"supply rho":       "  ada: {supply: {rho: -1}}\n",
+		"supply every":     "  ada: {supply: {every: 5}}\n",
 		"average":          "  ada: {average: -1}\n",
 		"impact":           "  ada: {impact: -0.1}\n",
 		"kappa":            "  ada: {kappa: .inf}\n",
@@ -262,21 +266,28 @@ func TestFXOfFallsBack(t *testing.T) {
 }
 
 // The price's feedback terms default to the documented values, and an
-// explicit zero impact or kappa is kept: zero impact is an exogenous path,
-// zero kappa a price with no fundamental.
+// explicit zero impact, kappa or supply term is kept: zero impact is an
+// exogenous path, zero kappa a price with no fundamental, zero s0 a market
+// with no supply stream.
 func TestMarketsFeedbackDefaults(t *testing.T) {
 	d := DefaultMarkets().ADA
-	if d.WalletDepth <= 0 || d.Baseline <= 0 || d.Average <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
-		t.Fatalf("defaults %+v: want wallet depth, baseline, impact and kappa positive, symmetric jumps", d)
+	if d.WalletDepth <= 0 || d.Average <= 0 || d.Impact == nil || *d.Impact <= 0 || d.Kappa == nil || *d.Kappa <= 0 || d.JumpMean != 0 {
+		t.Fatalf("defaults %+v: want wallet depth, impact and kappa positive, symmetric jumps", d)
+	}
+	if s := d.Supply; *s.S0 != 0.381 || *s.Eta != 4 || *s.Rho != 8 || s.Target != 0 || s.Every != 60 {
+		t.Fatalf("supply defaults %+v: want s0 0.381, eta 4, rho 8, target the floats, every 60 s", s)
 	}
 
-	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {impact: 0, kappa: 0, trend: 0.1}\n"))
+	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {impact: 0, kappa: 0, trend: 0.1, supply: {s0: 0, eta: 0, rho: 0}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := f.Markets.ADA
-	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.WalletDepth != d.WalletDepth || a.Baseline != d.Baseline {
-		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth and baseline defaulted", a)
+	if *a.Impact != 0 || *a.Kappa != 0 || a.Trend != 0.1 || a.WalletDepth != d.WalletDepth || a.Average != d.Average {
+		t.Fatalf("ada %+v: want impact and kappa 0 kept, trend set, depth and average defaulted", a)
+	}
+	if s := a.Supply; *s.S0 != 0 || *s.Eta != 0 || *s.Rho != 0 || s.Every != d.Supply.Every {
+		t.Fatalf("supply %+v: want s0, eta and rho 0 kept, every defaulted", s)
 	}
 }
 

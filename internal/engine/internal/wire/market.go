@@ -10,26 +10,31 @@ type Quote struct {
 }
 
 // Price is the body of a Price decision: ADA/USD's move to Step, recorded
-// for every step whose predecessor had trades or a baseline, so every step
-// once a trade has set the baseline. Buy and Sell are the ADA
-// the wallets' orders bought and sold in the step before; Base is the
-// baseline their net flow was measured against (its moving average, that
-// flow included) and Depth the book's depth in ADA; Impact is the log move
-// the excess over the baseline made and Pull the fundamental's, beside the
-// exogenous walk's (internal/market). ADA is ADA/USD at Step and Fund the
-// fundamental's ADA/USD there, so ln(ADA/Fund) is the gap. Replaying the
-// flows onto the seed's walk, with the active wallets, reproduces every
-// quote.
+// for every step whose predecessor had flow or supply. Buy and Sell are
+// the ADA the wallets' orders bought and sold in the step before (volume);
+// WantBuy and WantSell what they wanted to buy and sell there, filled or
+// not, and Forced the part of WantSell forced sales wanted; Supply is the
+// supply stream's ADA and Excess the excess demand in depths, wanted buys
+// less wanted sales less the supply over Depth, the book's depth in ADA;
+// Impact is the log move the excess made and Pull the fundamental's,
+// beside the exogenous walk's (internal/market). ADA is ADA/USD at Step
+// and Fund the fundamental's ADA/USD there, so ln(ADA/Fund) is the gap.
+// Replaying the wanted flows onto the seed's walk, with the active
+// wallets, reproduces every quote.
 type Price struct {
-	Step   int     `json:"step"`
-	ADA    float64 `json:"ada"`
-	Fund   float64 `json:"fund"`
-	Buy    float64 `json:"buy"`
-	Sell   float64 `json:"sell"`
-	Base   float64 `json:"base"`
-	Depth  float64 `json:"depth"`
-	Impact float64 `json:"impact"`
-	Pull   float64 `json:"pull"`
+	Step     int     `json:"step"`
+	ADA      float64 `json:"ada"`
+	Fund     float64 `json:"fund"`
+	Buy      float64 `json:"buy"`
+	Sell     float64 `json:"sell"`
+	WantBuy  float64 `json:"want_buy"`
+	WantSell float64 `json:"want_sell"`
+	Forced   float64 `json:"forced"`
+	Supply   float64 `json:"supply"`
+	Excess   float64 `json:"excess"`
+	Depth    float64 `json:"depth"`
+	Impact   float64 `json:"impact"`
+	Pull     float64 `json:"pull"`
 }
 
 // Mid is one currency's mid rate.

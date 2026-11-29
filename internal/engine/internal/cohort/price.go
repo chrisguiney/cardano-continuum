@@ -34,7 +34,7 @@ func newPrice(m *Market, emit Emitter) *Price {
 }
 
 // Advance moves ADA/USD to at's step, logging a Price record for each
-// step a trade moved; the book is as deep as the active wallets make it
+// step with flow or supply; the book is as deep as the active wallets make it
 // now. The engine calls it before every event, so whatever reads the market
 // at at reads the price quoted for at's step.
 func (p *Price) Advance(at sched.Time) {
@@ -45,22 +45,16 @@ func (p *Price) Advance(at sched.Time) {
 	wallets := p.r.census.Count(profile.Wallet, population.Active)
 	for _, mv := range p.px.Advance(at, wallets) {
 		p.emit.Emit(at, wire.KindPrice, 0, wire.Price{
-			Step:   mv.Step,
-			ADA:    mv.ADA,
-			Fund:   mv.Fund,
-			Buy:    mv.Buy,
-			Sell:   mv.Sell,
-			Base:   mv.Base,
-			Depth:  mv.Depth,
-			Impact: mv.Impact,
-			Pull:   mv.Pull,
+			Step: mv.Step, ADA: mv.ADA, Fund: mv.Fund, Buy: mv.Buy, Sell: mv.Sell,
+			WantBuy: mv.WantBuy, WantSell: mv.WantSell, Forced: mv.Forced, Supply: mv.Supply, Excess: mv.Excess,
+			Depth: mv.Depth, Impact: mv.Impact, Pull: mv.Pull,
 		})
 	}
 }
 
-// Fill adds a submitted exchange trade to at's flow: a buy's gross ADA
-// (what the wallet bought, the withdrawal fee included), or a sale's.
-// Other intents add nothing.
+// Fill adds a submitted exchange trade to at's flow, as volume and as
+// wanted flow: a buy's gross ADA (what the wallet bought, the withdrawal
+// fee included), or a sale's. Other intents add nothing.
 func (p *Price) Fill(at sched.Time, pd *wire.Pending) {
 	if p.px == nil || pd.Order == nil {
 		return
@@ -71,6 +65,11 @@ func (p *Price) Fill(at sched.Time, pd *wire.Pending) {
 		gross += pd.Order.Fee
 	}
 	p.px.Fill(at, buy, float64(gross)/lovelace)
+	side := market.Sell
+	if buy {
+		side = market.Buy
+	}
+	p.px.Want(at, side, float64(gross)/lovelace)
 }
 
 // Save is ADA/USD's state, the price's snapshot section; nil without a

@@ -372,6 +372,8 @@ func TestMarketsBirthsByCurrency(t *testing.T) {
 	cfg := testConfig(t, 31, 0)
 	cfg.Profiles, cfg.Cohorts = reg, nil
 	m := profile.DefaultMarkets()
+	// An exogenous price, so the expected births read the path the run saw.
+	m.ADA.Impact = new(float64)
 	if err := Populate(&cfg, profile.File{Markets: &m}); err != nil {
 		t.Fatal(err)
 	}

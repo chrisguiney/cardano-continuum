@@ -534,9 +534,14 @@ func replayQuotes(t *testing.T, cfg Config, recs []eventlog.Record) []quoteAt {
 			}
 			at := sched.Time(pr.Step-1) * step
 			wallets := int(math.Round(pr.Depth / cfg.Markets.ADA.WalletDepth))
-			px.Advance(at, wallets)
-			px.Fill(at, true, pr.Buy)
-			px.Fill(at, false, pr.Sell)
+			if pr.Supply == 0 {
+				wallets = 0
+			}
+			// A step with no record had no flow and no supply: no wallets.
+			px.Advance(at, 0)
+			px.Want(at, market.Buy, pr.WantBuy)
+			px.Want(at, market.Sell, pr.WantSell-pr.Forced)
+			px.Want(at, market.Forced, pr.Forced)
 			if px.Advance(at+step, wallets); path.ADA(at+step) != pr.ADA {
 				t.Fatalf("price record %+v, replayed %v", pr, path.ADA(at+step))
 			}
@@ -545,7 +550,7 @@ func replayQuotes(t *testing.T, cfg Config, recs []eventlog.Record) []quoteAt {
 			if err := eventlog.Decode(rec.Body, &q); err != nil {
 				t.Fatal(err)
 			}
-			if px.Advance(rec.At, 1); q.ADA != path.ADA(rec.At) {
+			if px.Advance(rec.At, 0); q.ADA != path.ADA(rec.At) {
 				t.Fatalf("quote at %d: ADA %v, replayed %v", rec.At, q.ADA, path.ADA(rec.At))
 			}
 			out = append(out, quoteAt{Quote: q, at: rec.At})

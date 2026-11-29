@@ -44,7 +44,7 @@ def summarise(log: str) -> dict:
             quotes.append([round(r["at"] / 1000, 3), round(b["ada"], DIGITS)])
             continue
         moves.append([b["step"], round(b["ada"], DIGITS), round(b["buy"], 3), round(b["sell"], 3),
-                      round(b["base"], 3), round(b["depth"], 3),
+                      round(b.get("base", 0.0), 3), round(b["depth"], 3),
                       round(b["impact"], DIGITS + 2), round(b["pull"], DIGITS + 2)])
     return {"step_seconds": STEP_SECONDS, "quotes": quotes, "moves": moves}
 
