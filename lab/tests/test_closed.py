@@ -194,3 +194,54 @@ def test_predict_is_recovery_in_chunks():
         assert got[key] == pytest.approx(one[key], nan_ok=True)
     assert got["float"].shape == (6, 3)
     assert len(closed.predict(m, paths=5, chunk=2, seed=7, at=1.0, hours=1.0)["half_life"]) == 5
+
+
+def go_fixture():
+    import json
+    import os
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "price", "closed.json")) as f:
+        return json.load(f)
+
+
+def test_go_closed_market_agrees_with_the_mean_field():
+    """internal/market's closed market is this one: on the fixture
+    TestLabClosedFixture writes (200 seeds of the default market, a
+    population wanting fiat-sized buys of s0 depths a wallet at the start
+    price, no flow noise, and each seed's twin crashed by half at the
+    first hour), the four-hour moves' means and spreads, the news priced
+    (the four-hour slope of ln P on ln F), the band share, the crash's
+    half-life and the flow's share of its healing agree with 1,000 mean
+    field paths within four standard errors of their difference."""
+    fx = go_fixture()
+    a, s = fx["ada"], fx["supply"]
+    walk = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
+                       regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
+                       jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+    assert walk == split.from_markets(guide_lib.markets_params())
+    m = closed.Market(walk=walk, flow=closed.Flow(fiat=fx["fiat"], sd=0.0), impact=fx["impact"],
+                      wallet_depth=fx["wallet_depth"], wallets=float(fx["wallets"]), eta=s["eta"], s0=s["s0"],
+                      anchor="fund")
+    rc = closed.recovery(m, fx["shock"], fx["shock_at"] / 3600, fx["hours"] - fx["shock_at"] / 3600, seed=5, paths=1000)
+    p = rc["plain"]
+    widest = np.abs(p.ln_p).max(axis=1)
+    lab = {"f4": p.ln_f[:, -1], "p4": p.ln_p[:, -1], "in4": (widest <= math.log(4)).astype(float),
+           "half_life": np.where(np.isinf(rc["half_life"]), -1.0, rc["half_life"]), "flow_share": rc["flow_share"]}
+    go = {k: np.array([q[k] for q in fx["paths"]], dtype=float) for k in lab}
+    assert (go["half_life"] > 0).all() and (lab["half_life"] > 0).all()
+    for k in lab:
+        g, l = go[k], lab[k]
+        se = math.sqrt(g.var() / len(g) + l.var() / len(l))
+        assert abs(g.mean() - l.mean()) <= 4 * se, (k, g.mean(), l.mean(), se)
+    for k in ("f4", "p4"):
+        g, l = go[k], lab[k]
+        se = math.sqrt(g.std() ** 2 / (2 * len(g)) + l.std() ** 2 / (2 * len(l)))
+        assert abs(g.std() - l.std()) <= 4 * se, (k, g.std(), l.std(), se)
+
+    def slope(f, p):
+        b = np.cov(f, p)[0, 1] / f.var()
+        resid = p - p.mean() - b * (f - f.mean())
+        return b, math.sqrt(resid.var() / (len(f) * f.var()))
+
+    (bg, sg), (bl, sl) = slope(go["f4"], go["p4"]), slope(lab["f4"], lab["p4"])
+    assert abs(bg - bl) <= 4 * math.sqrt(sg ** 2 + sl ** 2), (bg, bl)
+    assert 0.6 < bl < 0.95

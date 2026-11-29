@@ -13,7 +13,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
 )
 
-var update = flag.Bool("update", false, "rewrite lab/tests/fixtures/price/split.json")
+var update = flag.Bool("update", false, "rewrite the lab fixtures under lab/tests/fixtures/price")
 
 // walked is an agent-free run of the price: ln P and ln F after each step.
 type walked struct{ p, f []float64 }
