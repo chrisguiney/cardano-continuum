@@ -175,6 +175,13 @@ which spells out every default) give the wallets an ADA market:
   and an exchange rate for each of 15 currencies, from the dollar and euro to
   the lira, peso and naira. Time is compressed, so a run of minutes sees
   rallies and drawdowns.
+- The wallets' own trades move the price: net buying beyond its usual level
+  lifts it and net selling lowers it, against an order book that deepens
+  with the population. A weak pull to a fundamental (`kappa`) brings it back
+  after a crash. With the defaults that pull does most of the recovering:
+  the simulated population does not buy dips strongly enough to lift the
+  price on its own, and with `kappa: 0` a halved price stays halved.
+  `lab/price.ipynb` derives and measures this.
 - The starting ADA price and each currency's rate, volatility, drift against
   USD and mean reversion are fitted to a year of public data (Frankfurter and
   CoinGecko), committed as `internal/profile/fxsnapshot.json`. `make

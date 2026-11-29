@@ -5,8 +5,9 @@ bought less what they sold, less its moving average (the baseline), moves
 the next step's price against a book as deep as the active wallets make it,
 beside the exogenous walk and a weak pull to a fundamental.
 `PriceFeedback.tla` checks the loop on a discretised log price: the price
-stays in a band with no floor or cap in the rules, the flow alone (kappa
-zero) recovers a crash quickly against bounded adversarial shocks, an order
+stays in a band with no floor or cap in the rules, a strong enough dip
+buying recovers a crash without the pull (kappa zero) against bounded
+adversarial shocks, an order
 fills at the price quoted for its step, a restart loses no flow, and the
 standing buy of income invested every month does not ratchet the price.
 
@@ -38,6 +39,21 @@ fills from seeing a price their own flow made (`PriceFeedbackLookAheadBug`),
 and the snapshot must carry the step's pending flow
 (`PriceFeedbackLossySnapshotBug`). Every config runs at one wallet and two:
 the rules and the depth scale together, so the verdicts hold at both.
+
+## What the engine does instead
+
+The recovery properties hold for the model's flow, not the engine's. The
+configs give dip buying `Dip = 3` ticks per tick of gap against a depth of
+`WalletDepth = 2` per wallet, enough to beat the shocks. The engine's
+population leans far less: fitted from a run's Price records its dip slope
+is near zero or negative (momentum, panic selling and abandonment outweigh
+the dip buyers, and most buys find no exchange with free ADA). With the
+defaults, a 50% crash on seeds 7-9 at 200 wallets closes half its gap in
+1.9-2.4 run hours with kappa 0.3 and not at all in 3 hours with kappa 0
+(lab/price.ipynb, Measured half-lives). The pull does the recovering; the
+flow moves the price but does not lift it back. `QuickRecovery` and
+`Recovers` say what the loop can do with a population that buys dips, not
+what the default population does.
 
 ## What is modelled
 
@@ -99,7 +115,7 @@ the rules and the depth scale together, so the verdicts hold at both.
 | the baseline is in depths, so a growing population adds no excess (`TestGrowthDoesNotRatchet`) | the baseline is in ADA at a population fixed in a behaviour | at a fixed `w` the two are the same | - |
 | the baseline starts at zero, so a run's opening lifts the price once while it catches up | the baseline starts settled at the start's flow | the opening is a one-off the code documents (price.go `Price`); the model checks the settled market a crash lands in | `PriceFeedbackRawFlowBug` |
 | dip buyers read the price's moving average over `markets.ada.average` | dip buying per tick under `Fund` | the average is slow against a recovery; a fast one would act like the fast baseline | `PriceFeedbackFastBaselineBug` |
-| the pull is `kappa (ln F - ln P) dt`, 0.1 an hour by default | `Kappa` ticks toward `Fund` past `KGap`, 0 in the main configs | the claim checked is that the flow recovers a crash without the pull; a tick-a-step pull alone is shown too slow | `PriceFeedbackNoFlowBug` |
+| the pull is `kappa (ln F - ln P) dt`, 0.3 an hour by default | `Kappa` ticks toward `Fund` past `KGap`, 0 in the main configs | the claim checked is that a strong dip buying recovers a crash without the pull (the engine's does not, see above); a tick-a-step pull alone is shown too slow | `PriceFeedbackNoFlowBug` |
 | the walk is a regime-switching random walk with jumps | adversarial noise in `-Shock..Shock` for `MaxNoise` steps after the jump | mean-zero noise cannot push one way forever; an unbounded adversary outlasts any flow a baseline absorbs | `PriceFeedbackExogenousBug` |
 | a trade counts at submission, even if it later gives up | every order fills | a refused order's flow is small and the rule is where it counts, not whether | - |
 | reads past the engine's step are forecasts (the walk's moves from today's price) | not modelled | hazards thin against them and they move nothing | - |
