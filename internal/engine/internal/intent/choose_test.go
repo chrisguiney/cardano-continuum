@@ -14,6 +14,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/population"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
 	"github.com/chrisguiney/cardano-continuum/internal/rng"
+	"github.com/chrisguiney/cardano-continuum/internal/sched"
 )
 
 // viewChain serves a govChain's view as the intent's Chain.
@@ -96,6 +97,73 @@ func TestWithdrawalWaitsForOneInFlight(t *testing.T) {
 		p, why := ch.Prepare(0, actor, withdraw, rand.New(rand.NewPCG(1, 2)))
 		if got := p != nil; got != tc.want {
 			t.Errorf("%s: prepared %t (%q), want %t", tc.name, got, why, tc.want)
+		}
+	}
+}
+
+// floats is a flight whose exchanges each have free lovelace to pay out.
+type floats struct {
+	flight
+	// free is what every actor can spend.
+	free uint64
+}
+
+func (f floats) Spendable(uint64) uint64 { return f.free }
+
+// budgeted is a roster whose every wallet has a budget.
+type budgeted struct {
+	wallets
+	// budget is each wallet's profile budget.
+	budget profile.Lovelace
+}
+
+func (b budgeted) Profile(population.ActorID) *profile.Profile {
+	return &profile.Profile{Budget: b.budget}
+}
+
+// venue is a market with one exchange, actor 7, that quotes every wallet.
+type venue struct{}
+
+func (venue) Order(_ sched.Time, w population.ActorID, buy bool, able func(population.ActorID) bool, _ *rand.Rand) (wire.Order, population.ActorID, bool) {
+	if able != nil && !able(7) {
+		return wire.Order{}, 0, false
+	}
+	return wire.Order{Wallet: uint64(w), Primary: 1, Fee: 500_000}, 7, true
+}
+
+// A buy no exchange can pay is refused, but it is returned with what it
+// wanted, so the price hears it; a buy an exchange can pay only in part
+// wants the whole of what it drew and is paid what the venue has free.
+func TestBuyWantsWhatItDrew(t *testing.T) {
+	t.Parallel()
+	store, err := keys.New(rng.Seed{9}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buy := agenda.Intent{Kind: profile.IntentBuyADA, Actor: 1}
+	const budget = 1_000_000_000
+	for _, tc := range []struct {
+		name string
+		free uint64
+		why  bool
+	}{{"dry", 0, true}, {"short", MinTrade + FeeHeadroom + 1_000_000, false}, {"wet", 1 << 40, false}} {
+		ch := New(Spec{}, Env{
+			Flight: floats{free: tc.free},
+			Roster: budgeted{wallets: wallets{store: store}, budget: budget},
+			Market: venue{},
+		}).Chooser
+		p, why := ch.Prepare(0, population.Actor{ID: 1}, buy, rand.New(rand.NewPCG(1, 2)))
+		if p == nil || (why != "") != tc.why {
+			t.Fatalf("%s: prepared %v (%q)", tc.name, p, why)
+		}
+		if p.Wanted < budget*buyShare || p.Wanted > budget*(buyShare+buySpread) {
+			t.Fatalf("%s: wants %d, want a draw of the budget", tc.name, p.Wanted)
+		}
+		if tc.why {
+			continue
+		}
+		if paid := p.Amount + p.Order.Fee; paid != min(p.Wanted, tc.free-FeeHeadroom) {
+			t.Fatalf("%s: pays %d of %d wanted with %d free", tc.name, paid, p.Wanted, tc.free)
 		}
 	}
 }

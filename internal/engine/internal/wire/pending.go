@@ -37,6 +37,9 @@ type Pending struct {
 	Actor uint64 `json:"actor"`
 	// Refill marks the faucet's refill, which no retry machine drives.
 	Refill bool `json:"refill,omitzero"`
+	// Wanted is the lovelace a buy wanted before its venue's free ADA cut
+	// it: what the price heard when the buy was decided.
+	Wanted uint64 `json:"wanted,omitzero"`
 	// Attempt is the current attempt and its retry machine.
 	Attempt
 	// Args are what every attempt builds.

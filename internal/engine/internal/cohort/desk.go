@@ -37,6 +37,16 @@ func (d *Desk) Position(id population.ActorID, t sched.Time) (agenda.Position, b
 	}, true
 }
 
+// Mid is ADA's mid rate at t in the wallet's primary currency: what a
+// sum of its owner's fiat buys at, before any venue's spread.
+func (d *Desk) Mid(id population.ActorID, t sched.Time) (float64, bool) {
+	st := d.m.r.Rec(id)
+	if !d.m.On() || st == nil || st.Trader == nil {
+		return 0, false
+	}
+	return d.m.path.Mid(st.Trader.Primary, t), true
+}
+
 // Order quotes the wallet's buy or sale at its venue (market.Path.Venue)
 // and names the exchange's actor. able, if not nil, says which exchange
 // actors can fill it. It draws from r.

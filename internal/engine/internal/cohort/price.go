@@ -52,9 +52,9 @@ func (p *Price) Advance(at sched.Time) {
 	}
 }
 
-// Fill adds a submitted exchange trade to at's flow, as volume and as
-// wanted flow: a buy's gross ADA (what the wallet bought, the withdrawal
-// fee included), or a sale's. Other intents add nothing.
+// Fill adds a submitted exchange trade to at's volume: a buy's gross ADA
+// (what the wallet bought, the withdrawal fee included), or a sale's.
+// Other intents add nothing. What moves the price is Want.
 func (p *Price) Fill(at sched.Time, pd *wire.Pending) {
 	if p.px == nil || pd.Order == nil {
 		return
@@ -65,11 +65,15 @@ func (p *Price) Fill(at sched.Time, pd *wire.Pending) {
 		gross += pd.Order.Fee
 	}
 	p.px.Fill(at, buy, float64(gross)/lovelace)
-	side := market.Sell
-	if buy {
-		side = market.Buy
+}
+
+// Want adds an order's wanted lovelace to at's excess demand, filled or
+// not: a buy, a sale, or a forced sale.
+func (p *Price) Want(at sched.Time, side market.Side, amount uint64) {
+	if p.px == nil || amount == 0 {
+		return
 	}
-	p.px.Want(at, side, float64(gross)/lovelace)
+	p.px.Want(at, side, float64(amount)/lovelace)
 }
 
 // Save is ADA/USD's state, the price's snapshot section; nil without a

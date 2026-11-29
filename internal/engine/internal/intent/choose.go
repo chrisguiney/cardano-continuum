@@ -49,6 +49,10 @@ func Voter(ring Ring, id population.ActorID) (chain.Voter, string) {
 // choiceNames are a vote's choices by common.GovVote value.
 var choiceNames = map[uint8]string{common.GovVoteNo: "no", common.GovVoteYes: "yes", common.GovVoteAbstain: "abstain"}
 
+// Prepare turns the actor's intent at at into the pending intent its first
+// attempt builds, or says why it cannot. A buy its venue lacks the ADA to
+// pay is refused but still returned, with what it wanted (Pending.Wanted):
+// the chain refuses it, the price hears it.
 func (ch *Chooser) Prepare(at sched.Time, a population.Actor, in agenda.Intent, r *rand.Rand) (*wire.Pending, string) {
 	p := &wire.Pending{Actor: uint64(a.ID), Args: wire.Args{Kind: string(in.Kind), To: uint64(in.Target)}}
 	switch in.Kind {
@@ -244,10 +248,11 @@ func (ch *Chooser) prepareTrade(at sched.Time, a population.Actor, p *wire.Pendi
 		gross = max(MinTrade, uint64(float64(ch.env.Roster.Profile(a.ID).Budget)*(buyShare+buySpread*r.Float64())))
 		able = func(x population.ActorID) bool { return ch.env.Flight.Spendable(uint64(x)) >= MinTrade+FeeHeadroom }
 	}
+	p.Wanted = gross
 	o, venue, ok := ch.env.Market.Order(at, a.ID, buy, able, r)
 	if !ok {
 		if buy {
-			return nil, "no exchange with free ADA quotes the wallet's currencies"
+			return p, "no exchange with free ADA quotes the wallet's currencies"
 		}
 		return nil, "no exchange quotes the wallet's currencies"
 	}
@@ -256,7 +261,7 @@ func (ch *Chooser) prepareTrade(at sched.Time, a population.Actor, p *wire.Pendi
 	if buy {
 		gross = min(gross, ch.env.Flight.Spendable(uint64(venue))-FeeHeadroom)
 		if o.Fee >= gross {
-			return nil, "withdrawal fee exceeds the purchase"
+			return p, "withdrawal fee exceeds the purchase"
 		}
 		p.Actor, p.To, p.Amount = uint64(venue), uint64(a.ID), gross-o.Fee
 		return p, ""

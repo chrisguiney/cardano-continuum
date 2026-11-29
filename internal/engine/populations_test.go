@@ -335,6 +335,64 @@ func TestMarketsExchangesAreFundedActors(t *testing.T) {
 	}
 }
 
+// Every buy wanted is heard by the price, filled or not: with floats too
+// small to pay a buy out but from what sellers bring in, the wallets' and
+// households' buys are refused on chain as dry, and the step of every such
+// refusal still carries wanted buying in its price record, many times
+// what was bought over the run. A forced sale is a wanted sale counted
+// apart.
+func TestMarketsDryBuysAreHeard(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t, 24, 40)
+	m, h := profile.DefaultMarkets(), profile.DefaultHumans()
+	for i := range m.Exchanges {
+		m.Exchanges[i].Float = 2_000_000
+	}
+	if err := Populate(&cfg, profile.File{Markets: &m, Humans: &h}); err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld(t, cfg)
+	w.run(cfg.Slots.EpochStart(4), 0, nil)
+
+	var bought, wanted, sold, forced float64
+	heard := map[int]float64{}
+	dry := map[string][]int{}
+	step := sched.Time(m.Step * 1000)
+	for _, rec := range logRecords(t, w.log) {
+		switch rec.Kind {
+		case KindPrice:
+			var pr Price
+			if err := eventlog.Decode(rec.Body, &pr); err != nil {
+				t.Fatal(err)
+			}
+			if pr.Forced > pr.WantSell {
+				t.Fatalf("price record %+v: forced sales over the wanted sales", pr)
+			}
+			heard[pr.Step-1] = pr.WantBuy
+			bought, wanted, sold, forced = bought+pr.Buy, wanted+pr.WantBuy, sold+pr.WantSell, forced+pr.Forced
+		case KindSkipped:
+			var sk Skipped
+			if err := eventlog.Decode(rec.Body, &sk); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(sk.Why, "no exchange with free ADA") {
+				dry[sk.Kind] = append(dry[sk.Kind], int(rec.At/step))
+			}
+		}
+	}
+	for kind, steps := range dry {
+		for _, k := range steps {
+			if !(heard[k] > 0) {
+				t.Fatalf("a %s refused as dry at step %d, and the step wanted no buying", kind, k)
+			}
+		}
+	}
+	if !(wanted > 5*bought) || len(dry["buy_ada"]) == 0 || len(dry["invest"]) == 0 {
+		t.Fatalf("bought %.0f ADA, wanted %.0f; dry refusals %v", bought, wanted, dry)
+	}
+	t.Logf("wanted %.0f ADA bought, %.0f sold (%.0f forced); %d buys and %d tranches refused as dry", wanted, sold, forced, len(dry["buy_ada"]), len(dry["invest"]))
+}
+
 func mustHash(t *testing.T, c *Config) [32]byte {
 	t.Helper()
 	h, err := c.fileHash()

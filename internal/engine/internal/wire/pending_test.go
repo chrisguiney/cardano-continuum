@@ -18,6 +18,7 @@ func TestPendingRoundTrip(t *testing.T) {
 		ID:     1,
 		Actor:  2,
 		Refill: true,
+		Wanted: 13,
 		Attempt: Attempt{
 			Tx:        TxID{3},
 			TTL:       4,

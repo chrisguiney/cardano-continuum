@@ -21,8 +21,8 @@ type Position struct {
 	// Dip is ADA's log price less its moving average (market Price.Dip):
 	// negative under it.
 	Dip float64 `json:"dip"`
-	// Dry is true when no exchange has ADA free to pay a buy out, so the
-	// wallet cannot buy now.
+	// Dry is true when no exchange has ADA free to pay a buy out: a buy is
+	// refused on chain, but the price still hears what was wanted.
 	Dry bool `json:"dry,omitempty"`
 	// Broke is true when the wallet's owner has no fiat above the months
 	// of bills it keeps back, so it cannot buy now.
@@ -91,10 +91,7 @@ func trade(a population.Actor, v View, bal purse, hodl bool) []Score {
 		buy.Value = buyScore * dip
 		buy.Why = fmt.Sprintf("down %.0f%% on cost in %s: hodl, buys the dip at %.2fx", -100*pos.Gain, pos.Currency, dip)
 	}
-	switch {
-	case pos.Dry:
-		buy = off(profile.IntentBuyADA, "no exchange has free ADA to pay a buy out")
-	case pos.Broke:
+	if pos.Broke {
 		buy = off(profile.IntentBuyADA, "owner has no fiat above its buffer of bills")
 	}
 	return []Score{buy, sell(a, pos, bal, hodl)}

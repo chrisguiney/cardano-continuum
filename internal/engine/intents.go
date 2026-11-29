@@ -16,6 +16,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/household"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
+	"github.com/chrisguiney/cardano-continuum/internal/market"
 	"github.com/chrisguiney/cardano-continuum/internal/plan"
 	"github.com/chrisguiney/cardano-continuum/internal/policy"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
@@ -29,15 +30,21 @@ import (
 type starter struct{ e *Engine }
 
 // intend turns the chosen intent into a pending record and starts it. A
-// kind with no transaction (idle, go_dark, go_live) never reaches it.
+// kind with no transaction (idle, go_dark, go_live) never reaches it. A
+// trade is heard by the price once its owner can fund it, and a buy no
+// venue can pay is heard though it is refused.
 func (s starter) intend(ctx context.Context, at sched.Time, a population.Actor, st *cohort.Actor, in agenda.Intent, gov build.ActionType, r *rand.Rand) error {
 	e := s.e
 	p, why := e.in.Prepare(at, a, in, r)
+	refused := p != nil && why != ""
 	if p != nil {
 		p.GovType = string(gov)
 	}
 	if why == "" {
 		why = e.co.Money.Fund(p, intent.MinTrade)
+	}
+	if why == "" || refused {
+		s.want(at, p)
 	}
 	if why == "" {
 		var err error
@@ -49,6 +56,17 @@ func (s starter) intend(ctx context.Context, at sched.Time, a population.Actor, 
 		e.jr.Emit(at, KindSkipped, a.ID, Skipped{Kind: string(in.Kind), Why: why})
 	}
 	return nil
+}
+
+// want lets the price hear an agenda's trade, filled or not: a buy what it
+// drew, before a venue's free ADA cut it, a sale what it sells.
+func (s starter) want(at sched.Time, p *wire.Pending) {
+	switch p.Kind {
+	case string(profile.IntentBuyADA):
+		s.e.co.Price.Want(at, market.Buy, p.Wanted)
+	case string(profile.IntentSellADA):
+		s.e.co.Price.Want(at, market.Sell, p.Amount)
+	}
 }
 
 // start builds and reserves the first attempt of p and starts its retry
@@ -95,6 +113,7 @@ func (s starter) sellOut(ctx context.Context, at sched.Time, id population.Actor
 		if bal := e.pay.Spendable(uint64(id)); bal > p.Amount+feeHeadroom {
 			p.Amount = bal - feeHeadroom
 		}
+		s.want(at, p)
 		var err error
 		if why, err = s.start(ctx, at, p); err != nil {
 			return err
@@ -159,8 +178,9 @@ func (s starter) money(ctx context.Context, at sched.Time, h population.HumanID)
 }
 
 // trade starts a human's purchase of cents of ADA into wallet id, or its
-// forced sale of ADA from wallet id to raise cents. A purchase records an
-// Invested decision once it is submitted. The order holds its cents (Money.Fund's rule)
+// forced sale of ADA from wallet id to raise cents. The price hears the
+// purchase whether or not a venue can pay it, and the sale as a forced
+// one. A purchase records an Invested decision once it is submitted. The order holds its cents (Money.Fund's rule)
 // and is sized at the venue's price, within what the venue (a buy) or the
 // wallet (a sale) can pay.
 func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID, id population.ActorID, cents int64, buy bool, sig household.Signal) error {
@@ -172,8 +192,14 @@ func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID,
 	}
 
 	p, why := e.in.Prepare(at, a, agenda.Intent{Kind: kind, Actor: id}, e.co.Rec(id).Draw(a, label))
-	if p != nil {
+	if why == "" {
 		why = sizeTrade(e, p, h, cents, buy)
+	}
+	switch {
+	case buy && p != nil:
+		e.co.Price.Want(at, market.Buy, tranche(e, p, id, at, cents))
+	case !buy && why == "":
+		e.co.Price.Want(at, market.Forced, p.Amount)
 	}
 
 	if why == "" {
@@ -191,6 +217,19 @@ func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID,
 		e.jr.Emit(at, KindSkipped, id, Skipped{Kind: label, Why: why})
 	}
 	return nil
+}
+
+// tranche is the lovelace a human's cents buy at the wallet's venue, or at
+// ADA's mid rate when no venue has ADA free: what the household wanted,
+// whether or not it fills.
+func tranche(e *Engine, p *wire.Pending, id population.ActorID, at sched.Time, cents int64) uint64 {
+	if p.Order != nil {
+		return household.Lovelace(cents, p.Order.Primary)
+	}
+	if mid, ok := e.co.Desk.Mid(id, at); ok {
+		return household.Lovelace(cents, mid)
+	}
+	return 0
 }
 
 // sizeTrade sets a human's order to cents at its venue's price: a buy's

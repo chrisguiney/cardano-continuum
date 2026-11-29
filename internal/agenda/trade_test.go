@@ -167,16 +167,19 @@ func why(ss []Score, k profile.IntentKind) string {
 	return ""
 }
 
-// A wallet does not choose to buy while no exchange has ADA free to pay
-// out: the buy scores zero with the reason, so the actor idles.
-func TestTradeBuyScoresZeroWhenExchangesAreDry(t *testing.T) {
+// A wallet still chooses to buy while no exchange has ADA free to pay out:
+// the engine refuses the buy on chain but the price hears it, so a dry
+// market raises the price instead of silencing its buyers. The buy scores
+// as it would with ADA to pay it.
+func TestTradeBuyIsScoredWhenExchangesAreDry(t *testing.T) {
 	for _, name := range tradeAgendas {
-		ss := mustFor(t, name).Score(actor(profile.Wallet, 1), market(Position{Currency: "EUR", Dry: true}))
-		if v := value(ss, profile.IntentBuyADA); v != 0 {
-			t.Fatalf("%s buys at %v with dry exchanges", name, v)
+		dry := mustFor(t, name).Score(actor(profile.Wallet, 1), market(Position{Currency: "EUR", Dry: true}))
+		wet := mustFor(t, name).Score(actor(profile.Wallet, 1), market(Position{Currency: "EUR"}))
+		if v := value(dry, profile.IntentBuyADA); v <= 0 || v != value(wet, profile.IntentBuyADA) {
+			t.Fatalf("%s buys at %v with dry exchanges, %v with ADA to pay", name, v, value(wet, profile.IntentBuyADA))
 		}
-		if value(ss, profile.IntentSellADA) <= 0 {
-			t.Fatalf("%s: a dry exchange stops a sale too", name)
+		if value(dry, profile.IntentSellADA) <= 0 {
+			t.Fatalf("%s: a dry exchange stops a sale", name)
 		}
 	}
 }
