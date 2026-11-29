@@ -13,7 +13,7 @@ import pytest
 
 from helpers import LAB
 
-NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb"]
+NOTEBOOKS = ["guide.ipynb", "explore.ipynb", "price.ipynb", "market.ipynb", "noise.ipynb"]
 
 # interact() draws inside widget output areas, where an exception never
 # reaches the cell. The test swaps it for a direct call at the functions'
@@ -121,6 +121,17 @@ def test_market_runs_on_the_committed_data():
     printed = text_of(notebook)
     assert "ENGINE TODAY" in printed and "GARCH(1,1), tuning seeds" in printed and "J held-out" in printed
     assert "inside 0.25x-4x" in printed and "impact share of variance" in printed
+    assert images(notebook) >= 7
+
+
+def test_noise_runs_on_the_committed_data():
+    """The noise notebook checks the split by Monte Carlo, compares band
+    inclusion and crash visibility, scores the options and lists them,
+    drawing every figure."""
+    notebook = run_notebook("noise.ipynb", {})
+    printed = text_of(notebook)
+    assert "proposed inside 0.25x-4x over 4 h" in printed and "half-life of a 50% crash" in printed
+    assert "vol-first (B)" in printed and "C strong pull" in printed and "real ADA variance ratio" in printed
     assert images(notebook) >= 7
 
 

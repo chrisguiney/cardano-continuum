@@ -64,6 +64,17 @@ price's Ornstein-Uhlenbeck spread and checks it by Monte Carlo, fits a GARCH(1,1
 models against real ADA with J = g' W g over tuning and held-out seeds. One
 10 s engine step stands for a day. `make lab-test` runs it top to bottom.
 
+The [noise notebook](noise.ipynb) tests a proposal to give the price's
+variance a budget: news moves the fundamental as a slow random walk, noise
+trading opens a gap the pull closes (`market/split.py`). It derives the
+gap's spread, picks the news and noise volatility from a band target and a
+gap spread, checks band inclusion and a crash's visibility by Monte Carlo
+over 1,000 paths with Wilson intervals, scores the options on the market
+scorecard against real ADA and GARCH, quantifies the conflict between real
+ADA's volatility and the band, and ends with the options for a decision and
+a plan for the Go change. No engine runs; `make lab-test` runs it top to
+bottom.
+
 The [guide notebook](guide.ipynb) explains the ideas behind all of this with
 sliders, the real preview and preprod fits side by side, and a placeholder for
 mainnet that fills in when `profiles/mainnet.yaml` exists. `make lab-test`
@@ -109,7 +120,7 @@ has a comment saying why that value and how sensitive results are to it.
 | `humans_run.py` | a fake run's humans (log and store) to one small JSON for the guide; standard library only |
 | `price_lib.py` | the ADA price's SDE: mean-field ODEs with the baseline, their rates, residual and half-life, the raw flow's fixed point, Euler-Maruyama paths, a run's flow fit; pure but for `load_run` |
 | `price_run.py` | a fake run's Quote and Price records to one small JSON for the price notebook; standard library only |
-| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, GARCH(1,1), the OU spread and band inclusion, engine targets from run summaries, J; pure but for `data` |
+| `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, the variance ratio, GARCH(1,1), the OU spread and band inclusion, the news/noise split SDE (`split.py`), engine targets from run summaries, J; pure but for `data` |
 | `market_run.py` | fake runs' logs (plain or gzipped) to per-run summaries, and a sweep of them to `data/engine_sweep.json` |
 | `chain_depth_run.py` | per-depth sweeps (market_run summaries and each run's printed report) to `data/chain_depth_sweep.json` |
 | `profile_yaml.py` | fitted numbers to profile YAML and target JSON, pure |
