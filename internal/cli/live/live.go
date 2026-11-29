@@ -392,7 +392,7 @@ func follow(ctx context.Context, log *slog.Logger, cfg engine.Config, r *engine.
 			return err
 		}
 		if until >= end {
-			return nil
+			return r.Finish(ctx)
 		}
 	}
 }

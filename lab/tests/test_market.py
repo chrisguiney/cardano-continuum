@@ -284,6 +284,32 @@ def test_market_counts_floats_dry_decisions_and_refused_tranches():
     assert c["wallet_depth"] == 40
 
 
+def test_market_counts_idle_wakes_as_the_decisions_they_replace():
+    import market_run
+
+    def rec(kind, at, body):
+        return {"kind": kind, "at": at, "body": body}
+
+    idle = {"intent": {"kind": "idle"}}
+    each = [
+        rec("IntentChosen", 10, {**idle, "position": {"dry": False}}),
+        rec("IntentChosen", 299_999, {**idle, "position": {"dry": True}}),
+        rec("IntentChosen", 300_000, idle),
+        rec("IntentChosen", 3_600_020, {**idle, "position": {"dry": True, "gain": -0.5}}),
+        rec("IntentChosen", 3_600_030, {"intent": {"kind": "buy_ada"}, "position": {}}),
+    ]
+    runs = [
+        rec("IdleWakes", 3_600_030, {"count": 4, "from": 10, "to": 3_600_020,
+                                     "gaps": [299_989, 1, 3_300_020], "marks": "01-3", "last": idle}),
+        rec("IdleWakes", 3_600_030, {"count": 2, "from": 50, "to": 60, "gaps": [10], "last": idle}),
+        each[-1],
+    ]
+    ex = [{"name": "north", "float": 50_000_000_000}]
+    want, got = market_run.count(each, ex, wallet_depth=40), market_run.count(runs, ex, wallet_depth=40)
+    assert got == want
+    assert got["decisions"] == 4 and got["decisions_dry"] == 2 and got["seen"][:2] == [2, 0]
+
+
 # chain_depth_run: a run's printed report and the spread over seeds
 
 REPORT = """epochs 24, actors 395 (genesis 204), blocks 1440, records 3289164

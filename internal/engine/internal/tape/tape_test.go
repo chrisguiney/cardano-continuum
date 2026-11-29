@@ -74,6 +74,34 @@ func TestTape(t *testing.T) {
 	}
 }
 
+// An IdleWakes record counts each of its wakes as the IntentChosen it
+// replaces: a wallet that only idled under water in the drawdown held.
+func TestTapeCountsIdleWakes(t *testing.T) {
+	var tp Tape
+	for i, ada := range []float64{1, 1.2, 0.9, 0.6, 0.8} {
+		if err := tp.Add(rec(t, sched.Time(i+1)*60_000, wire.KindQuote, 0, wire.Quote{ADA: ada})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idle := agenda.Decision{Intent: agenda.Intent{Kind: agenda.Idle}}
+	for _, r := range []eventlog.Record{
+		// 8 is under water before the peak and at 200s, in the window; 9
+		// is in the window but above water; 10 under water only before the
+		// peak and after the trough; 11 read no position.
+		rec(t, 200_000, wire.KindIdleWakes, 8, wire.IdleWakes{Count: 3, From: 100_000, To: 200_000, Gaps: []sched.Time{50_000, 50_000}, Marks: "202", Last: idle}),
+		rec(t, 200_000, wire.KindIdleWakes, 9, wire.IdleWakes{Count: 2, From: 130_000, To: 140_000, Gaps: []sched.Time{10_000}, Marks: "01", Last: idle}),
+		rec(t, 300_000, wire.KindIdleWakes, 10, wire.IdleWakes{Count: 3, From: 100_000, To: 300_000, Gaps: []sched.Time{50_000, 150_000}, Marks: "2-3", Last: idle}),
+		rec(t, 300_000, wire.KindIdleWakes, 11, wire.IdleWakes{Count: 1, From: 150_000, To: 150_000, Last: idle}),
+	} {
+		if err := tp.Add(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := tp.Summary().Drawdown; d.Hodlers != 1 || d.Sellers != 0 {
+		t.Fatalf("hodlers %d sellers %d, want 1 and 0", d.Hodlers, d.Sellers)
+	}
+}
+
 // Quotes are thinned to a bound by dropping every other one, so a long run
 // keeps its whole span.
 func TestTapeBoundsQuotes(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/sched"
 	"go.uber.org/goleak"
 )
 
@@ -152,6 +153,44 @@ func TestTailBuildsProjection(t *testing.T) {
 	defer all.Close()
 	if len(all.Replay) != 8 {
 		t.Fatalf("%d decisions in ring", len(all.Replay))
+	}
+}
+
+// An IdleWakes record is one feed entry for its run: idle, with the last
+// wake's scores, the wakes it stands for and their span; the actor counts
+// each wake as a decision.
+func TestTailFoldsIdleWakes(t *testing.T) {
+	last := agenda.Decision{Intent: agenda.Intent{Kind: agenda.Idle, Actor: 1}, Scores: []agenda.Score{{Kind: agenda.Idle, Value: 1, Why: "waits"}}, Position: &agenda.Position{Dry: true}}
+	recs := []eventlog.Record{
+		{At: 0, Class: eventlog.Decision, Kind: engine.KindSpawned, Actor: 1, Body: enc(t, engine.Spawned{Profile: "hodl"})},
+		{At: 9000, Class: eventlog.Decision, Kind: engine.KindIdleWakes, Actor: 1, Body: enc(t, engine.IdleWakes{Count: 3, From: 1000, To: 8000, Gaps: []sched.Time{2000, 5000}, Marks: "011", Last: last})},
+	}
+	tl, p, h := newTail(t, writeLog(t, recs))
+	if _, err := tl.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := h.Subscribe(Filter{Intent: "idle"}, ptr(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	if len(sub.Replay) != 1 {
+		t.Fatalf("replay %+v", sub.Replay)
+	}
+	d := sub.Replay[0]
+	if d.Kind != engine.KindIdleWakes || d.Wakes != 3 || d.From != 1000 || d.To != 8000 || d.At != 9000 || len(d.Scores) != 1 || d.Scores[0].Why != "waits" || d.Position == nil || !d.Position.Dry {
+		t.Fatalf("feed entry %+v", d)
+	}
+	rows := p.Rows()
+	if len(rows) != 1 || rows[0].Intents != 3 {
+		t.Fatalf("rows %+v", rows)
+	}
+	tlm, err := p.Timeline(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(tlm.Entries); n != 2 || tlm.Entries[1].Detail != "idle, 3 wakes" {
+		t.Fatalf("timeline %+v", tlm.Entries)
 	}
 }
 

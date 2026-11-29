@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
+	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 )
@@ -98,9 +99,15 @@ func (x *actorIndex) leave(state string) {
 	}
 }
 
-func (x *actorIndex) recordDecision(id uint64, r eventlog.Record, d agenda.Decision) {
+// recordDecision keeps d among the actor's recent decisions; run is the
+// IdleWakes record d is the last wake of, nil for an IntentChosen.
+func (x *actorIndex) recordDecision(id uint64, r eventlog.Record, d agenda.Decision, run *engine.IdleWakes) {
 	a := x.actor(id)
-	a.recent = append(a.recent, Decision{ID: r.Seq, At: int64(r.At), Kind: r.Kind, Actor: id, Intent: string(d.Intent.Kind), Scores: d.Scores, Clock: string(d.Clock)})
+	e := Decision{ID: r.Seq, At: int64(r.At), Kind: r.Kind, Actor: id, Intent: string(d.Intent.Kind), Scores: d.Scores, Clock: string(d.Clock)}
+	if run != nil {
+		e.Wakes, e.From, e.To = run.Count, int64(run.From), int64(run.To)
+	}
+	a.recent = append(a.recent, e)
 	if len(a.recent) > maxRecent {
 		a.recent = slices.Delete(a.recent, 0, len(a.recent)-maxRecent)
 	}

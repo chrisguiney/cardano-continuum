@@ -115,6 +115,11 @@ func (t *Tape) Add(r eventlog.Record) error {
 		if err = eventlog.Decode(r.Body, &d); err == nil {
 			t.decide(r.At, uint64(r.Actor), d)
 		}
+	case wire.KindIdleWakes:
+		var w wire.IdleWakes
+		if err = eventlog.Decode(r.Body, &w); err == nil {
+			t.idle(uint64(r.Actor), w)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("tape: seq %d %s: %w", r.Seq, r.Kind, err)
@@ -173,6 +178,20 @@ func (t *Tape) decide(at sched.Time, wallet uint64, d agenda.Decision) {
 		return
 	}
 	t.marks = append(t.marks, mark{at: at, wallet: wallet, sold: d.Intent.Kind == profile.IntentSellADA})
+}
+
+// idle marks each wake of an idle run that found the wallet under water,
+// as decide does for one IntentChosen.
+func (t *Tape) idle(wallet uint64, w wire.IdleWakes) {
+	at := w.From
+	for i := range len(w.Marks) {
+		if i > 0 && i <= len(w.Gaps) {
+			at += w.Gaps[i-1]
+		}
+		if wire.Mark(w.Marks[i]).Under() && len(t.marks) < maxMarks {
+			t.marks = append(t.marks, mark{at: at, wallet: wallet})
+		}
+	}
 }
 
 // Summary is the fold so far.

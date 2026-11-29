@@ -40,7 +40,7 @@ export function appendDecision(list: Decision[], d: Decision, cap: number): Deci
 /** IdleMode is how the decisions feed shows idle decisions. */
 export type IdleMode = "group" | "hide" | "show";
 
-/** IdleRun is a run of consecutive idle decisions shown as one row. */
+/** IdleRun is a run of consecutive idle decisions shown as one row; an IdleWakes decision brings its whole run of wakes. */
 export interface IdleRun {
   type: "idle";
   /** key is the first decision's id, stable while the run grows. */
@@ -61,7 +61,7 @@ export const isIdle = (d: Decision): boolean => d.intent === "idle";
 
 function extend(r: IdleRun, d: Decision): IdleRun {
   const actorIds = r.actorIds.has(d.actor) ? r.actorIds : new Set([...r.actorIds, d.actor]);
-  return { ...r, count: r.count + 1, actors: actorIds.size, actorIds, from: Math.min(r.from, d.at), to: Math.max(r.to, d.at) };
+  return { ...r, count: r.count + (d.wakes ?? 1), actors: actorIds.size, actorIds, from: Math.min(r.from, d.from ?? d.at), to: Math.max(r.to, d.to ?? d.at) };
 }
 
 /**
@@ -86,7 +86,7 @@ export function foldDecisions(rows: FeedRow[], batch: Decision[], cap: number, m
       continue;
     }
 
-    out.unshift({ type: "idle", key: d.id, count: 1, actors: 1, actorIds: new Set([d.actor]), from: d.at, to: d.at });
+    out.unshift({ type: "idle", key: d.id, count: d.wakes ?? 1, actors: 1, actorIds: new Set([d.actor]), from: d.from ?? d.at, to: d.to ?? d.at });
   }
 
   return out.length > cap ? out.slice(0, cap) : out;

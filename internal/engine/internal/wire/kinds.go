@@ -34,12 +34,15 @@ const (
 	KindExpense    = "Expense"
 	KindEmployment = "Employment"
 	KindInvested   = "Invested"
+	// KindIdleWakes is an actor's run of idle decisions (IdleWakes); an
+	// IntentChosen is logged only for a decision that is not idle.
+	KindIdleWakes = "IdleWakes"
 )
 
 // DecisionKinds returns every decision kind the engine emits.
 func DecisionKinds() []string {
 	return []string{
-		KindSpawned, KindTransition, KindIntentChosen, KindSubmitted, KindSkipped, KindReleased,
+		KindSpawned, KindTransition, KindIntentChosen, KindIdleWakes, KindSubmitted, KindSkipped, KindReleased,
 		KindConfirmed, KindRefused, KindGaveUp, KindRefill, KindGuarded, KindPoolTier, KindRepair,
 		KindIncident, KindControlled, KindImageChange, KindDeployed, KindProtocol, KindQuote, KindPrice, KindTraded,
 		KindTreasury, KindHumanBorn, KindHumanLeft, KindIncome, KindExpense, KindEmployment, KindInvested,

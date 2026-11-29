@@ -368,6 +368,18 @@ func (r *Runner) Run(ctx context.Context, until sched.Time) error {
 	return ctx.Err()
 }
 
+// Finish ends the run: it logs an End input, whose decisions are what the
+// engine still holds back, and checkpoints. A run stopped without it loses
+// nothing, since the checkpoint holds them, but a reader of its log does
+// not see them.
+func (r *Runner) Finish(ctx context.Context) error {
+	end := func() error { return r.sess.Feed(ctx, eventlog.Record{At: r.eng.Now(), Kind: eventlog.KindEnd}) }
+	if err := r.step(ctx, end); err != nil {
+		return err
+	}
+	return r.ckpt.Flush(ctx, stateOf(r.eng))
+}
+
 // tickDue feeds a Tick at now when the engine's next event is due, then
 // the submissions it decides, and reports whether it did.
 func (r *Runner) tickDue(ctx context.Context, now sched.Time) (bool, error) {

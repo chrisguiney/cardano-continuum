@@ -22,6 +22,7 @@ func bodies() map[string]any {
 		KindSpawned:        &Spawned{},
 		KindTransition:     &Transition{},
 		KindIntentChosen:   &agenda.Decision{},
+		KindIdleWakes:      &IdleWakes{},
 		KindSubmitted:      &Submitted{},
 		KindSkipped:        &Skipped{},
 		KindReleased:       &Released{},

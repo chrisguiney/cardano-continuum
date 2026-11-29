@@ -45,6 +45,12 @@ type ActorRec struct {
 	Venue string  `json:"venue,omitempty"`
 }
 
+// IdleRec is one actor's idle wakes not yet logged.
+type IdleRec struct {
+	Actor uint64    `json:"actor"`
+	Wakes IdleWakes `json:"wakes"`
+}
+
 // BirthRec is one birth stream: its profile, next birth and draw count.
 type BirthRec struct {
 	Profile string     `json:"profile"`

@@ -202,6 +202,24 @@ func (w *world) run(until sched.Time, every int, crashAt func(n int) bool) (cras
 	}
 }
 
+// finish restarts the engine on the world's log and ends the run there,
+// as a run's command does once simulated time reaches until.
+func (w *world) finish(until sched.Time) {
+	w.t.Helper()
+	ctx := context.Background()
+	p, err := w.start(nil, 0)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := p.r.Run(ctx, until); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := p.r.Finish(ctx); err != nil {
+		w.t.Fatal(err)
+	}
+	snapCheck(w.t, p)
+}
+
 func snapCheck(t testing.TB, p *proc) {
 	t.Helper()
 	if p.log.DurableSeq() != p.log.LastSeq() {

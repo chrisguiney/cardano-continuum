@@ -260,6 +260,11 @@ export interface Decision {
   position?: Position;
   // owner is the human behind a wallet's decision, in a run with humans.
   owner?: OwnerNote;
+  // wakes is the idle wakes an IdleWakes decision stands for, and from and
+  // to the first and the last one's simulated times.
+  wakes?: number;
+  from?: number;
+  to?: number;
   body?: unknown;
 }
 /** OwnerNote is the human behind a deciding wallet; fiat and held are cents of currency. */

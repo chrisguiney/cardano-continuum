@@ -103,8 +103,16 @@ func foldDecision(p *Projection, r eventlog.Record) error {
 			return err
 		}
 		p.actors.actor(id).intents++
-		p.actors.recordDecision(id, r, d)
+		p.actors.recordDecision(id, r, d, nil)
 		p.actors.note(id, r, string(d.Intent.Kind), nil)
+	case engine.KindIdleWakes:
+		var w engine.IdleWakes
+		if err := eventlog.Decode(r.Body, &w); err != nil {
+			return err
+		}
+		p.actors.actor(id).intents += w.Count
+		p.actors.recordDecision(id, r, w.Last, &w)
+		p.actors.note(id, r, fmt.Sprintf("%s, %d wakes", w.Last.Intent.Kind, w.Count), nil)
 	case engine.KindSubmitted:
 		var s engine.Submitted
 		if err := eventlog.Decode(r.Body, &s); err != nil {

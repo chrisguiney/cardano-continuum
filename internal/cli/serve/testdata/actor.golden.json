@@ -48,7 +48,61 @@
     "lost_lovelace": 0,
     "recent": [
       {
-        "id": 914,
+        "id": 462,
+        "at": 34130,
+        "kind": "IntentChosen",
+        "actor": 23,
+        "intent": "malformed-cbor",
+        "scores": [
+          {
+            "kind": "idle",
+            "value": 1,
+            "why": "disruptor waits; attack steps come from its hook",
+            "weight": 1
+          },
+          {
+            "kind": "malformed-cbor",
+            "value": 3,
+            "why": "attack",
+            "weight": 1
+          },
+          {
+            "kind": "send",
+            "value": 0.3,
+            "why": "cover traffic",
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": 514,
+        "at": 38075,
+        "kind": "IntentChosen",
+        "actor": 23,
+        "intent": "malformed-cbor",
+        "scores": [
+          {
+            "kind": "idle",
+            "value": 1,
+            "why": "disruptor waits; attack steps come from its hook",
+            "weight": 1
+          },
+          {
+            "kind": "malformed-cbor",
+            "value": 3,
+            "why": "attack",
+            "weight": 1
+          },
+          {
+            "kind": "send",
+            "value": 0.3,
+            "why": "cover traffic",
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": 549,
         "at": 41518,
         "kind": "IntentChosen",
         "actor": 23,
@@ -75,9 +129,9 @@
         ]
       },
       {
-        "id": 1241,
-        "at": 58593,
-        "kind": "IntentChosen",
+        "id": 790,
+        "at": 63049,
+        "kind": "IdleWakes",
         "actor": 23,
         "intent": "idle",
         "scores": [
@@ -99,10 +153,13 @@
             "why": "cover traffic",
             "weight": 1
           }
-        ]
+        ],
+        "wakes": 1,
+        "from": 58593,
+        "to": 58593
       },
       {
-        "id": 1341,
+        "id": 791,
         "at": 63049,
         "kind": "IntentChosen",
         "actor": 23,
@@ -129,7 +186,7 @@
         ]
       },
       {
-        "id": 1511,
+        "id": 915,
         "at": 70572,
         "kind": "IntentChosen",
         "actor": 23,
@@ -156,9 +213,9 @@
         ]
       },
       {
-        "id": 1760,
-        "at": 81728,
-        "kind": "IntentChosen",
+        "id": 1251,
+        "at": 102463,
+        "kind": "IdleWakes",
         "actor": 23,
         "intent": "idle",
         "scores": [
@@ -180,64 +237,13 @@
             "why": "cover traffic",
             "weight": 1
           }
-        ]
+        ],
+        "wakes": 3,
+        "from": 81728,
+        "to": 96257
       },
       {
-        "id": 1931,
-        "at": 91018,
-        "kind": "IntentChosen",
-        "actor": 23,
-        "intent": "idle",
-        "scores": [
-          {
-            "kind": "idle",
-            "value": 1,
-            "why": "disruptor waits; attack steps come from its hook",
-            "weight": 1
-          },
-          {
-            "kind": "malformed-cbor",
-            "value": 3,
-            "why": "attack",
-            "weight": 1
-          },
-          {
-            "kind": "send",
-            "value": 0.3,
-            "why": "cover traffic",
-            "weight": 1
-          }
-        ]
-      },
-      {
-        "id": 2017,
-        "at": 96257,
-        "kind": "IntentChosen",
-        "actor": 23,
-        "intent": "idle",
-        "scores": [
-          {
-            "kind": "idle",
-            "value": 1,
-            "why": "disruptor waits; attack steps come from its hook",
-            "weight": 1
-          },
-          {
-            "kind": "malformed-cbor",
-            "value": 3,
-            "why": "attack",
-            "weight": 1
-          },
-          {
-            "kind": "send",
-            "value": 0.3,
-            "why": "cover traffic",
-            "weight": 1
-          }
-        ]
-      },
-      {
-        "id": 2120,
+        "id": 1252,
         "at": 102463,
         "kind": "IntentChosen",
         "actor": 23,
@@ -264,7 +270,7 @@
         ]
       },
       {
-        "id": 2234,
+        "id": 1318,
         "at": 107730,
         "kind": "IntentChosen",
         "actor": 23,
@@ -291,7 +297,7 @@
         ]
       },
       {
-        "id": 2264,
+        "id": 1336,
         "at": 109600,
         "kind": "IntentChosen",
         "actor": 23,
@@ -333,388 +339,370 @@
       "detail": "born -\u003e active"
     },
     {
-      "seq": 140,
+      "seq": 106,
       "at": 4261,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 141,
+      "seq": 107,
       "at": 4261,
       "kind": "Attack"
     },
     {
-      "seq": 142,
+      "seq": 108,
       "at": 4261,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 10
     },
     {
-      "seq": 143,
+      "seq": 109,
       "at": 4261,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: DeserialiseFailure",
       "intent": 10
     },
     {
-      "seq": 144,
+      "seq": 110,
       "at": 4261,
       "kind": "Released",
       "detail": "transaction rejected: DeserialiseFailure",
       "intent": 10
     },
     {
-      "seq": 226,
+      "seq": 161,
       "at": 8045,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 227,
+      "seq": 162,
       "at": 8045,
       "kind": "Attack"
     },
     {
-      "seq": 228,
+      "seq": 163,
       "at": 8045,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 14
     },
     {
-      "seq": 229,
+      "seq": 164,
       "at": 8045,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 14
     },
     {
-      "seq": 230,
+      "seq": 165,
       "at": 8045,
       "kind": "Released",
       "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 14
     },
     {
-      "seq": 385,
-      "at": 15084,
-      "kind": "IntentChosen",
-      "detail": "idle"
+      "seq": 392,
+      "at": 27757,
+      "kind": "IdleWakes",
+      "detail": "idle, 2 wakes"
     },
     {
-      "seq": 419,
-      "at": 16531,
-      "kind": "IntentChosen",
-      "detail": "idle"
-    },
-    {
-      "seq": 628,
+      "seq": 393,
       "at": 27757,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 629,
+      "seq": 394,
       "at": 27757,
       "kind": "Attack"
     },
     {
-      "seq": 630,
+      "seq": 395,
       "at": 27757,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 23
     },
     {
-      "seq": 631,
+      "seq": 396,
       "at": 27757,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: DeserialiseFailure",
       "intent": 23
     },
     {
-      "seq": 632,
+      "seq": 397,
       "at": 27757,
       "kind": "Released",
       "detail": "transaction rejected: DeserialiseFailure",
       "intent": 23
     },
     {
-      "seq": 759,
+      "seq": 462,
       "at": 34130,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 760,
+      "seq": 463,
       "at": 34130,
       "kind": "Attack"
     },
     {
-      "seq": 761,
+      "seq": 464,
       "at": 34130,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 24
     },
     {
-      "seq": 762,
+      "seq": 465,
       "at": 34130,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: DeserialiseFailure",
       "intent": 24
     },
     {
-      "seq": 763,
+      "seq": 466,
       "at": 34130,
       "kind": "Released",
       "detail": "transaction rejected: DeserialiseFailure",
       "intent": 24
     },
     {
-      "seq": 851,
+      "seq": 514,
       "at": 38075,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 852,
+      "seq": 515,
       "at": 38075,
       "kind": "Attack"
     },
     {
-      "seq": 853,
+      "seq": 516,
       "at": 38075,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 26
     },
     {
-      "seq": 854,
+      "seq": 517,
       "at": 38075,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: DeserialiseFailure",
       "intent": 26
     },
     {
-      "seq": 855,
+      "seq": 518,
       "at": 38075,
       "kind": "Released",
       "detail": "transaction rejected: DeserialiseFailure",
       "intent": 26
     },
     {
-      "seq": 914,
+      "seq": 549,
       "at": 41518,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
+    },
+    {
+      "seq": 550,
+      "at": 41518,
+      "kind": "Attack"
+    },
+    {
+      "seq": 551,
+      "at": 41518,
+      "kind": "Submitted",
+      "detail": "2000000 lovelace to 23",
+      "intent": 27
+    },
+    {
+      "seq": 552,
+      "at": 41518,
+      "kind": "SubmitResult",
+      "detail": "rejected: transaction rejected: DeserialiseFailure",
+      "intent": 27
+    },
+    {
+      "seq": 553,
+      "at": 41518,
+      "kind": "Released",
+      "detail": "transaction rejected: DeserialiseFailure",
+      "intent": 27
+    },
+    {
+      "seq": 790,
+      "at": 63049,
+      "kind": "IdleWakes",
+      "detail": "idle, 1 wakes"
+    },
+    {
+      "seq": 791,
+      "at": 63049,
+      "kind": "IntentChosen",
+      "detail": "malformed-cbor"
+    },
+    {
+      "seq": 792,
+      "at": 63049,
+      "kind": "Attack"
+    },
+    {
+      "seq": 793,
+      "at": 63049,
+      "kind": "Submitted",
+      "detail": "2000000 lovelace to 23",
+      "intent": 33
+    },
+    {
+      "seq": 794,
+      "at": 63049,
+      "kind": "SubmitResult",
+      "detail": "rejected: transaction rejected: DeserialiseFailure",
+      "intent": 33
+    },
+    {
+      "seq": 795,
+      "at": 63049,
+      "kind": "Released",
+      "detail": "transaction rejected: DeserialiseFailure",
+      "intent": 33
     },
     {
       "seq": 915,
-      "at": 41518,
-      "kind": "Attack"
+      "at": 70572,
+      "kind": "IntentChosen",
+      "detail": "malformed-cbor"
     },
     {
       "seq": 916,
-      "at": 41518,
-      "kind": "Submitted",
-      "detail": "2000000 lovelace to 23",
-      "intent": 27
+      "at": 70572,
+      "kind": "Attack"
     },
     {
       "seq": 917,
-      "at": 41518,
-      "kind": "SubmitResult",
-      "detail": "rejected: transaction rejected: DeserialiseFailure",
-      "intent": 27
+      "at": 70572,
+      "kind": "Submitted",
+      "detail": "2000000 lovelace to 23",
+      "intent": 38
     },
     {
       "seq": 918,
-      "at": 41518,
-      "kind": "Released",
-      "detail": "transaction rejected: DeserialiseFailure",
-      "intent": 27
-    },
-    {
-      "seq": 1241,
-      "at": 58593,
-      "kind": "IntentChosen",
-      "detail": "idle"
-    },
-    {
-      "seq": 1341,
-      "at": 63049,
-      "kind": "IntentChosen",
-      "detail": "malformed-cbor"
-    },
-    {
-      "seq": 1342,
-      "at": 63049,
-      "kind": "Attack"
-    },
-    {
-      "seq": 1343,
-      "at": 63049,
-      "kind": "Submitted",
-      "detail": "2000000 lovelace to 23",
-      "intent": 33
-    },
-    {
-      "seq": 1344,
-      "at": 63049,
-      "kind": "SubmitResult",
-      "detail": "rejected: transaction rejected: DeserialiseFailure",
-      "intent": 33
-    },
-    {
-      "seq": 1345,
-      "at": 63049,
-      "kind": "Released",
-      "detail": "transaction rejected: DeserialiseFailure",
-      "intent": 33
-    },
-    {
-      "seq": 1511,
-      "at": 70572,
-      "kind": "IntentChosen",
-      "detail": "malformed-cbor"
-    },
-    {
-      "seq": 1512,
-      "at": 70572,
-      "kind": "Attack"
-    },
-    {
-      "seq": 1513,
-      "at": 70572,
-      "kind": "Submitted",
-      "detail": "2000000 lovelace to 23",
-      "intent": 38
-    },
-    {
-      "seq": 1514,
       "at": 70572,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: DeserialiseFailure",
       "intent": 38
     },
     {
-      "seq": 1515,
+      "seq": 919,
       "at": 70572,
       "kind": "Released",
       "detail": "transaction rejected: DeserialiseFailure",
       "intent": 38
     },
     {
-      "seq": 1760,
-      "at": 81728,
-      "kind": "IntentChosen",
-      "detail": "idle"
+      "seq": 1251,
+      "at": 102463,
+      "kind": "IdleWakes",
+      "detail": "idle, 3 wakes"
     },
     {
-      "seq": 1931,
-      "at": 91018,
-      "kind": "IntentChosen",
-      "detail": "idle"
-    },
-    {
-      "seq": 2017,
-      "at": 96257,
-      "kind": "IntentChosen",
-      "detail": "idle"
-    },
-    {
-      "seq": 2120,
+      "seq": 1252,
       "at": 102463,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 2121,
+      "seq": 1253,
       "at": 102463,
       "kind": "Attack"
     },
     {
-      "seq": 2122,
+      "seq": 1254,
       "at": 102463,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 47
     },
     {
-      "seq": 2123,
+      "seq": 1255,
       "at": 102463,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 47
     },
     {
-      "seq": 2124,
+      "seq": 1256,
       "at": 102463,
       "kind": "Released",
       "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 47
     },
     {
-      "seq": 2234,
+      "seq": 1318,
       "at": 107730,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 2235,
+      "seq": 1319,
       "at": 107730,
       "kind": "Attack"
     },
     {
-      "seq": 2236,
+      "seq": 1320,
       "at": 107730,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 50
     },
     {
-      "seq": 2237,
+      "seq": 1321,
       "at": 107730,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 50
     },
     {
-      "seq": 2238,
+      "seq": 1322,
       "at": 107730,
       "kind": "Released",
       "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 50
     },
     {
-      "seq": 2264,
+      "seq": 1336,
       "at": 109600,
       "kind": "IntentChosen",
       "detail": "malformed-cbor"
     },
     {
-      "seq": 2265,
+      "seq": 1337,
       "at": 109600,
       "kind": "Attack"
     },
     {
-      "seq": 2266,
+      "seq": 1338,
       "at": 109600,
       "kind": "Submitted",
       "detail": "2000000 lovelace to 23",
       "intent": 51
     },
     {
-      "seq": 2267,
+      "seq": 1339,
       "at": 109600,
       "kind": "SubmitResult",
       "detail": "rejected: transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",
       "intent": 51
     },
     {
-      "seq": 2268,
+      "seq": 1340,
       "at": 109600,
       "kind": "Released",
       "detail": "transaction rejected: InvalidWitnessesUTXOW, FeeTooSmallUTxO",

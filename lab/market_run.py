@@ -10,9 +10,10 @@ them into one small per-seed file.
 
 summarise keeps price_run.py's quotes and Price records and adds counts of
 the run's trading records: every agenda decision that read a market
-position and how many of them found every venue dry (IntentChosen), the ADA
-each exchange paid out less what it took in (Traded), and household
-tranches made or refused (Invested, Skipped). A log may be gzipped.
+position and how many of them found every venue dry (IntentChosen, and
+each wake of an IdleWakes run), the ADA each exchange paid out less what
+it took in (Traded), and household tranches made or refused (Invested,
+Skipped). A log may be gzipped.
 
 collect turns each seed's summary, and its shocked twin's when present,
 into the moments and targets of lab/market/engine.py: one row per seed,
@@ -38,12 +39,24 @@ from price_run import summarise as price_summary
 LOVELACE_PER_ADA = 1_000_000
 DRY_WHY = "no exchange with free ADA"
 SMALL_WHY = "tranche below the minimum trade"
-KINDS = {"IntentChosen", "Traded", "Invested", "Skipped"}
+KINDS = {"IntentChosen", "IdleWakes", "Traded", "Invested", "Skipped"}
 # The shock the shocked twins carry: ADA halved at the first run hour.
 SHOCK_SECONDS = 3600
 RUN_HOURS = 4.0
 # Five run minutes: a month of the profile, and fine enough to see when venues go dry.
 BIN_MS = 300_000
+
+
+def idle_wakes(b: dict):
+    """(at, dry) of each wake of an IdleWakes body that read a market
+    position: the IntentChosen records the run stands for. A mark is '-'
+    for no position, else '0' plus 1 when dry and 2 when under water."""
+    at, marks, gaps = b["from"], b.get("marks", ""), b.get("gaps", [])
+    for i, m in enumerate(marks):
+        if i:
+            at += gaps[i - 1]
+        if m != "-":
+            yield at, bool((ord(m) - ord("0")) & 1)
 
 
 def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
@@ -59,14 +72,20 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
     c = {"decisions": 0, "decisions_dry": 0, "invested": 0, "invest_dry": 0, "invest_small": 0}
     bins = int(RUN_HOURS * 3_600_000 // BIN_MS)
     seen, dry_seen, drained = [0] * bins, [0] * bins, [None] * bins
+    def decided(at, dry):
+        i = min(int(at // BIN_MS), bins - 1)
+        c["decisions"] += 1
+        c["decisions_dry"] += dry
+        seen[i] += 1
+        dry_seen[i] += dry
+
     for r in recs:
         kind, b, i = r["kind"], r["body"], min(int(r["at"] // BIN_MS), bins - 1)
         if kind == "IntentChosen" and "position" in b:
-            dry = bool(b["position"].get("dry"))
-            c["decisions"] += 1
-            c["decisions_dry"] += dry
-            seen[i] += 1
-            dry_seen[i] += dry
+            decided(r["at"], bool(b["position"].get("dry")))
+        elif kind == "IdleWakes":
+            for at, dry in idle_wakes(b):
+                decided(at, dry)
         elif kind == "Traded":
             ada = b["lovelace"] / LOVELACE_PER_ADA
             net[b["exchange"]] += ada + b.get("fee", 0) / LOVELACE_PER_ADA if b["side"] == "buy" else -ada

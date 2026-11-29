@@ -76,6 +76,9 @@ func Restore(cfg Config, raw []byte) (*Engine, error) {
 		return nil, err
 	}
 	e.co.Market.Load(s.Cohort.Quote)
+	if err := loadIdle(e, s.Cohort.Idle); err != nil {
+		return nil, err
+	}
 
 	if cfg.Faucet > 0 {
 		e.fc.Load(s.RefillAt)
@@ -91,6 +94,18 @@ func Restore(cfg Config, raw []byte) (*Engine, error) {
 		return nil, err
 	}
 	return e, nil
+}
+
+// loadIdle gives each actor back the idle run a snapshot recorded.
+func loadIdle(e *Engine, recs []wire.IdleRec) error {
+	for _, r := range recs {
+		st := e.co.Rec(population.ActorID(r.Actor))
+		if st == nil {
+			return fmt.Errorf("engine: snapshot idle wakes of unknown actor %d", r.Actor)
+		}
+		st.Idle = cohort.ResumeIdle(r.Wakes)
+	}
+	return nil
 }
 
 func loadLedger(e *Engine, s snapshot) error {

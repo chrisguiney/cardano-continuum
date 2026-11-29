@@ -34,6 +34,8 @@ type Actor struct {
 	// Trader is a wallet's place in the market; nil without one, and for
 	// the exchanges' actors.
 	Trader *Trader
+	// Idle is the actor's idle wakes not yet logged; nil when none are.
+	Idle *IdleRun
 }
 
 // Draw returns a fresh stream for the actor's next random decision. Each

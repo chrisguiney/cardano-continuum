@@ -48,6 +48,9 @@ const (
 	KindControl         = "Control"
 	KindMonitorSnapshot = "MonitorSnapshot"
 	KindTick            = "Tick"
+	// KindEnd is a run's end: the engine logs every decision it still
+	// holds back, such as each actor's run of idle wakes.
+	KindEnd = "End"
 )
 
 // ChainPoint is a slot and block hash.

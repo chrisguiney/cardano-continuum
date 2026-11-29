@@ -251,7 +251,8 @@ type FindingPage struct {
 
 // Decision is one engine decision on the live feed. ID is the log seq, so
 // it orders the feed and is the SSE event id. Intent and Scores are set for
-// an IntentChosen decision; Body is the record body, the log's JSON.
+// an IntentChosen decision, and for an IdleWakes one from its last wake;
+// Body is the record body, the log's JSON.
 type Decision struct {
 	ID      uint64         `json:"id"`
 	At      int64          `json:"at"`
@@ -267,7 +268,13 @@ type Decision struct {
 	Position *agenda.Position `json:"position,omitempty"`
 	// Owner is the human behind a wallet's decision, in a run with humans.
 	Owner *agenda.OwnerNote `json:"owner,omitempty"`
-	Body  any               `json:"body,omitempty"`
+	// Wakes is the number of idle wakes an IdleWakes decision stands for,
+	// and From and To the first and the last one's times; At is when the
+	// run was logged.
+	Wakes int   `json:"wakes,omitempty"`
+	From  int64 `json:"from,omitempty"`
+	To    int64 `json:"to,omitempty"`
+	Body  any   `json:"body,omitempty"`
 }
 
 // Filter selects decisions on the feed. Every set field must match.

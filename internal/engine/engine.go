@@ -285,7 +285,7 @@ func (e *Engine) Snapshot() ([]byte, error) {
 		Steer:     e.st.Save(),
 		Floor:     e.fl.Save(),
 		Price:     e.co.Price.Save(),
-		Cohort:    cohortRec{Actors: actors, Births: births, Quote: e.co.Market.Save(), Humans: e.co.People.Save()},
+		Cohort:    cohortRec{Actors: actors, Births: births, Quote: e.co.Market.Save(), Humans: e.co.People.Save(), Idle: saveIdle(e)},
 		RefillAt:  e.fc.Save(),
 		Attack:    attackRec{Charges: charges, Contested: contested, Sandwiches: sandwiches},
 		Pay:       ps,
@@ -352,6 +352,10 @@ func (e *Engine) Handle(ctx context.Context, in eventlog.Record) ([]eventlog.Rec
 	switch in.Kind {
 	case eventlog.KindTick:
 		err = e.tick(ctx, in.At)
+	case eventlog.KindEnd:
+		for _, id := range e.co.IDs() {
+			logIdle(e, in.At, id)
+		}
 	case eventlog.KindBlockApplied:
 		var b eventlog.BlockApplied
 		if err = eventlog.Decode(in.Body, &b); err != nil {
@@ -433,6 +437,7 @@ func (e *Engine) run(ctx context.Context, at sched.Time, ev clock.Event) error {
 	case clock.Birth:
 		e.co.Births.Run(at, ev.Birth)
 	case clock.Hazard:
+		logIdle(e, at, ev.Actor)
 		to := e.co.Rec(ev.Actor).HazardTo
 		var err error
 		switch {
@@ -483,7 +488,7 @@ func (e *Engine) act(ctx context.Context, at sched.Time, id population.ActorID) 
 		d = agenda.Decide(a, r, viewOf(e), st.Policy, e.pc.Weights(st.Prof))
 	}
 	d.Owner = e.co.Money.Note(a)
-	e.jr.Emit(at, KindIntentChosen, id, d)
+	holdOrLog(e, at, id, st, d)
 	if e.pc.Wait(a, subject(st), at, d) {
 		return nil
 	}
@@ -504,6 +509,45 @@ func (e *Engine) act(ctx context.Context, at sched.Time, id population.ActorID) 
 	}
 	e.pc.Next(a, subject(st), at)
 	return nil
+}
+
+// holdOrLog adds an idle decision to the actor's run, and logs the run
+// and then any other decision. An IntentChosen per idle wake was most of a
+// log by count and by bytes.
+func holdOrLog(e *Engine, at sched.Time, id population.ActorID, st *cohort.Actor, d agenda.Decision) {
+	if d.Intent.Kind != agenda.Idle {
+		logIdle(e, at, id)
+		e.jr.Emit(at, KindIntentChosen, id, d)
+		return
+	}
+	if st.Idle == nil {
+		st.Idle = &cohort.IdleRun{}
+	}
+	st.Idle.Add(at, d)
+	if st.Idle.Len() >= MaxIdleWakes {
+		logIdle(e, at, id)
+	}
+}
+
+// logIdle logs the actor's run of idle wakes, if it has one, and ends it.
+func logIdle(e *Engine, at sched.Time, id population.ActorID) {
+	st := e.co.Rec(id)
+	if st == nil || st.Idle == nil {
+		return
+	}
+	e.jr.Emit(at, KindIdleWakes, id, st.Idle.Wakes())
+	st.Idle = nil
+}
+
+// saveIdle is every actor's idle run not yet logged, by actor ascending.
+func saveIdle(e *Engine) []wire.IdleRec {
+	var out []wire.IdleRec
+	for _, id := range e.co.IDs() {
+		if st := e.co.Rec(id); st.Idle != nil {
+			out = append(out, wire.IdleRec{Actor: uint64(id), Wakes: st.Idle.Wakes()})
+		}
+	}
+	return out
 }
 
 // submitResult feeds the node's answer to the payment's retry machine.

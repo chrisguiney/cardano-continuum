@@ -88,6 +88,9 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	if err := r.Run(ctx, cfg.Slots.EpochStart(*epochs)); err != nil {
 		return err
 	}
+	if err := r.Finish(ctx); err != nil {
+		return err
+	}
 	return summarize(out, cfg, r, chain, fl, time.Since(start), *epochs)
 }
 

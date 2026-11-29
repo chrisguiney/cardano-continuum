@@ -67,8 +67,8 @@ func TestControlsSteerAndReplay(t *testing.T) {
 	if c := controlled(t, mustHandle(t, e, controlInput(t, 20_000, control{RequestID: "p", Op: "pause"}))); c.Why != "" {
 		t.Fatalf("pause: %+v", c)
 	}
-	if k := kinds(tickSpan(t, e, 20_000, 40_000)); k[KindIntentChosen] != 0 {
-		t.Fatalf("%d decisions while paused", k[KindIntentChosen])
+	if k := kinds(tickSpan(t, e, 20_000, 40_000)); k[KindIntentChosen]+k[KindIdleWakes] != 0 {
+		t.Fatalf("%d decisions while paused", k[KindIntentChosen]+k[KindIdleWakes])
 	}
 	mustHandle(t, e, controlInput(t, 40_000, control{RequestID: "r", Op: "resume"}))
 	mustHandle(t, e, controlInput(t, 40_000, control{RequestID: "w", Op: "set_weights", Weights: map[string]float64{"send": 0}}))
@@ -85,7 +85,7 @@ func TestControlsSteerAndReplay(t *testing.T) {
 			t.Fatalf("decision %d differs after restore: %s / %s", i, a[i].Kind, b[i].Kind)
 		}
 	}
-	if k := kinds(a); k[KindIntentChosen] == 0 || k[KindSubmitted] != 0 {
+	if k := kinds(a); k[KindIntentChosen]+k[KindIdleWakes] == 0 || k[KindSubmitted] != 0 {
 		t.Fatalf("after resume with send weight 0: %v", k)
 	}
 }

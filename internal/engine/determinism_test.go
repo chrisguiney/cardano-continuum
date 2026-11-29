@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/chrisguiney/cardano-continuum/internal/agenda"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
 	"github.com/chrisguiney/cardano-continuum/internal/market"
 	"github.com/chrisguiney/cardano-continuum/internal/population"
@@ -49,7 +50,7 @@ func TestDeterminismSeedSensitivity(t *testing.T) {
 	var decisions [2][]eventlog.Record
 	for i, seed := range []uint64{1, 2} {
 		w := newWorld(t, testConfig(t, seed, 8))
-		w.run(30_000, 0, nil)
+		w.run(150_000, 0, nil)
 		for _, r := range logRecords(t, w.log) {
 			if r.Class == eventlog.Decision && len(decisions[i]) < 50 {
 				decisions[i] = append(decisions[i], r)
@@ -266,6 +267,62 @@ func TestDeterminismMarkets(t *testing.T) {
 	}
 	if !bytes.Equal(w.finalSnapshot(), ref.finalSnapshot()) {
 		t.Fatal("a crash mid-run changes a markets run's state")
+	}
+}
+
+// TestDeterminismIdleWakes: an idle decision is logged only within its
+// actor's IdleWakes run, every run before the actor's next IntentChosen and
+// at the run's end, so each actor's wakes keep their order and none is
+// held back once the run is finished.
+func TestDeterminismIdleWakes(t *testing.T) {
+	t.Parallel()
+	const until sched.Time = 200_000
+	w := newWorld(t, marketsConfig(t, 21, 8))
+	w.run(until, 15, nil)
+	w.finish(until)
+	last := map[eventlog.ActorID]sched.Time{}
+	runs, wakes, marked := 0, 0, 0
+	for _, r := range logRecords(t, w.log) {
+		switch r.Kind {
+		case KindIntentChosen:
+			var d agenda.Decision
+			if err := eventlog.Decode(r.Body, &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.Intent.Kind == agenda.Idle {
+				t.Fatalf("seq %d: an idle IntentChosen", r.Seq)
+			}
+			if r.At < last[r.Actor] {
+				t.Fatalf("seq %d: actor %d decided at %d after an idle wake at %d", r.Seq, r.Actor, r.At, last[r.Actor])
+			}
+			last[r.Actor] = r.At
+		case KindIdleWakes:
+			var iw IdleWakes
+			if err := eventlog.Decode(r.Body, &iw); err != nil {
+				t.Fatal(err)
+			}
+			at := iw.From
+			for _, g := range iw.Gaps {
+				at += g
+			}
+			switch {
+			case iw.Count < 1 || iw.Count > MaxIdleWakes || len(iw.Gaps) != iw.Count-1 || (iw.Marks != "" && len(iw.Marks) != iw.Count):
+				t.Fatalf("seq %d: %d wakes, %d gaps, %d marks", r.Seq, iw.Count, len(iw.Gaps), len(iw.Marks))
+			case at != iw.To || iw.To > r.At || iw.From < last[r.Actor]:
+				t.Fatalf("seq %d: wakes %d..%d (gaps end at %d) logged at %d after %d", r.Seq, iw.From, iw.To, at, r.At, last[r.Actor])
+			case iw.Last.Intent.Kind != agenda.Idle:
+				t.Fatalf("seq %d: last decision %+v", r.Seq, iw.Last)
+			}
+			last[r.Actor] = iw.To
+			runs, wakes = runs+1, wakes+iw.Count
+			marked += len(iw.Marks)
+		}
+	}
+	if runs == 0 || wakes <= runs || marked == 0 {
+		t.Fatalf("%d idle runs of %d wakes, %d marked: the run does not exercise them", runs, wakes, marked)
+	}
+	if snap := w.finalSnapshot(); bytes.Contains(snap, []byte(`"idle":`)) {
+		t.Fatal("a finished run's snapshot still holds idle wakes")
 	}
 }
 

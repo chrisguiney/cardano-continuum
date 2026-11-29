@@ -35,14 +35,14 @@
       "rejected": 0,
       "recent": [
         {
-          "seq": 41,
+          "seq": 39,
           "at": 465,
           "intent": 4,
           "cost": 14031975,
           "txs": 1
         },
         {
-          "seq": 1303,
+          "seq": 760,
           "at": 61092,
           "intent": 29,
           "cost": 26423417,
@@ -113,7 +113,7 @@
       "rejected": 11,
       "recent": [
         {
-          "seq": 227,
+          "seq": 162,
           "at": 8045,
           "intent": 14,
           "mutation": "non-canonical",
@@ -121,7 +121,7 @@
           "txs": 1
         },
         {
-          "seq": 629,
+          "seq": 394,
           "at": 27757,
           "intent": 23,
           "mutation": "trailing",
@@ -129,7 +129,7 @@
           "txs": 1
         },
         {
-          "seq": 760,
+          "seq": 463,
           "at": 34130,
           "intent": 24,
           "mutation": "body-count",
@@ -137,7 +137,7 @@
           "txs": 1
         },
         {
-          "seq": 852,
+          "seq": 515,
           "at": 38075,
           "intent": 26,
           "mutation": "body-count",
@@ -145,7 +145,7 @@
           "txs": 1
         },
         {
-          "seq": 915,
+          "seq": 550,
           "at": 41518,
           "intent": 27,
           "mutation": "body-count",
@@ -153,7 +153,7 @@
           "txs": 1
         },
         {
-          "seq": 1342,
+          "seq": 792,
           "at": 63049,
           "intent": 33,
           "mutation": "body-count",
@@ -161,7 +161,7 @@
           "txs": 1
         },
         {
-          "seq": 1512,
+          "seq": 916,
           "at": 70572,
           "intent": 38,
           "mutation": "truncate",
@@ -169,7 +169,7 @@
           "txs": 1
         },
         {
-          "seq": 2121,
+          "seq": 1253,
           "at": 102463,
           "intent": 47,
           "mutation": "non-canonical",
@@ -177,7 +177,7 @@
           "txs": 1
         },
         {
-          "seq": 2235,
+          "seq": 1319,
           "at": 107730,
           "intent": 50,
           "mutation": "non-canonical",
@@ -185,7 +185,7 @@
           "txs": 1
         },
         {
-          "seq": 2265,
+          "seq": 1337,
           "at": 109600,
           "intent": 51,
           "mutation": "non-canonical",
@@ -257,14 +257,14 @@
       "rejected": 2,
       "recent": [
         {
-          "seq": 100,
+          "seq": 74,
           "at": 3185,
           "intent": 6,
           "cost": 2168537,
           "txs": 3
         },
         {
-          "seq": 1461,
+          "seq": 878,
           "at": 69082,
           "intent": 36,
           "cost": 2168537,
