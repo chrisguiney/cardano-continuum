@@ -282,3 +282,30 @@ def test_market_counts_floats_dry_decisions_and_refused_tranches():
     assert c["floats"] == 100_000 and c["float_each"] == 50_000
     assert c["invested"] == 1 and c["invest_dry"] == 1 and c["invest_small"] == 1
     assert c["wallet_depth"] == 40
+
+
+# chain_depth_run: a run's printed report and the spread over seeds
+
+REPORT = """epochs 24, actors 395 (genesis 204), blocks 1440, records 3289164
+payments: submitted 37289, confirmed 34970, released 545, skipped 4516, pending 33
+mistakes true: rejections BabbageOutputTooSmallUTxO=402 BadInputsUTxO=724 WrongNetwork=417; findings 0 (fatal 0); lost 1 lovelace
+markets: buys bazaar=978 harbor=2180 north=2275 summit=1403; sells bazaar=1201 harbor=2849; births ARS=8
+"""
+
+
+def test_chain_depth_reads_payments_rejections_and_buys_from_the_report():
+    import chain_depth_run
+
+    r = chain_depth_run.report(REPORT)
+    assert r == {"submitted": 37289, "confirmed": 34970, "released": 545,
+                 "rejections": 402 + 724 + 417, "bad_inputs": 724, "buys": 978 + 2180 + 2275 + 1403}
+
+
+def test_chain_depth_spread_skips_a_half_life_never_reached():
+    import chain_depth_run
+
+    rows = [{k: float(i) for k in chain_depth_run.FIELDS} for i in range(11)]
+    rows[0]["half_life"] = None
+    s = chain_depth_run.spread(rows)
+    assert s["buys"] == {"median": 5.0, "p10": 1.0, "p90": 9.0, "n": 11}
+    assert s["half_life"]["n"] == 10 and s["half_life"]["median"] == 5.5

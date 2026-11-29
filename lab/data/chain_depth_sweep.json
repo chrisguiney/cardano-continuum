@@ -1,0 +1,915 @@
+{
+ "depths": {
+  "16": {
+   "rows": [
+    {
+     "bad_inputs": 696,
+     "bought": 730857.588,
+     "buys": 7359,
+     "confirmed": 37643,
+     "drained_share": 0.989433,
+     "dry_decision_share": 0.575297,
+     "dry_first5": 0.217551,
+     "half_life": 1.911111,
+     "impact_share": 0.00601,
+     "invest_dry": 4126,
+     "invest_dry_share": 0.627338,
+     "rejections": 2951,
+     "released": 433,
+     "seed": 1,
+     "submitted": 40021
+    },
+    {
+     "bad_inputs": 556,
+     "bought": 709249.529,
+     "buys": 5913,
+     "confirmed": 30182,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.734892,
+     "dry_first5": 0.092619,
+     "half_life": 2.155556,
+     "impact_share": 0.007327,
+     "invest_dry": 4380,
+     "invest_dry_share": 0.744518,
+     "rejections": 2335,
+     "released": 303,
+     "seed": 2,
+     "submitted": 32176
+    },
+    {
+     "bad_inputs": 576,
+     "bought": 680846.647,
+     "buys": 5438,
+     "confirmed": 30437,
+     "drained_share": 0.993056,
+     "dry_decision_share": 0.641837,
+     "dry_first5": 0.077539,
+     "half_life": 1.833333,
+     "impact_share": 0.006327,
+     "invest_dry": 5871,
+     "invest_dry_share": 0.737934,
+     "rejections": 2569,
+     "released": 365,
+     "seed": 3,
+     "submitted": 32699
+    },
+    {
+     "bad_inputs": 521,
+     "bought": 791392.108,
+     "buys": 4273,
+     "confirmed": 23683,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.710353,
+     "dry_first5": 0.096817,
+     "half_life": 1.861111,
+     "impact_share": 0.007728,
+     "invest_dry": 5378,
+     "invest_dry_share": 0.778067,
+     "rejections": 2270,
+     "released": 264,
+     "seed": 4,
+     "submitted": 25462
+    },
+    {
+     "bad_inputs": 704,
+     "bought": 785116.146,
+     "buys": 8175,
+     "confirmed": 43519,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.549107,
+     "dry_first5": 0.126774,
+     "half_life": 2.330556,
+     "impact_share": 0.006714,
+     "invest_dry": 4066,
+     "invest_dry_share": 0.581605,
+     "rejections": 2922,
+     "released": 364,
+     "seed": 5,
+     "submitted": 45949
+    },
+    {
+     "bad_inputs": 814,
+     "bought": 676858.537,
+     "buys": 5869,
+     "confirmed": 38436,
+     "drained_share": 0.970487,
+     "dry_decision_share": 0.644952,
+     "dry_first5": 0.095133,
+     "half_life": 1.683333,
+     "impact_share": 0.005036,
+     "invest_dry": 5472,
+     "invest_dry_share": 0.666423,
+     "rejections": 3518,
+     "released": 773,
+     "seed": 6,
+     "submitted": 41239
+    },
+    {
+     "bad_inputs": 762,
+     "bought": 557100.894,
+     "buys": 7143,
+     "confirmed": 43060,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.604951,
+     "dry_first5": 0.144732,
+     "half_life": 2.152778,
+     "impact_share": 0.003764,
+     "invest_dry": 5708,
+     "invest_dry_share": 0.664262,
+     "rejections": 3224,
+     "released": 519,
+     "seed": 7,
+     "submitted": 45628
+    },
+    {
+     "bad_inputs": 643,
+     "bought": 844418.762,
+     "buys": 6132,
+     "confirmed": 34522,
+     "drained_share": 0.987377,
+     "dry_decision_share": 0.656213,
+     "dry_first5": 0.17096,
+     "half_life": 1.516667,
+     "impact_share": 0.009162,
+     "invest_dry": 5296,
+     "invest_dry_share": 0.718881,
+     "rejections": 2777,
+     "released": 429,
+     "seed": 8,
+     "submitted": 36801
+    }
+   ],
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "spread": {
+    "bad_inputs": {
+     "median": 669.5,
+     "n": 8,
+     "p10": 545.5,
+     "p90": 777.6
+    },
+    "bought": {
+     "median": 720053.5585,
+     "n": 8,
+     "p10": 640931.2441,
+     "p90": 807300.1042
+    },
+    "buys": {
+     "median": 6022.5,
+     "n": 8,
+     "p10": 5088.5,
+     "p90": 7603.8
+    },
+    "drained_share": {
+     "median": 0.996528,
+     "n": 8,
+     "p10": 0.98231,
+     "p90": 1.0
+    },
+    "dry_decision_share": {
+     "median": 0.643394,
+     "n": 8,
+     "p10": 0.56744,
+     "p90": 0.717715
+    },
+    "dry_first5": {
+     "median": 0.111795,
+     "n": 8,
+     "p10": 0.088095,
+     "p90": 0.184937
+    },
+    "half_life": {
+     "median": 1.886111,
+     "n": 8,
+     "p10": 1.633333,
+     "p90": 2.208056
+    },
+    "impact_share": {
+     "median": 0.006521,
+     "n": 8,
+     "p10": 0.004654,
+     "p90": 0.008158
+    },
+    "invest_dry": {
+     "median": 5337.0,
+     "n": 8,
+     "p10": 4108.0,
+     "p90": 5756.9
+    },
+    "invest_dry_share": {
+     "median": 0.692652,
+     "n": 8,
+     "p10": 0.613618,
+     "p90": 0.754583
+    },
+    "rejections": {
+     "median": 2849.5,
+     "n": 8,
+     "p10": 2315.5,
+     "p90": 3312.2
+    },
+    "released": {
+     "median": 397.0,
+     "n": 8,
+     "p10": 291.3,
+     "p90": 595.2
+    }
+   }
+  },
+  "4": {
+   "rows": [
+    {
+     "bad_inputs": 670,
+     "bought": 626638.007,
+     "buys": 6937,
+     "confirmed": 36471,
+     "drained_share": 0.90284,
+     "dry_decision_share": 0.60331,
+     "dry_first5": 0.455141,
+     "half_life": 1.988889,
+     "impact_share": 0.004877,
+     "invest_dry": 4247,
+     "invest_dry_share": 0.626216,
+     "rejections": 2969,
+     "released": 565,
+     "seed": 1,
+     "submitted": 38831
+    },
+    {
+     "bad_inputs": 597,
+     "bought": 565885.283,
+     "buys": 5968,
+     "confirmed": 31187,
+     "drained_share": 0.982995,
+     "dry_decision_share": 0.740489,
+     "dry_first5": 0.26819,
+     "half_life": 2.441667,
+     "impact_share": 0.005606,
+     "invest_dry": 4667,
+     "invest_dry_share": 0.7553,
+     "rejections": 2439,
+     "released": 329,
+     "seed": 2,
+     "submitted": 33181
+    },
+    {
+     "bad_inputs": 624,
+     "bought": 638071.853,
+     "buys": 5227,
+     "confirmed": 31064,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.660937,
+     "dry_first5": 0.36641,
+     "half_life": 2.452778,
+     "impact_share": 0.005655,
+     "invest_dry": 5681,
+     "invest_dry_share": 0.727494,
+     "rejections": 2615,
+     "released": 361,
+     "seed": 3,
+     "submitted": 33257
+    },
+    {
+     "bad_inputs": 485,
+     "bought": 623243.674,
+     "buys": 4347,
+     "confirmed": 24951,
+     "drained_share": 0.717301,
+     "dry_decision_share": 0.721118,
+     "dry_first5": 0.345929,
+     "half_life": 2.147222,
+     "impact_share": 0.00633,
+     "invest_dry": 5268,
+     "invest_dry_share": 0.777794,
+     "rejections": 2284,
+     "released": 230,
+     "seed": 4,
+     "submitted": 26774
+    },
+    {
+     "bad_inputs": 734,
+     "bought": 824173.416,
+     "buys": 9164,
+     "confirmed": 45694,
+     "drained_share": 0.979576,
+     "dry_decision_share": 0.501365,
+     "dry_first5": 0.424159,
+     "half_life": 2.458333,
+     "impact_share": 0.007489,
+     "invest_dry": 3614,
+     "invest_dry_share": 0.546499,
+     "rejections": 2949,
+     "released": 354,
+     "seed": 5,
+     "submitted": 48118
+    },
+    {
+     "bad_inputs": 784,
+     "bought": 676431.555,
+     "buys": 5801,
+     "confirmed": 37262,
+     "drained_share": 0.941595,
+     "dry_decision_share": 0.668355,
+     "dry_first5": 0.333269,
+     "half_life": 1.938889,
+     "impact_share": 0.004592,
+     "invest_dry": 5437,
+     "invest_dry_share": 0.65911,
+     "rejections": 3279,
+     "released": 734,
+     "seed": 6,
+     "submitted": 39859
+    },
+    {
+     "bad_inputs": 780,
+     "bought": 531513.774,
+     "buys": 7522,
+     "confirmed": 45252,
+     "drained_share": 0.946271,
+     "dry_decision_share": 0.573417,
+     "dry_first5": 0.392359,
+     "half_life": 2.138889,
+     "impact_share": 0.00299,
+     "invest_dry": 5292,
+     "invest_dry_share": 0.628952,
+     "rejections": 3325,
+     "released": 489,
+     "seed": 7,
+     "submitted": 47939
+    },
+    {
+     "bad_inputs": 664,
+     "bought": 788725.439,
+     "buys": 6482,
+     "confirmed": 35352,
+     "drained_share": 0.871543,
+     "dry_decision_share": 0.649136,
+     "dry_first5": 0.413099,
+     "half_life": 1.2,
+     "impact_share": 0.00759,
+     "invest_dry": 5795,
+     "invest_dry_share": 0.734474,
+     "rejections": 2904,
+     "released": 365,
+     "seed": 8,
+     "submitted": 37686
+    }
+   ],
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "spread": {
+    "bad_inputs": {
+     "median": 667.0,
+     "n": 8,
+     "p10": 563.4,
+     "p90": 781.2
+    },
+    "bought": {
+     "median": 632354.93,
+     "n": 8,
+     "p10": 555573.8303,
+     "p90": 799359.8321
+    },
+    "buys": {
+     "median": 6225.0,
+     "n": 8,
+     "p10": 4963.0,
+     "p90": 8014.6
+    },
+    "drained_share": {
+     "median": 0.943933,
+     "n": 8,
+     "p10": 0.82527,
+     "p90": 0.988096
+    },
+    "dry_decision_share": {
+     "median": 0.655037,
+     "n": 8,
+     "p10": 0.551801,
+     "p90": 0.726929
+    },
+    "dry_first5": {
+     "median": 0.379385,
+     "n": 8,
+     "p10": 0.313745,
+     "p90": 0.433454
+    },
+    "half_life": {
+     "median": 2.143056,
+     "n": 8,
+     "p10": 1.717222,
+     "p90": 2.454445
+    },
+    "impact_share": {
+     "median": 0.005631,
+     "n": 8,
+     "p10": 0.004111,
+     "p90": 0.007519
+    },
+    "invest_dry": {
+     "median": 5280.0,
+     "n": 8,
+     "p10": 4057.1,
+     "p90": 5715.2
+    },
+    "invest_dry_share": {
+     "median": 0.693302,
+     "n": 8,
+     "p10": 0.602301,
+     "p90": 0.762048
+    },
+    "rejections": {
+     "median": 2926.5,
+     "n": 8,
+     "p10": 2392.5,
+     "p90": 3292.8
+    },
+    "released": {
+     "median": 363.0,
+     "n": 8,
+     "p10": 299.3,
+     "p90": 615.7
+    }
+   }
+  },
+  "64": {
+   "rows": [
+    {
+     "bad_inputs": 656,
+     "bought": 741192.237,
+     "buys": 6926,
+     "confirmed": 35964,
+     "drained_share": 0.999243,
+     "dry_decision_share": 0.535905,
+     "dry_first5": 0.017786,
+     "half_life": 1.897222,
+     "impact_share": 0.006099,
+     "invest_dry": 3859,
+     "invest_dry_share": 0.597831,
+     "rejections": 2988,
+     "released": 392,
+     "seed": 1,
+     "submitted": 38401
+    },
+    {
+     "bad_inputs": 650,
+     "bought": 778545.773,
+     "buys": 5981,
+     "confirmed": 31181,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.723006,
+     "dry_first5": 0.003825,
+     "half_life": 2.305556,
+     "impact_share": 0.007544,
+     "invest_dry": 4420,
+     "invest_dry_share": 0.71004,
+     "rejections": 2530,
+     "released": 412,
+     "seed": 2,
+     "submitted": 33358
+    },
+    {
+     "bad_inputs": 670,
+     "bought": 705149.845,
+     "buys": 5697,
+     "confirmed": 32585,
+     "drained_share": 0.956241,
+     "dry_decision_share": 0.656845,
+     "dry_first5": 0.028893,
+     "half_life": 2.502778,
+     "impact_share": 0.006436,
+     "invest_dry": 5828,
+     "invest_dry_share": 0.73115,
+     "rejections": 2887,
+     "released": 377,
+     "seed": 3,
+     "submitted": 35019
+    },
+    {
+     "bad_inputs": 471,
+     "bought": 813664.845,
+     "buys": 4245,
+     "confirmed": 24150,
+     "drained_share": 0.991156,
+     "dry_decision_share": 0.734568,
+     "dry_first5": 0.047869,
+     "half_life": 2.116667,
+     "impact_share": 0.007449,
+     "invest_dry": 5455,
+     "invest_dry_share": 0.778507,
+     "rejections": 2171,
+     "released": 266,
+     "seed": 4,
+     "submitted": 25919
+    },
+    {
+     "bad_inputs": 619,
+     "bought": 736352.061,
+     "buys": 7568,
+     "confirmed": 38679,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.546632,
+     "dry_first5": 0.010661,
+     "half_life": 2.330556,
+     "impact_share": 0.006556,
+     "invest_dry": 4121,
+     "invest_dry_share": 0.609255,
+     "rejections": 2705,
+     "released": 265,
+     "seed": 5,
+     "submitted": 40879
+    },
+    {
+     "bad_inputs": 824,
+     "bought": 579546.001,
+     "buys": 5333,
+     "confirmed": 36176,
+     "drained_share": 0.983081,
+     "dry_decision_share": 0.680389,
+     "dry_first5": 0.031643,
+     "half_life": 2.336111,
+     "impact_share": 0.004163,
+     "invest_dry": 5500,
+     "invest_dry_share": 0.688964,
+     "rejections": 3444,
+     "released": 849,
+     "seed": 6,
+     "submitted": 38873
+    },
+    {
+     "bad_inputs": 776,
+     "bought": 607113.256,
+     "buys": 7213,
+     "confirmed": 42805,
+     "drained_share": 0.966941,
+     "dry_decision_share": 0.562845,
+     "dry_first5": 0.003284,
+     "half_life": 2.275,
+     "impact_share": 0.004918,
+     "invest_dry": 5205,
+     "invest_dry_share": 0.640931,
+     "rejections": 3131,
+     "released": 508,
+     "seed": 7,
+     "submitted": 45268
+    },
+    {
+     "bad_inputs": 690,
+     "bought": 777159.442,
+     "buys": 5696,
+     "confirmed": 34082,
+     "drained_share": 0.988932,
+     "dry_decision_share": 0.668575,
+     "dry_first5": 0.047848,
+     "half_life": 1.894444,
+     "impact_share": 0.007607,
+     "invest_dry": 5636,
+     "invest_dry_share": 0.750966,
+     "rejections": 2846,
+     "released": 334,
+     "seed": 8,
+     "submitted": 36371
+    }
+   ],
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "spread": {
+    "bad_inputs": {
+     "median": 663.0,
+     "n": 8,
+     "p10": 574.6,
+     "p90": 790.4
+    },
+    "bought": {
+     "median": 738772.149,
+     "n": 8,
+     "p10": 598843.0795,
+     "p90": 789081.4946
+    },
+    "buys": {
+     "median": 5839.0,
+     "n": 8,
+     "p10": 5006.6,
+     "p90": 7319.5
+    },
+    "drained_share": {
+     "median": 0.990044,
+     "n": 8,
+     "p10": 0.963731,
+     "p90": 1.0
+    },
+    "dry_decision_share": {
+     "median": 0.66271,
+     "n": 8,
+     "p10": 0.543414,
+     "p90": 0.726475
+    },
+    "dry_first5": {
+     "median": 0.023339,
+     "n": 8,
+     "p10": 0.003663,
+     "p90": 0.047854
+    },
+    "half_life": {
+     "median": 2.290278,
+     "n": 8,
+     "p10": 1.896389,
+     "p90": 2.386111
+    },
+    "impact_share": {
+     "median": 0.006496,
+     "n": 8,
+     "p10": 0.004691,
+     "p90": 0.007563
+    },
+    "invest_dry": {
+     "median": 5330.0,
+     "n": 8,
+     "p10": 4042.4,
+     "p90": 5693.6
+    },
+    "invest_dry_share": {
+     "median": 0.699502,
+     "n": 8,
+     "p10": 0.605828,
+     "p90": 0.759228
+    },
+    "rejections": {
+     "median": 2866.5,
+     "n": 8,
+     "p10": 2422.3,
+     "p90": 3224.9
+    },
+    "released": {
+     "median": 384.5,
+     "n": 8,
+     "p10": 265.7,
+     "p90": 610.3
+    }
+   }
+  },
+  "8": {
+   "rows": [
+    {
+     "bad_inputs": 724,
+     "bought": 700838.629,
+     "buys": 6836,
+     "confirmed": 34970,
+     "drained_share": 0.956865,
+     "dry_decision_share": 0.579225,
+     "dry_first5": 0.346535,
+     "half_life": 1.983333,
+     "impact_share": 0.00539,
+     "invest_dry": 4286,
+     "invest_dry_share": 0.636377,
+     "rejections": 2936,
+     "released": 545,
+     "seed": 1,
+     "submitted": 37289
+    },
+    {
+     "bad_inputs": 445,
+     "bought": 573118.05,
+     "buys": 4493,
+     "confirmed": 22755,
+     "drained_share": 0.81367,
+     "dry_decision_share": 0.741038,
+     "dry_first5": 0.161397,
+     "half_life": 2.433333,
+     "impact_share": 0.006679,
+     "invest_dry": 4508,
+     "invest_dry_share": 0.771521,
+     "rejections": 1906,
+     "released": 234,
+     "seed": 2,
+     "submitted": 24347
+    },
+    {
+     "bad_inputs": 627,
+     "bought": 718955.729,
+     "buys": 5777,
+     "confirmed": 32296,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.649596,
+     "dry_first5": 0.233464,
+     "half_life": 2.305556,
+     "impact_share": 0.006681,
+     "invest_dry": 5944,
+     "invest_dry_share": 0.739028,
+     "rejections": 2647,
+     "released": 366,
+     "seed": 3,
+     "submitted": 34467
+    },
+    {
+     "bad_inputs": 461,
+     "bought": 810257.369,
+     "buys": 3604,
+     "confirmed": 21373,
+     "drained_share": 0.997954,
+     "dry_decision_share": 0.719889,
+     "dry_first5": 0.256578,
+     "half_life": 2.147222,
+     "impact_share": 0.007817,
+     "invest_dry": 5015,
+     "invest_dry_share": 0.782371,
+     "rejections": 2060,
+     "released": 234,
+     "seed": 4,
+     "submitted": 23020
+    },
+    {
+     "bad_inputs": 680,
+     "bought": 782762.996,
+     "buys": 8160,
+     "confirmed": 43909,
+     "drained_share": 0.923559,
+     "dry_decision_share": 0.566269,
+     "dry_first5": 0.284431,
+     "half_life": 2.425,
+     "impact_share": 0.00716,
+     "invest_dry": 4086,
+     "invest_dry_share": 0.58961,
+     "rejections": 3103,
+     "released": 426,
+     "seed": 5,
+     "submitted": 46405
+    },
+    {
+     "bad_inputs": 736,
+     "bought": 705757.367,
+     "buys": 5805,
+     "confirmed": 35896,
+     "drained_share": 0.988797,
+     "dry_decision_share": 0.640091,
+     "dry_first5": 0.206177,
+     "half_life": 1.625,
+     "impact_share": 0.005505,
+     "invest_dry": 5176,
+     "invest_dry_share": 0.662401,
+     "rejections": 3324,
+     "released": 843,
+     "seed": 6,
+     "submitted": 38583
+    },
+    {
+     "bad_inputs": 781,
+     "bought": 539209.091,
+     "buys": 6934,
+     "confirmed": 42337,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.594266,
+     "dry_first5": 0.242983,
+     "half_life": 2.138889,
+     "impact_share": 0.003726,
+     "invest_dry": 5441,
+     "invest_dry_share": 0.65326,
+     "rejections": 3156,
+     "released": 499,
+     "seed": 7,
+     "submitted": 44866
+    },
+    {
+     "bad_inputs": 658,
+     "bought": 841081.536,
+     "buys": 6822,
+     "confirmed": 34909,
+     "drained_share": 1.0,
+     "dry_decision_share": 0.634303,
+     "dry_first5": 0.366905,
+     "half_life": 2.641667,
+     "impact_share": 0.008617,
+     "invest_dry": 5242,
+     "invest_dry_share": 0.717492,
+     "rejections": 2760,
+     "released": 368,
+     "seed": 8,
+     "submitted": 37104
+    }
+   ],
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "spread": {
+    "bad_inputs": {
+     "median": 669.0,
+     "n": 8,
+     "p10": 456.2,
+     "p90": 749.5
+    },
+    "bought": {
+     "median": 712356.548,
+     "n": 8,
+     "p10": 562945.3623,
+     "p90": 819504.6191
+    },
+    "buys": {
+     "median": 6313.5,
+     "n": 8,
+     "p10": 4226.3,
+     "p90": 7301.8
+    },
+    "drained_share": {
+     "median": 0.993376,
+     "n": 8,
+     "p10": 0.890592,
+     "p90": 1.0
+    },
+    "dry_decision_share": {
+     "median": 0.637197,
+     "n": 8,
+     "p10": 0.575338,
+     "p90": 0.726234
+    },
+    "dry_first5": {
+     "median": 0.24978,
+     "n": 8,
+     "p10": 0.192743,
+     "p90": 0.352646
+    },
+    "half_life": {
+     "median": 2.226389,
+     "n": 8,
+     "p10": 1.875833,
+     "p90": 2.495833
+    },
+    "impact_share": {
+     "median": 0.00668,
+     "n": 8,
+     "p10": 0.004891,
+     "p90": 0.008057
+    },
+    "invest_dry": {
+     "median": 5095.5,
+     "n": 8,
+     "p10": 4226.0,
+     "p90": 5591.9
+    },
+    "invest_dry_share": {
+     "median": 0.689947,
+     "n": 8,
+     "p10": 0.622347,
+     "p90": 0.774776
+    },
+    "rejections": {
+     "median": 2848.0,
+     "n": 8,
+     "p10": 2013.8,
+     "p90": 3206.4
+    },
+    "released": {
+     "median": 397.0,
+     "n": 8,
+     "p10": 234.0,
+     "p90": 634.4
+    }
+   }
+  }
+ },
+ "fields": {
+  "bad_inputs": "rejections for spending an input that is not on chain (BadInputsUTxO)",
+  "bought": "ADA bought over the run",
+  "buys": "exchange payouts (buys) made, all venues",
+  "drained_share": "share of the 200,000 ADA of floats paid out (net) by the end",
+  "dry_decision_share": "share of decisions finding every venue dry, whole run",
+  "dry_first5": "share of decisions finding every venue dry, first 5 run minutes",
+  "half_life": "run hours for a 50% crash to half close",
+  "impact_share": "share of step-return variance the order flow made",
+  "invest_dry": "household tranches refused for want of a venue with free ADA",
+  "invest_dry_share": "share of household tranches refused as dry",
+  "rejections": "transactions the ledger rejected, all reasons",
+  "released": "payments written off (refused or expired) and released"
+ },
+ "note": "chainDepth comparison: fake runs of profiles/m1.yaml, 200 wallets, 24 epochs (4 run hours), one binary per depth, same seeds; shocked twins halve ADA at 3600 s; see chain_depth_run.py"
+}
