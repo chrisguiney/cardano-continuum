@@ -5,9 +5,9 @@
   "ex_steps": 0,
   "fees": 1347416,
   "fork": false,
-  "hash": "04f120dc0b98fc11a4c6e2fb288eb8a94180fa325fd5fb77e31d8f31536b7a38",
+  "hash": "f5747a0f300e1319ca58173346e71ba17cec31a8155ffd78bee984ee7b1e5aa1",
   "header": {
-    "body_hash": "22fe95d4d5c4083262ea832a488d54694565032a746353004226acc4bd12b7ec",
+    "body_hash": "a02e044a51e9050d094742b2e993d82e4965179d75c4e00deb3dff929985b125",
     "body_size": 2360,
     "issuer_vkey": "0000000000000000000000000000000000000000000000000000000000000000",
     "kes_period": 0,
@@ -19,7 +19,7 @@
   },
   "height": 1,
   "issuer": "f9dca21a6c826ec8acb4cf395cbc24351937bfe6560b2683ab8b415f",
-  "next": "246a87e46bed8d0956b4bf88bb7bf0a4522e979cc514587ece6c8182ff9b90aa",
+  "next": "ce40eb77a25b8cd00ccccf297cbe6c5ad1644e88467fb1698380412145b74577",
   "pools": [],
   "prev": "0000000000000000000000000000000000000000000000000000000000000000",
   "size": 3210,
@@ -53,7 +53,7 @@
     },
     {
       "fee": 168537,
-      "hash": "8d8673d4a1eda64d4bc032fda1d5c6476a794df47c0c0cccd4155961706bd23f"
+      "hash": "6c4b107d9ea3ec898d57ae069dc38442d3fa59c9d33ba60820f18bc6e85bafc3"
     },
     {
       "fee": 168537,

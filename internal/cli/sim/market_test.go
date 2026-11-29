@@ -17,7 +17,10 @@ var marketRE = regexp.MustCompile(`markets: buys (.+); sells (.+); births (.+); 
 func TestFakeRunMarkets(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	args := []string{"--fake", "--epochs", "2", "--seed", "7", "--out", filepath.Join(t.TempDir(), "run")}
+	// Three epochs: no wallet is under water unless the run's largest
+	// drawdown is deeper than agenda.LossGain, which seed 7's first two
+	// epochs are not.
+	args := []string{"--fake", "--epochs", "3", "--seed", "7", "--out", filepath.Join(t.TempDir(), "run")}
 	if err := Run(context.Background(), args, &out); err != nil {
 		t.Fatalf("run: %v\n%s", err, out.String())
 	}

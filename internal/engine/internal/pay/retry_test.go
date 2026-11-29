@@ -66,7 +66,7 @@ func TestRebuildFailedKeepsHeld(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pa := New()
+			pa := New(nil)
 			if err := pa.Genesis(plan.Config{K: 2, Owners: noOwners{}, Store: noDisk{}}, nil); err != nil {
 				t.Fatal(err)
 			}

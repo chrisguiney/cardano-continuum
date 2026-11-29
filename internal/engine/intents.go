@@ -61,7 +61,7 @@ func (s starter) start(ctx context.Context, at sched.Time, p *wire.Pending) (str
 	if why != "" || err != nil {
 		return why, err
 	}
-	if err := e.pay.Reserve(ctx, id, population.ActorID(p.Actor), TxID(built.ID), inputs, ttl); err != nil {
+	if err := e.pay.Reserve(ctx, id, population.ActorID(p.Actor), TxID(built.ID), inputs, built.Outputs, ttl); err != nil {
 		return "reserve: " + err.Error(), nil
 	}
 	e.pay.Claim(id)

@@ -24,7 +24,7 @@ func TestDeposit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pa := New()
+			pa := New(nil)
 			pa.deposits = tt.held
 			if got := pa.Deposit(tt.d); got != tt.want {
 				t.Fatalf("Deposit(%d) = %d, want %d", tt.d, got, tt.want)
@@ -59,7 +59,7 @@ func TestRefusable(t *testing.T) {
 // backing off waits. Intents are added in ID order, as the engine adds them.
 func TestInFlightOrder(t *testing.T) {
 	t.Parallel()
-	pa := New()
+	pa := New(nil)
 	for _, p := range []*wire.Pending{
 		{ID: 1, Attempt: wire.Attempt{Tx: wire.TxID{1}, Txs: []wire.TxID{{1}}, Awaiting: true, NotBefore: 50}},
 		{ID: 2, Attempt: wire.Attempt{Tx: wire.TxID{2}, Txs: []wire.TxID{{2}}}, Strike: wire.Strike{Jump: true}},

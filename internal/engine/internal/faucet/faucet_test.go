@@ -47,7 +47,7 @@ type fakeBook struct {
 func (b *fakeBook) Next() uint64                                        { return b.next + 1 }
 func (b *fakeBook) Claim(id uint64)                                     { b.next = id }
 func (b *fakeBook) Coins(population.ActorID, plan.IntentID) []wire.Coin { return b.coins }
-func (b *fakeBook) Reserve(context.Context, uint64, population.ActorID, wire.TxID, []wire.Ref, uint64) error {
+func (b *fakeBook) Reserve(context.Context, uint64, population.ActorID, wire.TxID, []wire.Ref, []common.Utxo, uint64) error {
 	return nil
 }
 func (b *fakeBook) Add(p *wire.Pending)               { b.pending[p.ID] = p }

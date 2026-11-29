@@ -278,7 +278,7 @@ func (k *Attack) strike(ctx context.Context, at sched.Time, id population.ActorI
 		return fmt.Sprintf("cost ceiling: step costs %d, %d left this epoch", s.cost, left), nil, nil
 	}
 	for _, b := range s.txs {
-		if err := env.Ledger.Reserve(ctx, iid, id, wire.TxID(b.ID), s.inputs, s.ttl); err != nil {
+		if err := env.Ledger.Reserve(ctx, iid, id, wire.TxID(b.ID), s.inputs, b.Outputs, s.ttl); err != nil {
 			return "reserve: " + err.Error(), nil, nil
 		}
 	}

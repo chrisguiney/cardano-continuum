@@ -42,7 +42,7 @@ type Ledger interface {
 	// Next is the ID the next intent takes; Claim takes it.
 	Next() uint64
 	Claim(id uint64)
-	Reserve(ctx context.Context, id uint64, a population.ActorID, tx wire.TxID, inputs []wire.Ref, ttl uint64) error
+	Reserve(ctx context.Context, id uint64, a population.ActorID, tx wire.TxID, inputs []wire.Ref, outs []common.Utxo, ttl uint64) error
 	Coins(a population.ActorID, id plan.IntentID) []wire.Coin
 	Add(p *wire.Pending)
 }

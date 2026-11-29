@@ -11,43 +11,43 @@
       "epoch": 1,
       "ex_mem": 0,
       "ex_steps": 0,
-      "fees": 168361,
-      "hash": "1befb29696f47b6c6b2a36b6262a8742e4feccec6b109438ce9a17ac4ce2f0dc",
+      "fees": 842509,
+      "hash": "38b463ccf40e5c48c6cd81d251638ec550cf77e5f1724a416a6c088d525b3b5a",
       "height": 6,
       "issuer": "f9dca21a6c826ec8acb4cf395cbc24351937bfe6560b2683ab8b415f",
-      "prev": "57461cef753567e366c0bb591a24ad5b0962bc0da184c4323b42561f7cfb4579",
-      "size": 1148,
+      "prev": "7aa39bc40c9d819b7e3f0d566bb52b48071f910134f0978ae5ae46339f9cf9bf",
+      "size": 2336,
       "slot": 60,
       "time_ms": 60000,
-      "txs": 1
+      "txs": 5
     },
     {
       "epoch": 0,
       "ex_mem": 0,
       "ex_steps": 0,
-      "fees": 168361,
-      "hash": "57461cef753567e366c0bb591a24ad5b0962bc0da184c4323b42561f7cfb4579",
+      "fees": 842509,
+      "hash": "7aa39bc40c9d819b7e3f0d566bb52b48071f910134f0978ae5ae46339f9cf9bf",
       "height": 5,
       "issuer": "f9dca21a6c826ec8acb4cf395cbc24351937bfe6560b2683ab8b415f",
-      "prev": "97eab9bf04a0d4fec57bd2bf9730958d3c88c6561b0a98839be436d40782ab72",
-      "size": 1148,
+      "prev": "fd4b2bbaa3d90363fe27cfc0c129674d0af4402d4adfa4c7b6704bd61eff29b6",
+      "size": 2336,
       "slot": 50,
       "time_ms": 50000,
-      "txs": 1
+      "txs": 5
     },
     {
       "epoch": 0,
       "ex_mem": 0,
       "ex_steps": 0,
-      "fees": 168537,
-      "hash": "97eab9bf04a0d4fec57bd2bf9730958d3c88c6561b0a98839be436d40782ab72",
+      "fees": 842685,
+      "hash": "fd4b2bbaa3d90363fe27cfc0c129674d0af4402d4adfa4c7b6704bd61eff29b6",
       "height": 4,
       "issuer": "f9dca21a6c826ec8acb4cf395cbc24351937bfe6560b2683ab8b415f",
-      "prev": "c9d7eba1acb4a5385f7dd4b6457b2fc9eaa5d954556ea6e0bdd97260e4e64d6c",
-      "size": 1152,
+      "prev": "9c2efd52e52c5ac022aee154e21959d82e9a6c45591b3df83256b042a17a6b95",
+      "size": 2340,
       "slot": 40,
       "time_ms": 40000,
-      "txs": 1
+      "txs": 5
     }
   ],
   "total": 6

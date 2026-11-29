@@ -48,7 +48,7 @@ type Book interface {
 	// Coins are the outputs the intent may spend for the actor.
 	Coins(a population.ActorID, id plan.IntentID) []wire.Coin
 	// Reserve holds inputs for an intent's first attempt.
-	Reserve(ctx context.Context, id uint64, a population.ActorID, tx wire.TxID, inputs []wire.Ref, ttl uint64) error
+	Reserve(ctx context.Context, id uint64, a population.ActorID, tx wire.TxID, inputs []wire.Ref, outs []common.Utxo, ttl uint64) error
 	// Add records a started intent; Unawait stops waiting on its answer.
 	Add(p *wire.Pending)
 	Unawait(id uint64)
@@ -189,7 +189,7 @@ func (f *Faucet) Refill(ctx context.Context, at sched.Time) error {
 		skip("build: " + err.Error())
 		return nil
 	}
-	if err := f.env.Book.Reserve(ctx, id, f.spec.Actor, wire.TxID(built.ID), inputs, ttl); err != nil {
+	if err := f.env.Book.Reserve(ctx, id, f.spec.Actor, wire.TxID(built.ID), inputs, built.Outputs, ttl); err != nil {
 		skip("reserve: " + err.Error())
 		return nil
 	}

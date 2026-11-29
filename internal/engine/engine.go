@@ -183,10 +183,15 @@ func newEmpty(cfg Config) (*Engine, error) {
 	}
 	e := &Engine{
 		cfg: cfg, builder: build.New(cfg.Build), sel: sel,
-		pay: pay.New(),
 		win: window.New(chain.Config{K: cfg.K, Slots: cfg.Slots, NOpt: cfg.NOpt, GovLifetime: cfg.GovLifetime,
 			Version: cfg.Build.Protocol, CommitteeMinSize: cfg.Committee}),
 	}
+	// An exchange's float is one genesis coin and each payout reserves all
+	// of it, so without chaining a venue makes one payout per settlement.
+	e.pay = pay.New(func(id population.ActorID) bool {
+		_, ok := e.co.Market.Exchange(id)
+		return ok
+	})
 	e.retry = pay.NewRetry(pay.Spec{Policy: cfg.retry(), Diagnoser: diag}, e.pay,
 		pay.Env{Actors: hooks{e}, Builder: hooks{e}, Journal: &e.jr, Sched: evsched{&e.clk}, Chain: e.win})
 	if e.fl, err = floor.New(floor.Spec{Guard: cfg.floor(), Slots: cfg.Slots, SimulatedPods: cfg.SimulatedPods},

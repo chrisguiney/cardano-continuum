@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 
 	"github.com/chrisguiney/cardano-continuum/internal/build"
@@ -358,10 +359,10 @@ func (rt *Retry) refuse(ctx context.Context, at sched.Time, p *wire.Pending, tx 
 		Why:    why.why,
 		Detail: why.detail,
 	})
-	for _, d := range dead {
-		rt.pay.forget(wire.TxID(d))
-	}
-	return nil
+	rt.pay.forget(wire.TxID(tx))
+	// The rest were built on tx's change: their machines must hear they
+	// are dead, or their intents stay unfinished with no attempt.
+	return rt.Release(ctx, at, slices.DeleteFunc(dead, func(d plan.TxID) bool { return d == tx }), "")
 }
 
 // rebuild builds the next attempt of the intent through Reserve, so it
@@ -389,7 +390,7 @@ func (rt *Retry) rebuild(ctx context.Context, at sched.Time, p *wire.Pending) (s
 		p.Locked, p.Held = locked, held
 		return submit.BuildFailed{}, nil
 	}
-	if err := rt.pay.Reserve(ctx, p.ID, population.ActorID(p.Actor), wire.TxID(built.ID), inputs, ttl); err != nil {
+	if err := rt.pay.Reserve(ctx, p.ID, population.ActorID(p.Actor), wire.TxID(built.ID), inputs, built.Outputs, ttl); err != nil {
 		p.Locked, p.Held = locked, held
 		return submit.BuildFailed{}, nil
 	}
