@@ -75,36 +75,24 @@ var ErrUnknownVerdict = wire.ErrUnknownVerdict
 // unfinished intents beside it.
 type Pay struct {
 	Book
-	led *plan.Ledger
-	// owners names who an output belongs to: the ledger's own Owners.
-	owners plan.Owners
-	// chains reports the actors that spend the change of their unfinished
-	// payments; nil is none.
-	chains func(population.ActorID) bool
+	led    *plan.Ledger
+	ch     chaining
 	nextID uint64
 	// deposits is the lovelace the engine's settled certificates and
 	// proposals hold in the ledger's deposit pot.
 	deposits uint64
 }
 
-// chainDepth bounds how many unfinished payouts deep a chaining actor
-// spends change. A written-off attempt takes everything built on its change
-// with it, so a refusal or expiry ends at most chainDepth-1 other payouts.
-// At the defaults (K 5, a block every 10 slots) a payout settles about six
-// blocks after it is sent; 8 lets a venue pay more than once a block over
-// that window, while one bad payout cannot cost a whole window's.
-const chainDepth = 8
-
 // New returns a bridge with no ledger; Genesis or Open gives it one.
 // chains, if not nil, names the actors that spend unconfirmed change.
 func New(chains func(population.ActorID) bool) *Pay {
-	return &Pay{Book: newBook(), chains: chains}
+	return &Pay{Book: newBook(), ch: chaining{chains: chains}}
 }
 
 // Genesis starts the ledger on the genesis outputs.
 func (pa *Pay) Genesis(cfg plan.Config, utxos []plan.Utxo) error {
 	led, err := plan.New(cfg, utxos)
-	pa.led, pa.owners = led, cfg.Owners
+	pa.led, pa.ch.owners = led, cfg.Owners
 	return err
 }
 
@@ -142,7 +130,7 @@ func (pa *Pay) Load(cfg plan.Config, sv Saved) error {
 	if err != nil {
 		return err
 	}
-	pa.led, pa.owners, pa.nextID, pa.deposits = led, cfg.Owners, sv.NextID, sv.Deposits
+	pa.led, pa.ch.owners, pa.nextID, pa.deposits = led, cfg.Owners, sv.NextID, sv.Deposits
 	return nil
 }
 
@@ -157,33 +145,10 @@ func (pa *Pay) Claim(id uint64) { pa.nextID = id }
 // the transaction's outputs: a chaining actor's own become its change.
 func (pa *Pay) Reserve(ctx context.Context, id uint64, a population.ActorID, tx wire.TxID, inputs []wire.Ref, outs []common.Utxo, ttl uint64) error {
 	at := attempt(a, tx, inputs, ttl)
-	if pa.opts(a).Chain {
-		at.Change = pa.change(a, outs)
+	if pa.ch.opts(a).Chain {
+		at.Change = pa.ch.change(a, outs)
 	}
 	return pa.led.Reserve(ctx, plan.IntentID(id), at)
-}
-
-// change is a's lovelace-only outputs among outs. A coin not yet in a
-// block reaches the builder as lovelace alone (the composite's Utxos), so
-// change carrying a token is left for settlement.
-func (pa *Pay) change(a population.ActorID, outs []common.Utxo) []plan.Utxo {
-	var out []plan.Utxo
-	for _, o := range outs {
-		if owner, ok := pa.owners.Owner(o.Output.Address()); !ok || owner != a || o.Output.Assets() != nil {
-			continue
-		}
-		out = append(out, plan.Utxo{Ref: chain.RefOf(o.Id), Owner: a, Lovelace: o.Output.Amount().Uint64()})
-	}
-	return out
-}
-
-// opts is what the ledger offers a: the change of its unfinished payments
-// too when it chains.
-func (pa *Pay) opts(a population.ActorID) plan.Opts {
-	if pa.chains != nil && pa.chains(a) {
-		return plan.Opts{Chain: true, MaxDepth: chainDepth}
-	}
-	return plan.Opts{}
 }
 
 // Refused writes off an attempt every node rejected before it arrived and
@@ -199,7 +164,7 @@ func (pa *Pay) Advance(ctx context.Context, ev chain.Event) (plan.Result, error)
 
 // Coins lists what the ledger offers actor a for intent id, sorted by Ref.
 func (pa *Pay) Coins(a population.ActorID, id plan.IntentID) []wire.Coin {
-	us := pa.led.Available(a, id, pa.opts(a))
+	us := pa.led.Available(a, id, pa.ch.opts(a))
 	out := make([]wire.Coin, len(us))
 	for i, u := range us {
 		out[i] = wire.Coin{Ref: wire.Ref{Tx: wire.TxID(u.Ref.Tx), Index: u.Ref.Index}, Lovelace: u.Lovelace}

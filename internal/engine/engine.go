@@ -171,18 +171,8 @@ func newEmpty(cfg Config) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("engine: keystore: %w", err)
 	}
-	sel := cfg.Selector
-	if sel == nil {
-		sel = LargestFirst{}
-	}
-	var diag submit.Diagnoser = submit.Perfect{}
-	if cfg.Diagnoser != nil {
-		diag = cfg.Diagnoser
-	} else if cfg.Mistakes {
-		diag = nil // each actor reads its rejections at its competence
-	}
 	e := &Engine{
-		cfg: cfg, builder: build.New(cfg.Build), sel: sel,
+		cfg: cfg, builder: build.New(cfg.Build), sel: selector(cfg),
 		win: window.New(chain.Config{K: cfg.K, Slots: cfg.Slots, NOpt: cfg.NOpt, GovLifetime: cfg.GovLifetime,
 			Version: cfg.Build.Protocol, CommitteeMinSize: cfg.Committee}),
 	}
@@ -192,19 +182,15 @@ func newEmpty(cfg Config) (*Engine, error) {
 		_, ok := e.co.Market.Exchange(id)
 		return ok
 	})
-	e.retry = pay.NewRetry(pay.Spec{Policy: cfg.retry(), Diagnoser: diag}, e.pay,
+	e.retry = pay.NewRetry(pay.Spec{Policy: cfg.retry(), Diagnoser: diagnoser(cfg)}, e.pay,
 		pay.Env{Actors: hooks{e}, Builder: hooks{e}, Journal: &e.jr, Sched: evsched{&e.clk}, Chain: e.win})
 	if e.fl, err = floor.New(floor.Spec{Guard: cfg.floor(), Slots: cfg.Slots, SimulatedPods: cfg.SimulatedPods},
 		floor.Env{Stake: floorHooks{e}, Book: e.pay, Census: floorHooks{e}, Journal: &e.jr, Clock: &e.clk}); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
-	var genesis uint64
-	funds, err := cfg.Genesis()
+	genesis, err := genesisLovelace(cfg)
 	if err != nil {
 		return nil, err
-	}
-	for _, f := range funds {
-		genesis += f.Lovelace
 	}
 	if err := bookContracts(e.win.Book(), cfg.NetworkID); err != nil {
 		return nil, err
@@ -241,6 +227,39 @@ func newEmpty(cfg Config) (*Engine, error) {
 		return nil, err
 	}
 	return e, nil
+}
+
+// selector is cfg's coin selector, LargestFirst when it names none.
+func selector(cfg Config) Selector {
+	if cfg.Selector == nil {
+		return LargestFirst{}
+	}
+	return cfg.Selector
+}
+
+// diagnoser reads the node's rejections for every actor: cfg's own, nil
+// under Mistakes so each actor reads them at its competence, else Perfect.
+func diagnoser(cfg Config) submit.Diagnoser {
+	switch {
+	case cfg.Diagnoser != nil:
+		return cfg.Diagnoser
+	case cfg.Mistakes:
+		return nil
+	}
+	return submit.Perfect{}
+}
+
+// genesisLovelace is the lovelace of cfg's genesis outputs.
+func genesisLovelace(cfg Config) (uint64, error) {
+	funds, err := cfg.Genesis()
+	if err != nil {
+		return 0, err
+	}
+	var sum uint64
+	for _, f := range funds {
+		sum += f.Lovelace
+	}
+	return sum, nil
 }
 
 // Snapshot implements eventlog.Engine: the whole state in deterministic JSON,
