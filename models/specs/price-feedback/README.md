@@ -13,7 +13,7 @@ standing buy of income invested every month does not ratchet the price.
 Run it with `make models` (all models) or
 `models/scripts/run-model.sh specs/price-feedback`.
 
-Models cardano-continuum at `265782e`.
+Models cardano-continuum at `312e41e`.
 
 ## The result in one paragraph
 
@@ -49,8 +49,9 @@ the rules and the depth scale together, so the verdicts hold at both.
   a forced sale), `Move` (noise in `-Shock..Shock`, the pull, the impact of
   the excess over the baseline, the baseline's update), or `Jump` in place
   of a `Move` once (a crash or a pump to any price in `Jumps`).
-- **The baseline**: `acc`, `Lag` times the moving average of the net flow,
-  so integer division tracks a slow average without stopping short.
+- **The baseline**: `acc`, `Lag` times the moving average of the net flow
+  saturated at `Sat` per wallet, so integer division tracks a slow average
+  without stopping short.
 - **The population**: `w` active wallets, fixed in a behaviour; every flow
   rule is per wallet times `w`, the depth `WalletDepth * w`.
 - **The adversary's budget**: the market is calm until the jump, then
@@ -79,13 +80,13 @@ the rules and the depth scale together, so the verdicts hold at both.
 
 | Action | Code | What it stands for |
 | --- | --- | --- |
-| `Quote` | internal/engine/engine.go:407 `run` calls `Price.Advance`; internal/engine/internal/cohort/price.go:40 `Price.Advance` (the active wallets); internal/market/price.go:176 `Price.Advance` | every event at a step reads the step's price |
-| `Orders` | internal/agenda/trade.go:75 `trade` (a holder buys under the average, a trader chases the trend, a holder's dip buying under water), :102 `sell` (profit taking, panic); internal/household/household.go:184 `Tranche`, :209 `Accrue` (Dip from savings, DCA, Momentum); internal/engine/intents.go:140 `money` (forced sale); internal/engine/intents.go:79 `start` calls internal/engine/internal/cohort/price.go:63 `Price.Fill`, internal/market/price.go:227 `Price.Fill` | each submitted trade adds its ADA to the step's flow at the step's price |
-| `Move` | internal/market/price.go:191 `Price.next` | walk + pull + impact of the excess over the baseline makes the next step's price; the baseline averages the flow in |
+| `Quote` | internal/engine/engine.go:407 `run` calls `Price.Advance`; internal/engine/internal/cohort/price.go:40 `Price.Advance` (the active wallets); internal/market/price.go:194 `Price.Advance` | every event at a step reads the step's price |
+| `Orders` | internal/agenda/trade.go:77 `trade` (a holder buys under the average, a trader chases the trend, a holder's dip buying under water), :104 `sell` (profit taking, panic); internal/household/household.go:184 `Tranche`, :209 `Accrue` (Dip from savings, DCA, Momentum); internal/engine/intents.go:140 `money` (forced sale); internal/engine/intents.go:79 `start` calls internal/engine/internal/cohort/price.go:63 `Price.Fill`, internal/market/price.go:249 `Price.Fill` | each submitted trade adds its ADA to the step's flow at the step's price |
+| `Move` | internal/market/price.go:209 `Price.next` | walk + pull + impact of the excess over the baseline makes the next step's price; the baseline averages the flow in |
 | `Jump` | internal/market/curve.go:129 `curve.step` (`markets.ada.shocks`, jumps) | an exogenous move larger than a step's noise |
-| `Crash` | internal/engine/engine.go:243 `Snapshot` (`snapshot.Price`), internal/engine/state.go:40 `Restore`; internal/market/price.go:237 `Save`, :244 `Load` | the price state, pending flow and baseline included, survives a restart |
+| `Crash` | internal/engine/engine.go:243 `Snapshot` (`snapshot.Price`), internal/engine/state.go:40 `Restore`; internal/market/price.go:259 `Save`, :266 `Load` | the price state, pending flow and baseline included, survives a restart |
 | `Bounded`, `QuickRecovery`, `Recovers` | internal/market/price_test.go `TestPriceStaysBounded`, `TestDipBuyingRecovers`, `TestSurgeMoves` | the same properties on the real price |
-| rule 5 (`raw_flow`) | internal/market/price_test.go `TestBiasDoesNotRatchet` | a standing net buy stops moving the price once the baseline has it |
+| rule 5 (`raw_flow`) | internal/market/price_test.go `TestBiasDoesNotRatchet`, `TestImpactTelescopes` | a standing net buy stops moving the price once the baseline has it |
 | `Depth` | internal/market/price_test.go `TestDepthScalesWithWallets` | ten times the wallets trading ten times the flow walk the same price |
 | `NoLookAhead` | internal/market/price_test.go `TestFillMovesOnlyTheNextStep` | a fill never moves its own step's price |
 | `FlowConserved` | internal/market/price_test.go `TestSaveLoadContinues`; internal/engine/determinism_test.go `replayQuotes` | the snapshot and the log carry every input the price depends on |
@@ -94,7 +95,8 @@ the rules and the depth scale together, so the verdicts hold at both.
 
 | Code | Model | Why | Config |
 | --- | --- | --- | --- |
-| impact is `impact * tanh((flow - base) / depth)` | excess over `WalletDepth * w` truncated, clamped at `MaxImpact` | saturation is what bounds a step; the curve's shape is not | - |
+| a step's flow, in depths, saturates as `tanh(flow / depth)`, the baseline averages that, and the impact is linear in its excess, at most twice `impact` | the flow clamped at `Sat` per wallet, the excess over `WalletDepth * w` truncated and clamped at `MaxImpact` | saturation is what bounds a step and a whale's echo (internal/market/price_test.go `TestWhaleEchoIsBounded`); the curve's shape is not, and the configs' flows stay under `Sat` | - |
+| the baseline is in depths, so a growing population adds no excess (`TestGrowthDoesNotRatchet`) | the baseline is in ADA at a population fixed in a behaviour | at a fixed `w` the two are the same | - |
 | the baseline starts at zero, so a run's opening lifts the price once while it catches up | the baseline starts settled at the start's flow | the opening is a one-off the code documents (price.go `Price`); the model checks the settled market a crash lands in | `PriceFeedbackRawFlowBug` |
 | dip buyers read the price's moving average over `markets.ada.average` | dip buying per tick under `Fund` | the average is slow against a recovery; a fast one would act like the fast baseline | `PriceFeedbackFastBaselineBug` |
 | the pull is `kappa (ln F - ln P) dt`, 0.1 an hour by default | `Kappa` ticks toward `Fund` past `KGap`, 0 in the main configs | the claim checked is that the flow recovers a crash without the pull; a tick-a-step pull alone is shown too slow | `PriceFeedbackNoFlowBug` |
@@ -119,7 +121,7 @@ the rules and the depth scale together, so the verdicts hold at both.
 Every config: band `0..10`, fundamental 5, start 5, one jump to any price in
 `1..9`, `Tol = 1`, shocks of at most a tick in at most 4 steps, `Kappa = 0`,
 `KGap = 1`, `Within = 4`, one or two wallets, `WalletDepth = 2`, `Lag = 8`,
-`MaxImpact = 2`, `Dca = 12`, `Dip = 3`, `Take = 2`, `Mom = 2`, `Forced = 3`,
+`MaxImpact = 2`, `Sat = 32`, `Dca = 12`, `Dip = 3`, `Take = 2`, `Mom = 2`, `Forced = 3`,
 one restart.
 
 | Config | Mutation | Expected |

@@ -1,66 +1,67 @@
 --------------------------- MODULE PriceFeedback ---------------------------
 (***************************************************************************)
-(* ADA/USD as engine state: each step's net order flow, less its moving   *)
-(* average (the baseline), moves the next step's price against a book as  *)
-(* deep as the active wallets make it, so dip buying can lift a crashed   *)
-(* price that an exogenous walk would leave down, while a standing net    *)
+(* ADA/USD as engine state: each step's net order flow, less its moving    *)
+(* average (the baseline), moves the next step's price against a book as   *)
+(* deep as the active wallets make it, so dip buying can lift a crashed    *)
+(* price that an exogenous walk would leave down, while a standing net     *)
 (* buy does not ratchet it.                                                *)
 (*                                                                         *)
-(* README.md pins the commit modelled, maps each action to its code and   *)
-(* lists the drift. The code a step runs through:                         *)
-(*   Quote   internal/engine/engine.go run: Price.Advance before every    *)
-(*           event, so every read at a step reads the step's price        *)
-(*           (internal/engine/internal/cohort/price.go Price.Advance,     *)
-(*           the active wallets setting the depth)                        *)
-(*   Orders  the step's fills at that price: internal/agenda/trade.go     *)
-(*           (a holder buys under the moving average, a trader chases     *)
-(*           the trend, profit taking), internal/household/household.go   *)
-(*           Tranche and Accrue (Dip, DCA, Momentum), internal/engine/    *)
-(*           intents.go money (forced sale), each added to the step's     *)
-(*           flow at submission (internal/engine/intents.go start,        *)
-(*           cohort Price.Fill)                                           *)
-(*   Move    internal/market/price.go next: the walk's step, the pull to  *)
-(*           the fundamental, the excess flow's saturating impact, the    *)
-(*           baseline's moving average                                    *)
-(*   Jump    internal/market/curve.go step: a scheduled shock             *)
-(*           (markets.ada.shocks) or a jump of the walk                   *)
-(*   Crash   internal/engine/state.go Restore of the snapshot's price     *)
-(*           section (internal/engine/wire.go snapshot.Price) and replay  *)
-(*           of the log tail                                              *)
+(* README.md pins the commit modelled, maps each action to its code and    *)
+(* lists the drift. The code a step runs through:                          *)
+(*   Quote   internal/engine/engine.go run: Price.Advance before every     *)
+(*           event, so every read at a step reads the step's price         *)
+(*           (internal/engine/internal/cohort/price.go Price.Advance,      *)
+(*           the active wallets setting the depth)                         *)
+(*   Orders  the step's fills at that price: internal/agenda/trade.go      *)
+(*           (a holder buys under the moving average, a trader chases      *)
+(*           the trend, profit taking), internal/household/household.go    *)
+(*           Tranche and Accrue (Dip, DCA, Momentum), internal/engine/     *)
+(*           intents.go money (forced sale), each added to the step's      *)
+(*           flow at submission (internal/engine/intents.go start,         *)
+(*           cohort Price.Fill)                                            *)
+(*   Move    internal/market/price.go next: the walk's step, the pull to   *)
+(*           the fundamental, the excess flow's saturating impact, the     *)
+(*           baseline's moving average                                     *)
+(*   Jump    internal/market/curve.go step: a scheduled shock              *)
+(*           (markets.ada.shocks) or a jump of the walk                    *)
+(*   Crash   internal/engine/state.go Restore of the snapshot's price      *)
+(*           section (internal/engine/wire.go snapshot.Price) and replay   *)
+(*           of the log tail                                               *)
 (*                                                                         *)
-(* Log price lp is an integer in ticks, the fundamental at Fund. A step   *)
-(* moves it by a noise in -Shock..Shock (the exogenous walk, adversarial  *)
-(* in MaxNoise steps), the pull (Kappa ticks toward Fund past KGap) and   *)
-(* the impact: the excess of the net flow over the baseline, over the     *)
-(* depth WalletDepth * w, truncated toward zero and saturated at          *)
-(* MaxImpact (tanh in the code).                                           *)
+(* Log price lp is an integer in ticks, the fundamental at Fund. A step    *)
+(* moves it by a noise in -Shock..Shock (the exogenous walk, adversarial   *)
+(* in MaxNoise steps), the pull (Kappa ticks toward Fund past KGap) and    *)
+(* the impact: the excess of the net flow over the baseline, over the      *)
+(* depth WalletDepth * w, truncated toward zero and clamped at MaxImpact;  *)
+(* the flow itself saturates at Sat per wallet before the baseline         *)
+(* averages it (tanh in the code).                                         *)
 (*                                                                         *)
-(* The flow rules, per wallet per step, in ADA, times the w wallets:      *)
+(* The flow rules, per wallet per step, in ADA, times the w wallets:       *)
 (*   DCA       +Dca                                                        *)
-(*   dip       +Dip per tick under Fund (holders, the Dip style)          *)
+(*   dip       +Dip per tick under Fund (holders, the Dip style)           *)
 (*   take      -Take per tick over Fund (profit taking)                    *)
 (*   momentum  +Mom or -Mom with the last move                             *)
-(*   forced    -Forced in a step that spends one of MaxNoise (bills)      *)
+(*   forced    -Forced in a step that spends one of MaxNoise (bills)       *)
 (*                                                                         *)
-(* Rules the unmutated model states, each broken by one Mutation:         *)
-(*   1. flow moves the price ("exogenous" drops impact and pull: the old  *)
+(* Rules the unmutated model states, each broken by one Mutation:          *)
+(*   1. flow moves the price ("exogenous" drops impact and pull: the old   *)
 (*      walk; "no_flow" keeps only the pull);                              *)
-(*   2. the population leans against the price, not only with it          *)
-(*      ("momentum_only" keeps momentum and forced sales alone);          *)
-(*   3. a step's orders fill at the price quoted for the step, and their  *)
-(*      flow moves the next ("move_first" moves the price before the      *)
+(*   2. the population leans against the price, not only with it           *)
+(*      ("momentum_only" keeps momentum and forced sales alone);           *)
+(*   3. a step's orders fill at the price quoted for the step, and their   *)
+(*      flow moves the next ("move_first" moves the price before the       *)
 (*      step's orders fill);                                               *)
-(*   4. the snapshot keeps the step's pending flow ("lossy_snapshot"      *)
-(*      drops it, so a restart loses flow the chain already moved);       *)
-(*   5. only flow above or below the baseline moves the price ("raw_flow" *)
-(*      moves it by the whole flow, so the standing DCA buy ratchets it). *)
-(* A baseline that adapts within a crash (Lag small) is a constant, not a *)
-(* mutation: it takes the dip buying as normal before it has lifted the   *)
+(*   4. the snapshot keeps the step's pending flow ("lossy_snapshot"       *)
+(*      drops it, so a restart loses flow the chain already moved);        *)
+(*   5. only flow above or below the baseline moves the price ("raw_flow"  *)
+(*      moves it by the whole flow, so the standing DCA buy ratchets it).  *)
+(* A baseline that adapts within a crash (Lag small) is a constant, not a  *)
+(* mutation: it takes the dip buying as normal before it has lifted the    *)
 (* price (PriceFeedbackFastBaselineBug).                                   *)
 (*                                                                         *)
-(* Not modelled: currencies, exchanges' bases and spreads, the size of    *)
-(* each order and which wallet places it, exchange floats running dry,    *)
-(* the moving average the dip buyers read (the fundamental stands in),    *)
+(* Not modelled: currencies, exchanges' bases and spreads, the size of     *)
+(* each order and which wallet places it, exchange floats running dry,     *)
+(* the moving average the dip buyers read (the fundamental stands in),     *)
 (* the fundamental's trend, births and deaths.                             *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
@@ -80,13 +81,14 @@ CONSTANTS
     Wallets,    \* the population sizes a behaviour may run at
     WalletDepth,\* ADA of excess flow per wallet per tick of impact
     Lag,        \* the baseline takes 1/Lag of the excess a step
-    MaxImpact,  \* the impact's saturation
+    MaxImpact,  \* the most a step's excess flow moves the price
+    Sat,        \* ADA per wallet a step's net flow saturates at
     Dca, Dip, Take, Mom, Forced, \* the flow rules' sizes
     MaxCrashes, \* restarts in a behaviour
     Mutation    \* "none" or one rule broken (see the header)
 
 ASSUME Starts \subseteq Lo..Hi /\ Jumps \subseteq Lo..Hi /\ MaxJumps \in Nat /\ Tol \in Nat /\ Fund \in Lo..Hi
-ASSUME Shock \in Nat /\ MaxNoise \in Nat /\ Kappa \in Nat /\ Within \in Nat /\ WalletDepth > 0 /\ MaxImpact >= 0 /\ MaxCrashes \in Nat
+ASSUME Shock \in Nat /\ MaxNoise \in Nat /\ Kappa \in Nat /\ Within \in Nat /\ WalletDepth > 0 /\ MaxImpact >= 0 /\ Sat > 0 /\ MaxCrashes \in Nat
 ASSUME Wallets \subseteq Nat \ {0} /\ Lag \in Nat \ {0}
 ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first",
                      "lossy_snapshot", "raw_flow"}
@@ -120,23 +122,32 @@ Pull(p) ==
     IF Mutation \in {"exogenous", "momentum_only"} THEN 0
     ELSE IF p > Fund + KGap THEN -Kappa ELSE IF p < Fund - KGap THEN Kappa ELSE 0
 
-\* The baseline after a step of net flow: a moving average that keeps
-\* (Lag-1)/Lag of itself a step, as price.go next's base += a (flow -
-\* base). acc holds Lag times it: integer division of the average itself,
-\* base + Div(net - base, Lag), would stop short of any flow within Lag of
-\* it, so the baseline would never absorb a small lasting flow. "raw_flow"
-\* has no baseline.
-NextAcc(net) == acc - Div(acc, Lag) + net
-NextBase(net) == IF Mutation = "raw_flow" THEN 0 ELSE Div(NextAcc(net), Lag)
-
 \* The book is WalletDepth per active wallet deep, so every rule, scaled
 \* by w, moves the price alike at any population.
 Depth == WalletDepth * w
 
-\* The impact of the excess of net flow over the new baseline.
+\* A step's net flow as the book takes it: saturated at Sat per wallet
+\* (depth * tanh(flow / depth) in the code), so one huge order counts as
+\* no more than a full book.
+Q(net) == Clamp(net, Sat * w)
+
+\* The baseline after a step: a moving average of the saturated flow that
+\* keeps (Lag-1)/Lag of itself a step, as price.go next's base += a (q -
+\* base). acc holds Lag times it: integer division of the average itself,
+\* base + Div(q - base, Lag), would stop short of any flow within Lag of
+\* it, so the baseline would never absorb a small lasting flow. Averaging
+\* the saturated flow, not the raw one, is what keeps a huge order's echo
+\* from moving the price by more than the order did. "raw_flow" has no
+\* baseline.
+NextAcc(net) == acc - Div(acc, Lag) + Q(net)
+NextBase(net) == IF Mutation = "raw_flow" THEN 0 ELSE Div(NextAcc(net), Lag)
+
+\* The impact of the saturated flow's excess over the new baseline, at
+\* most MaxImpact (the code's linear impact of q - base is at most twice
+\* impact).
 Impact(net) ==
     IF Mutation \in {"exogenous", "no_flow"} THEN 0
-    ELSE Clamp(Div(net - NextBase(net), Depth), MaxImpact)
+    ELSE Clamp(Div(Q(net) - NextBase(net), Depth), MaxImpact)
 
 \* The shocks are adversarial in any MaxNoise steps and absent in the rest:
 \* a step's noise, and a forced sale, each spend one. The walk's noise has
@@ -166,7 +177,7 @@ Init ==
     /\ last = 0
     /\ quote = lp
     /\ buy = 0 /\ sell = 0 /\ float = 0
-    /\ acc = Lag * w * Dca
+    /\ acc = Lag * Q(w * Dca)
     /\ fills = {}
     /\ crashes = 0
     /\ jumps = 0
