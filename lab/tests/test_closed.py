@@ -1,0 +1,196 @@
+"""market.closed: the closed market's mean field. Each test pins one claim
+of the proposal that closed.ipynb leans on, or the correction the notebook
+makes to it: the start is a fixed point, a lasting change of fiat buying
+moves the level by an amount impact does not set, a halved price recovers
+at the rate r, the discrete map's stability bound, and a supply stream per
+wallet that does not ratchet as the population grows. The last tests pin
+the bookkeeping: the open rule is today's baseline rule, its floats only
+drain, and every ADA a venue pays out is ADA it took in, held or was
+restocked with."""
+
+import math
+
+import numpy as np
+import pytest
+
+import guide_lib
+from market import closed, split
+
+
+def calm(kappa=0.0, step=10.0):
+    """A walk with no news, no noise and no jumps: only the flow and the
+    pull move the price."""
+    return split.Split(news=0.0, noise=0.0, kappa=kappa, step=step)
+
+
+def quiet(fiat, **kw):
+    return closed.Flow(fiat=fiat, sd=0.0, **kw)
+
+
+def test_the_start_is_a_fixed_point():
+    """S0 chosen so P* is the start: wanted buying less wanted selling less
+    the standing supply is zero there, so with nothing else moving the
+    price it stays put, at any eta and with sales and ADA-sized buys in
+    the mix."""
+    for eta in (0.0, 0.5, 2.0):
+        m = closed.Market(walk=calm(kappa=0.3), flow=quiet(0.4, buy=0.1, sell=0.2, forced=0.05), eta=eta)
+        assert closed.excess(m, 0.0) == pytest.approx(0.0, abs=1e-15)
+        paths = closed.simulate(m, 4.0, seed=1)
+        assert np.abs(paths.ln_p).max() < 1e-12
+
+
+@pytest.mark.parametrize("eta", [0.0, 1.0])
+def test_doubling_fiat_moves_the_level_by_ln2_over_one_plus_eta_with_a_frozen_mean(eta):
+    """The proposal's algebra: with the reference price P-bar held fixed
+    and no pull, doubling the fiat that buys ADA moves log price by
+    ln 2 / (1 + eta), whatever the impact. Impact sets only how fast it
+    gets there."""
+    ends = []
+    for impact in (0.005, 0.02, 0.05):
+        m = closed.Market(walk=calm(), flow=quiet(0.4), impact=impact, eta=eta, average=math.inf)
+        paths = closed.simulate(m, 12.0, seed=1, fiat_step=(0.0, 2.0))
+        ends.append(paths.ln_p[0, -1])
+        assert closed.level(m, 2.0) == pytest.approx(math.log(2) / (1 + eta), rel=1e-9)
+    assert ends == pytest.approx([math.log(2) / (1 + eta)] * 3, abs=1e-3)
+
+
+def test_with_the_moving_mean_the_shift_is_the_whole_ln2():
+    """The correction: P-bar is the price's own moving average, so it
+    follows the price and the supply's lift exp(eta (ln P - ln P-bar))
+    fades. The level ends at the full ln 2 at any eta; ln 2 / (1 + eta) is
+    only where it passes on the way, while P-bar lags."""
+    for eta in (0.0, 1.0):
+        m = closed.Market(walk=calm(), flow=quiet(0.4), eta=eta, average=1800.0)
+        paths = closed.simulate(m, 20.0, seed=1, fiat_step=(0.0, 2.0))
+        assert paths.ln_p[0, -1] == pytest.approx(math.log(2), abs=1e-3)
+        assert closed.level(m, 2.0) == pytest.approx(math.log(2), rel=1e-9)
+    m = closed.Market(walk=calm(), flow=quiet(0.4), eta=1.0, average=1800.0)
+    early = closed.simulate(m, 1.0, seed=1, fiat_step=(0.0, 2.0)).ln_p[0]
+    assert early.max() < math.log(2) - 0.05
+
+
+def test_with_the_pull_on_the_level_depends_on_impact():
+    """The second correction: with kappa > 0 the flow's resting point and
+    the fundamental share the price, in proportion to the flow's rate r
+    and kappa. r is proportional to impact, so impact does set the level
+    then: r / (r + kappa) of a small change ln g (for a doubling a little
+    more, since e^-u is not linear over ln 2). At the proposal's q =
+    0.0175 and impact 0.02 that is under half of the doubling."""
+    levels = []
+    for impact in (0.005, 0.02, 0.05):
+        m = closed.Market(walk=calm(kappa=0.3), flow=quiet(0.0175), impact=impact, average=1800.0)
+        paths = closed.simulate(m, 30.0, seed=1, fiat_step=(0.0, 2.0))
+        lv = closed.level(m, 2.0)
+        assert paths.ln_p[0, -1] == pytest.approx(lv, abs=1e-3)
+        r = closed.rate(m)
+        assert closed.level(m, 1.02) == pytest.approx(math.log(1.02) * r / (r + 0.3), rel=0.02)
+        levels.append(lv)
+    assert levels[0] < levels[1] - 0.05 < levels[2] - 0.1
+    assert levels[1] < math.log(2) / 2
+
+
+def test_a_halved_price_recovers_at_rate_r():
+    """With kappa = 0 and eta = 0, buying of B fiat against supply S gives
+    d ln P / dt = c (P*/P - 1), c = impact n q, so the price's ratio
+    w = P/P* relaxes exponentially at exactly r = c: w(t) = 1 - (1 - w0)
+    exp(-r t). In log terms the half-life of a halving is ln(2 - sqrt 2)
+    / -r = 0.535 / r, shorter than ln 2 / r. At the proposal's q = 0.0175
+    r is 0.126 an hour."""
+    m = closed.Market(walk=calm(), flow=quiet(0.0175))
+    r = closed.rate(m)
+    assert r == pytest.approx(0.02 * 360 * 0.0175)
+    paths = closed.simulate(m, 24.0, seed=1, x0=-math.log(2))
+    w = np.exp(paths.ln_p[0])
+    for h in (1.0, 4.0, 12.0, 24.0):
+        k = int(round(h / m.walk.dt))
+        assert 1 - w[k] == pytest.approx(0.5 * math.exp(-r * h), rel=0.01)
+    k_half = np.nonzero(paths.ln_p[0] >= -math.log(2) / 2)[0][0]
+    assert k_half * m.walk.dt == pytest.approx(-math.log(2 - math.sqrt(2)) / r, rel=0.01)
+
+
+def test_the_discrete_map_is_stable_below_a_gain_of_two():
+    """Per step the gap u moves to u (1 - a), a = impact (q_fiat - q_forced
+    + eta s0): it shrinks while a < 2 and flips and grows past it, until
+    tanh caps each step at impact."""
+    for gain, grows in ((1.9, False), (2.1, True)):
+        impact = 0.5
+        m = closed.Market(walk=calm(), flow=quiet(gain / impact), impact=impact)
+        assert closed.gain(m) == pytest.approx(gain)
+        assert closed.stable(m) == (not grows)
+        paths = closed.simulate(m, 200 * m.walk.dt, seed=1, x0=1e-4)
+        assert (abs(paths.ln_p[0, -1]) > 1e-3) == grows
+
+
+def test_supply_per_wallet_does_not_ratchet_as_the_population_grows():
+    """TestGrowthDoesNotRatchet's intent in the closed market: fiat buying
+    and the standing supply both scale with the active wallets, so a
+    growing population leaves P* where it was. A fixed total supply
+    instead makes adoption lift the price: P* rises with the wallets, by
+    ln(N1/N0) once the population stops growing."""
+    grow = dict(growth=0.5, grow_for=2.0)
+    m = closed.Market(walk=calm(), flow=quiet(0.4), **grow)
+    assert np.abs(closed.simulate(m, 6.0, seed=1).ln_p).max() < 1e-9
+    fixed = closed.Market(walk=calm(), flow=quiet(0.4), supply="fixed", **grow)
+    end = closed.simulate(fixed, 8.0, seed=1).ln_p[0, -1]
+    assert end == pytest.approx(1.0, abs=1e-3)
+    assert closed.level(fixed, 1.0, wallets=fixed.wallets * math.exp(1.0)) == pytest.approx(1.0, rel=1e-9)
+
+
+def test_the_open_rule_is_todays_baseline():
+    """rule="open" is internal/market/price.go: the filled net flow,
+    saturated, less its moving average. A standing net buy the floats can
+    fill moves the price once and then nothing: the last step's impact is
+    gone, and the lift telescopes to impact (1 - a) / a times the
+    baseline's end."""
+    m = closed.Market(walk=calm(), flow=quiet(0.0, buy=0.1), rule="open", floats=1e12, baseline=600.0)
+    paths = closed.simulate(m, 3.0, seed=1)
+    a = -math.expm1(-m.walk.step / m.baseline)
+    base_end = math.tanh(0.1) * (1 - (1 - a) ** (paths.ln_p.shape[1] - 1))
+    assert abs(paths.impact[0, -1]) < 1e-6
+    assert paths.ln_p[0, -1] == pytest.approx(m.impact * (1 - a) / a * base_end, rel=1e-6)
+
+
+def test_open_floats_drain_and_closed_floats_hold():
+    """Open: nothing refills a float, so a standing net buy empties the
+    four and most of what is wanted afterwards is refused (the median
+path; news that lifts the price shrinks fiat-sized buys). Closed: the
+    supply stream and the restock toward I* keep the floats near I* and
+    refuse next to nothing. The draws are shared, so the noise is the
+    same in both."""
+    flow = closed.Flow(fiat=0.4, sell=0.05)
+    walk = split.from_markets(guide_lib.markets_params())
+    op = closed.simulate(closed.Market(walk=walk, flow=flow, rule="open"), 2.0, seed=3, paths=20)
+    cl = closed.simulate(closed.Market(walk=walk, flow=flow, rho=4.0), 2.0, seed=3, paths=20)
+    k = int(round(0.4 / walk.dt))
+    assert np.median(op.inv[:, k:]) < 0.02 * 200_000
+    assert np.median(closed.dry_share(op, after=0.5)) > 0.8
+    assert closed.dry_share(cl).max() < 0.01
+    assert cl.inv.min() > 0.25 * 200_000
+
+
+def test_flow_is_conserved_with_the_restock_term():
+    """FlowConserved gains a term: each step the floats change by the ADA
+    taken in from sales plus the restock less the ADA paid out to buyers.
+    The restock goes both ways (a swollen float returns ADA)."""
+    walk = split.from_markets(guide_lib.markets_params())
+    for rule in ("open", "closed"):
+        p = closed.simulate(closed.Market(walk=walk, flow=closed.Flow(fiat=0.4, sell=0.05), rule=rule, rho=4.0),
+                            1.0, seed=2, paths=5)
+        assert np.diff(p.inv, axis=1) == pytest.approx((p.sold + p.restock - p.filled)[:, 1:], abs=1e-6)
+        assert (p.filled <= p.want_buy + 1e-9).all()
+        assert (p.refused == pytest.approx(p.want_buy - p.filled, abs=1e-6))
+        if rule == "open":
+            assert not p.restock.any()
+
+
+def test_predict_is_recovery_in_chunks():
+    """predict runs recovery in chunks so 1,000 paths fit in memory, and
+    keeps per path what the notebook reports: the same numbers as one
+    recovery over the same seed and paths."""
+    m = closed.Market(walk=split.from_markets(guide_lib.markets_params()), flow=closed.Flow(fiat=0.4, sell=0.05), rho=4.0)
+    one = closed.recovery(m, -0.693, 1.0, 1.0, seed=7, paths=6)
+    got = closed.predict(m, paths=6, chunk=6, seed=7, at=1.0, hours=1.0)
+    for key in ("half_life", "flow_share", "dry_plain", "dry_hit", "inv_min_hit"):
+        assert got[key] == pytest.approx(one[key], nan_ok=True)
+    assert got["float"].shape == (6, 3)
+    assert len(closed.predict(m, paths=5, chunk=2, seed=7, at=1.0, hours=1.0)["half_life"]) == 5
