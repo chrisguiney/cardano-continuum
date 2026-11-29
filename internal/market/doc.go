@@ -6,16 +6,18 @@
 // ADA/USD (a regime-switching walk with jumps) are pure functions of the
 // run seed and simulated time: they move once per profile.Markets.Step,
 // step k's draws come from seed.Derive("market", k), and a Path memoises
-// checkpoints of them. ADA/USD itself is engine state: each step's net
-// flow of the wallets' trades (Fill), less its moving average, moves the
-// next step's price against a book as deep as the active wallets make it,
-// as does a weak pull to a fundamental (profile.ADAPath has the equation).
-// The engine advances the price to each event's time (Advance), snapshots
-// it (Save, Load) and logs each move flow made; models/specs/price-feedback
-// checks the loop and lab/price.ipynb derives its dynamics. A read past the
-// step the engine has reached is a forecast that moves nothing.
+// checkpoints of them. ADA/USD itself is engine state: each step's excess
+// demand, the ADA the wallets' orders wanted to buy (Want, filled or not)
+// less what they wanted to sell less a supply stream from outside the
+// population, moves the next step's price against a book as deep as the
+// active wallets make it, as does a weak pull to a fundamental
+// (profile.ADAPath has the equation). The engine advances the price to each
+// event's time (Advance), snapshots it (Save, Load) and logs each move;
+// models/specs/price-feedback checks the loop and lab/closed.ipynb derives
+// its dynamics. A read past the step the engine has reached is a forecast
+// that moves nothing.
 //
 // A Path is not safe for concurrent use.
 //
-//	quote (step k) -> intents and fills (step k) -> flow -> price (step k+1)
+//	quote (step k) -> orders wanted (step k) -> excess demand -> price (step k+1)
 package market
