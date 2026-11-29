@@ -232,6 +232,35 @@ func TestInjectNotApplicable(t *testing.T) {
 	}
 }
 
+// Applicable skips the signatures Inject makes, so it must still agree with
+// Inject kind by kind, including when a witness has no signer.
+func TestApplicableAgreesWithInject(t *testing.T) {
+	t.Parallel()
+	wd, _ := fakeWorld(t)
+	wd.prepare(t)
+	unsigned := wd.ctx(t)
+	unsigned.Signers = nil
+	for _, tc := range []struct {
+		name string
+		tx   []byte
+		c    Ctx
+	}{
+		{"payment", wd.base(t, FeeTooSmall).Tx, wd.ctx(t)},
+		{"unlock", wd.base(t, ExUnitsLow).Tx, wd.ctx(t)},
+		{"unlock without signers", wd.base(t, ExUnitsLow).Tx, unsigned},
+	} {
+		var want KindSet
+		for _, k := range Kinds() {
+			if _, _, err := Inject(tc.tx, Of(k), tc.c); err == nil {
+				want |= Of(k)
+			}
+		}
+		if got := Applicable(tc.tx, tc.c); got != want {
+			t.Errorf("%s: Applicable = %v, Inject succeeds for %v", tc.name, got, want)
+		}
+	}
+}
+
 func FuzzInject(f *testing.F) {
 	wd, _ := fakeWorld(f)
 	pay, err := wd.b.Pay(context.Background(), wd.w, build.Payment{

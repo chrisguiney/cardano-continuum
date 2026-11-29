@@ -87,42 +87,54 @@ var budgetEdits = Of(ExUnitsLow, WrongDatum, ExUnitsOverDeclared, ExUnitsUnderDe
 func Inject(tx []byte, ks KindSet, c Ctx) ([]byte, Expected, error) {
 	ks &= Of(Kinds()...)
 	want := ExpectOn(ks, false, c.Params)
-	m, err := parse(tx, c)
+	m, err := edit(tx, ks, c, true)
 	if err != nil {
 		return nil, Expected{}, err
+	}
+	want.Lost = m.lost
+	return m.encode(), want, nil
+}
+
+// edit makes the mistakes ks in tx. With sign unset it only checks that
+// every key witness has a signer: whether Inject fails never depends on the
+// signatures, and computing them dominates the cost of Applicable.
+func edit(tx []byte, ks KindSet, c Ctx, sign bool) (*mutant, error) {
+	m, err := parse(tx, c)
+	if err != nil {
+		return nil, err
 	}
 	for _, k := range structural {
 		if !ks.Has(k) {
 			continue
 		}
 		if err := m.make(k); err != nil {
-			return nil, Expected{}, fmt.Errorf("mistake: %v: %w", k, err)
+			return nil, fmt.Errorf("mistake: %v: %w", k, err)
 		}
 	}
 	if ks&budgetEdits != 0 {
 		if err := m.rehash(); err != nil {
-			return nil, Expected{}, err
+			return nil, err
 		}
 	}
 	if err := m.settle(ks.Has(FeeTooSmall), ks.Has(CollateralShort), ks.Has(ExUnitsOverDeclared) || ks.Has(GuardrailBreach)); err != nil {
-		return nil, Expected{}, err
+		return nil, err
 	}
 	if !bytes.Equal(m.body().join(), m.orig) {
-		if err := m.resign(); err != nil {
-			return nil, Expected{}, err
+		if err := m.resign(sign); err != nil {
+			return nil, err
 		}
 	}
 	if ks.Has(MissingSigner) {
 		if err := m.dropSigner(); err != nil {
-			return nil, Expected{}, fmt.Errorf("mistake: %v: %w", MissingSigner, err)
+			return nil, fmt.Errorf("mistake: %v: %w", MissingSigner, err)
 		}
 	}
 	if ks.Has(WrongAddress) {
-		if want.Lost, err = m.outs[0].coin(); err != nil {
-			return nil, Expected{}, err
+		if m.lost, err = m.outs[0].coin(); err != nil {
+			return nil, err
 		}
 	}
-	return m.encode(), want, nil
+	return m, nil
 }
 
 // RunsScript reports whether tx carries redeemers, so a node runs a Plutus
@@ -145,7 +157,7 @@ func RunsScript(tx []byte) bool {
 func Applicable(tx []byte, c Ctx) KindSet {
 	var s KindSet
 	for _, k := range Kinds() {
-		if _, _, err := Inject(tx, Of(k), c); err == nil {
+		if _, err := edit(tx, Of(k), c, false); err == nil {
 			s |= Of(k)
 		}
 	}
@@ -162,6 +174,7 @@ type mutant struct {
 	change int               // index of the change output, -1 if none
 	orig   []byte            // the body as built
 	owits  fields            // the witness set as built
+	lost   uint64            // the coin WrongAddress sends away
 }
 
 func parse(tx []byte, c Ctx) (*mutant, error) {
@@ -628,7 +641,8 @@ func (m *mutant) rehash() error {
 }
 
 // resign replaces every key witness with a signature over the edited body.
-func (m *mutant) resign() error {
+// With sign unset it fails as it would, but leaves the witnesses alone.
+func (m *mutant) resign(sign bool) error {
 	raw, ok := m.wits.get(witVKeys)
 	if !ok {
 		return nil
@@ -647,22 +661,29 @@ func (m *mutant) resign() error {
 		if err != nil {
 			return err
 		}
-		found := false
-		for _, s := range m.c.Signers {
-			if bytes.Equal(s.VKey(), vkey) {
-				sig := s.SignTxBody(body)
-				ws.items[i] = joinArray([]cbor.RawMessage{encBytes(sig.VKey), encBytes(sig.Signature)})
-				found = true
-				break
-			}
-		}
-		if !found {
+		s, ok := m.signer(vkey)
+		if !ok {
 			h := common.Blake2b224Hash(vkey)
 			return fmt.Errorf("%w: key %x", ErrNoSigner, h[:4])
 		}
+		if sign {
+			sig := s.SignTxBody(body)
+			ws.items[i] = joinArray([]cbor.RawMessage{encBytes(sig.VKey), encBytes(sig.Signature)})
+		}
 	}
-	m.wits = m.wits.set(witVKeys, ws.join())
+	if sign {
+		m.wits = m.wits.set(witVKeys, ws.join())
+	}
 	return nil
+}
+
+func (m *mutant) signer(vkey []byte) (keys.Signer, bool) {
+	for _, s := range m.c.Signers {
+		if bytes.Equal(s.VKey(), vkey) {
+			return s, true
+		}
+	}
+	return keys.Signer{}, false
 }
 
 // dropSigner removes the first key witness. Every key witness the builder
