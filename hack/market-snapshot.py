@@ -17,6 +17,10 @@ when the currency loses value against USD) and an Ornstein-Uhlenbeck
 reversion per year from the lag-1 autocorrelation of the detrended log level,
 clamped to [0.25, 8]. One simulated hour stands for one such year.
 
+The snapshot keeps three numbers for ADA, not the series. The daily series
+with volumes, which the lab's market scorecard compares the engine with,
+comes from the sibling script hack/ada-daily.py into lab/data/ada_daily.json.
+
 Environment: OUT (output path, default internal/profile/fxsnapshot.json).
 Needs curl and python3 only; every request has a timeout.
 """
