@@ -58,8 +58,9 @@ ADA's, for a reader new to market modelling. It defines the stylized facts
 (Cont 2001) and measures them on a year of real daily ADA/USD and volume
 (`data/ada_daily.json`, fetched by `hack/ada-daily.py`), checks a modelling
 write-up's three findings on a 32-seed engine sweep (`data/engine_sweep.json`,
-from `market_run.py`), derives the price's Ornstein-Uhlenbeck spread and
-checks it by Monte Carlo, fits a GARCH(1,1) null model, and scores both
+from `market_run.py`), compares exchange payout chain depths on 8 of those
+seeds (`data/chain_depth_sweep.json`, from `chain_depth_run.py`), derives the
+price's Ornstein-Uhlenbeck spread and checks it by Monte Carlo, fits a GARCH(1,1) null model, and scores both
 models against real ADA with J = g' W g over tuning and held-out seeds. One
 10 s engine step stands for a day. `make lab-test` runs it top to bottom.
 
@@ -110,6 +111,7 @@ has a comment saying why that value and how sensitive results are to it.
 | `price_run.py` | a fake run's Quote and Price records to one small JSON for the price notebook; standard library only |
 | `market/` | the market scorecard: stylized-fact moments and block-bootstrap errors, GARCH(1,1), the OU spread and band inclusion, engine targets from run summaries, J; pure but for `data` |
 | `market_run.py` | fake runs' logs (plain or gzipped) to per-run summaries, and a sweep of them to `data/engine_sweep.json` |
+| `chain_depth_run.py` | per-depth sweeps (market_run summaries and each run's printed report) to `data/chain_depth_sweep.json` |
 | `profile_yaml.py` | fitted numbers to profile YAML and target JSON, pure |
 | `cluster.py` | segments, Gaussian mixture, BIC, elbow, names, pure |
 | `compare.py` | KS distance, total variation, pass bounds, pure |
