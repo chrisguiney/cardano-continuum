@@ -101,14 +101,14 @@ func (b *builder) addKind(r eventlog.Record) error {
 	var intent *uint64
 	var kind string
 	var chosen *float64
+	var wakes *uint32
 	switch r.Kind {
-	case engine.KindIntentChosen:
-		var d agenda.Decision
-		if err := eventlog.Decode(r.Body, &d); err != nil {
+	case engine.KindIntentChosen, engine.KindIdleWakes:
+		d, n, err := decided(r)
+		if err != nil {
 			return err
 		}
-		kind = string(d.Intent.Kind)
-		chosen = chosenScore(d)
+		kind, chosen, wakes = string(d.Intent.Kind), chosenScore(d), n
 		if emit {
 			b.scores(r.Seq, d)
 		}
@@ -159,9 +159,26 @@ func (b *builder) addKind(r eventlog.Record) error {
 		}
 	}
 	if emit {
-		b.decision(r, intent, kind, chosen)
+		b.decision(r, intent, kind, chosen, wakes)
 	}
 	return nil
+}
+
+// decided is the decision an IntentChosen or IdleWakes record carries,
+// the last wake's for an IdleWakes, and the wakes it stands for, nil for
+// an IntentChosen.
+func decided(r eventlog.Record) (agenda.Decision, *uint32, error) {
+	if r.Kind == engine.KindIntentChosen {
+		var d agenda.Decision
+		err := eventlog.Decode(r.Body, &d)
+		return d, nil, err
+	}
+	var w engine.IdleWakes
+	if err := eventlog.Decode(r.Body, &w); err != nil {
+		return agenda.Decision{}, nil, err
+	}
+	n := uint32(w.Count)
+	return w.Last, &n, nil
 }
 
 func chosenScore(d agenda.Decision) *float64 {
@@ -193,7 +210,7 @@ func intentOf(r eventlog.Record) (uint64, error) {
 	}
 }
 
-func (b *builder) decision(r eventlog.Record, intent *uint64, kind string, chosen *float64) {
+func (b *builder) decision(r eventlog.Record, intent *uint64, kind string, chosen *float64, wakes *uint32) {
 	t := b.tables[tDecision]
 	t.u64(0, r.Seq)
 	t.i64(1, int64(r.At))
@@ -214,6 +231,11 @@ func (b *builder) decision(r eventlog.Record, intent *uint64, kind string, chose
 		t.f64(7, *chosen)
 	} else {
 		t.null(7)
+	}
+	if wakes != nil {
+		t.u32(8, *wakes)
+	} else {
+		t.null(8)
 	}
 	t.done()
 }

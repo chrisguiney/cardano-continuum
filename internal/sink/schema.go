@@ -14,7 +14,7 @@ import "github.com/apache/arrow-go/v18/arrow"
 // SchemaVersion is bumped whenever a table or column changes. Notebook
 // queries are written against one version; an export into a directory of
 // another version is refused.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // Table names.
 const (
@@ -61,6 +61,9 @@ var schemas = map[string]*arrow.Schema{
 		col("intent_id", arrow.PrimitiveTypes.Uint64, true),
 		col("intent_kind", arrow.BinaryTypes.String, true),
 		col("chosen_score", arrow.PrimitiveTypes.Float64, true),
+		// wakes is the idle wakes an IdleWakes row stands for; null on
+		// every other row.
+		col("wakes", arrow.PrimitiveTypes.Uint32, true),
 	),
 	tScore: mk(
 		col("seq", arrow.PrimitiveTypes.Uint64, false),

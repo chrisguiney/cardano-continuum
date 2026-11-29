@@ -55,7 +55,7 @@ def render(
     ]
     lines += table(overall)
     if idle_fraction is not None:
-        lines += ["", f"Idle wake-ups (IntentChosen=idle plus Tick) are "
+        lines += ["", f"Idle wake-ups (idle decisions plus Tick) are "
                   f"{idle_fraction:.1%} of decision records."]
     if actors:
         lines += ["", "## Actors", "", "Pools, DReps, contracts and proposals against the target's actors block.", ""]

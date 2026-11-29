@@ -109,15 +109,34 @@ WITH numbered AS (
 SELECT avg((rn > 1)::int) FROM numbered
 """
 
-# How many decisions were to do nothing. An actor that wakes up and decides
-# to stay idle logs IntentChosen with intent 'idle'; a Tick is a wake-up
-# with nothing to decide. The third column is every decision record.
+# How many decisions were to do nothing, in an export from before the wakes
+# column: an actor that woke and stayed idle logged IntentChosen with intent
+# 'idle'; a Tick is a wake-up with nothing to decide. The third column is
+# every decision record.
 IDLE_SQL = """
 SELECT count(*) FILTER (WHERE kind = 'IntentChosen' AND intent_kind = 'idle'),
        count(*) FILTER (WHERE kind = 'Tick'),
        count(*)
 FROM decision
 """
+
+# An export with a wakes column logs an actor's idle wakes as one IdleWakes
+# row standing for each of them, and the End input that logs the last runs.
+# Counting each wake as the IntentChosen row it replaces, and leaving End
+# out, keeps the fraction what it is for the same run logged one row per
+# wake.
+IDLE_WAKES_SQL = """
+SELECT coalesce(sum(wakes) FILTER (WHERE kind = 'IdleWakes'), 0)
+         + count(*) FILTER (WHERE kind = 'IntentChosen' AND intent_kind = 'idle'),
+       count(*) FILTER (WHERE kind = 'Tick'),
+       count(*) FILTER (WHERE kind <> 'End') + coalesce(sum(wakes - 1) FILTER (WHERE kind = 'IdleWakes'), 0)
+FROM decision
+"""
+
+
+def idle_sql(con: duckdb.DuckDBPyConnection) -> str:
+    """The idle query for the export con reads."""
+    return IDLE_WAKES_SQL if _has_column(con, "decision", "wakes") else IDLE_SQL
 
 
 def run_profile_hash(root: str) -> str:
@@ -238,7 +257,7 @@ def engine_stats(root: str, actors: set[int] | None = None) -> Stats:
 
     stats.shares["tx_type_mix"] = type_mix(con.execute(SUBMITTED_INTENTS_SQL).fetchall())
     stats.fractions["address_reuse"] = float(_first_value(con, REUSE_SQL) or 0.0)
-    stats.info["idle_fraction_of_records"] = idle_fraction(*con.execute(IDLE_SQL).fetchall()[0])
+    stats.info["idle_fraction_of_records"] = idle_fraction(*con.execute(idle_sql(con)).fetchall()[0])
     stats.info["payments"] = float(len(amounts))
     return stats
 

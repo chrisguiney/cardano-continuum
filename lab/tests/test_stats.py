@@ -107,3 +107,25 @@ def test_engine_type_mix_counts_each_submitted_intent_once(tmp_path):
     con.register("decision", decisions)
     mix = engine_stats.type_mix(con.execute(engine_stats.SUBMITTED_INTENTS_SQL).fetchall())
     assert mix["plain"] == 0.5 and mix["script"] == 0.5 and mix["gov"] == 0.0
+
+
+def test_idle_fraction_counts_each_wake_of_an_idle_run():
+    """An export with IdleWakes rows has the idle fraction of the same run
+    logged with an IntentChosen per idle wake: a run counts its wakes, and
+    the End input that logs the last runs is not a decision of the old log."""
+    import duckdb
+
+    old = [("Tick", None, None)] * 3 + [("IntentChosen", "idle", None)] * 5 + [("IntentChosen", "send", None), ("Submitted", None, None)]
+    new = [("Tick", None, None)] * 3 + [("IdleWakes", "idle", 2), ("IdleWakes", "idle", 3), ("IntentChosen", "send", None),
+                                          ("Submitted", None, None), ("End", None, None)]
+
+    def fraction(rows, wakes_column):
+        con = duckdb.connect()
+        cols = "kind VARCHAR, intent_kind VARCHAR" + (", wakes UINTEGER" if wakes_column else "")
+        con.execute(f"CREATE TABLE decision ({cols})")
+        for r in rows:
+            con.execute(f"INSERT INTO decision VALUES ({', '.join('?' * len(r[:2 + wakes_column]))})", r[:2 + wakes_column])
+        return engine_stats.idle_fraction(*con.execute(engine_stats.idle_sql(con)).fetchall()[0])
+
+    assert fraction(old, False) == 8 / 10
+    assert fraction(new, True) == fraction(old, False)

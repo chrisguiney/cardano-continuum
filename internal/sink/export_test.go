@@ -20,6 +20,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/sched"
 )
 
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
@@ -176,11 +177,36 @@ func TestExportRows(t *testing.T) {
 	if got := dump(t, out, tResult); got[1] != "10|9|9|2|"+hex32(0xa2)+"|accepted|null|false|" {
 		t.Errorf("result row = %q", got[1])
 	}
-	if got := dump(t, out, tDecision); got[3] != "5|6|Decision|1|IntentChosen|null|send|0.75|" {
+	if got := dump(t, out, tDecision); got[3] != "5|6|Decision|1|IntentChosen|null|send|0.75|null|" {
 		t.Errorf("chosen row = %q", got[3])
 	}
 	if got := dump(t, out, tFailure); got[1] != "7|1|BadInputs|" {
 		t.Errorf("failure row = %q", got[1])
+	}
+}
+
+// An IdleWakes record is one decision row, of intent idle, that counts its
+// wakes, and the last wake's scores.
+func TestExportIdleWakes(t *testing.T) {
+	t.Parallel()
+	last := agenda.Decision{
+		Intent: agenda.Intent{Kind: agenda.Idle, Actor: 1},
+		Scores: []agenda.Score{{Kind: "idle", Value: 1, Why: "waits"}, {Kind: "send", Value: 0, Target: 2, Why: "broke"}},
+	}
+	recs := []eventlog.Record{
+		{Seq: 1, Class: eventlog.Header, Kind: eventlog.KindHeader, Body: enc(t, eventlog.HeaderBody{BinaryVersion: "m1"})},
+		{Seq: 2, At: 9, Class: eventlog.Decision, Kind: engine.KindIdleWakes, Actor: 1, Body: enc(t, engine.IdleWakes{Count: 3, From: 1, To: 8, Gaps: []sched.Time{2, 5}, Last: last})},
+	}
+	d := t.TempDir()
+	lp := filepath.Join(d, "events.log")
+	writeLog(t, lp, recs)
+	out := filepath.Join(d, "out")
+	export(t, lp, out, Options{})
+	if got := dump(t, out, tDecision); len(got) != 1 || got[0] != "2|9|Decision|1|IdleWakes|null|idle|1|3|" {
+		t.Errorf("decision rows = %q", got)
+	}
+	if got := dump(t, out, tScore); len(got) != 2 || got[1] != "2|1|send|2|0|broke|" {
+		t.Errorf("score rows = %q", got)
 	}
 }
 
