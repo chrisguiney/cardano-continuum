@@ -198,6 +198,42 @@ def test_flow_is_conserved_with_the_restock_term():
             assert not p.restock.any()
 
 
+UNEVEN = (0.28, 0.29, 0.27, 0.16)
+
+
+def test_even_shares_are_the_default():
+    """Venue shares that are all equal are the default market, draw for
+    draw."""
+    m = closed.Market(walk=split.from_markets(guide_lib.markets_params()), flow=closed.Flow(fiat=0.4, sell=0.05), rho=4.0)
+    a = closed.simulate(m, 1.0, seed=4, paths=3)
+    b = closed.simulate(closed.with_(m, buy_shares=(0.25,) * 4, sell_shares=(0.25,) * 4), 1.0, seed=4, paths=3)
+    assert b.ln_p == pytest.approx(a.ln_p) and b.inv_each == pytest.approx(a.inv_each)
+
+
+def test_wanted_split_holds_uneven_venues_near_target():
+    """With buyers favouring some venues, an equal split of the supply
+    swells the venue they pass over and drains the rest; sharing it by
+    each venue's wanted buying holds every float near I*. Sales split
+    as the buys do, so only the supply's split differs."""
+    m = closed.Market(walk=split.from_markets(guide_lib.markets_params()), flow=closed.Flow(fiat=0.4, sell=0.05),
+                      rho=8.0, buy_shares=UNEVEN, sell_shares=UNEVEN)
+    eq = closed.simulate(m, 3.0, seed=5, paths=10)
+    wn = closed.simulate(closed.with_(m, split="wanted"), 3.0, seed=5, paths=10)
+    late = eq.t >= 1.0
+    median = lambda p: np.median(p.inv_each[:, late] / m.i_star, axis=(0, 1))
+    assert median(eq)[3] > 1.15 and median(eq)[:2].max() < 0.97
+    assert np.abs(median(wn) - 1).max() < 0.05
+    assert np.diff(wn.inv, axis=1) == pytest.approx((wn.sold + wn.restock - wn.filled)[:, 1:], abs=1e-6)
+
+
+def test_split_and_shares_are_checked():
+    m = closed.Market(walk=calm(), flow=quiet(0.4))
+    with pytest.raises(ValueError):
+        closed.simulate(closed.with_(m, split="half"), 0.1, seed=1)
+    with pytest.raises(ValueError):
+        closed.simulate(closed.with_(m, buy_shares=(0.5, 0.5)), 0.1, seed=1)
+
+
 def test_predict_is_recovery_in_chunks():
     """predict runs recovery in chunks so 1,000 paths fit in memory, and
     keeps per path what the notebook reports: the same numbers as one
@@ -207,7 +243,7 @@ def test_predict_is_recovery_in_chunks():
     got = closed.predict(m, paths=6, chunk=6, seed=7, at=1.0, hours=1.0)
     for key in ("half_life", "flow_share", "dry_plain", "dry_hit", "inv_min_hit"):
         assert got[key] == pytest.approx(one[key], nan_ok=True)
-    assert got["float"].shape == (6, 3)
+    assert got["float"].shape == (6, 3) and got["float_each"].shape == (6, 3)
     assert len(closed.predict(m, paths=5, chunk=2, seed=7, at=1.0, hours=1.0)["half_life"]) == 5
 
 

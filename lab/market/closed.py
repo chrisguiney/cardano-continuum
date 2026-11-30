@@ -17,7 +17,7 @@ active wallets, d = wallet_depth N the book's depth and u = ln P - ln P0:
     want_buy  = (fiat P0/P + buy) wallet_depth N           buys, wanted
     want_sell = (sell + forced P0/P) wallet_depth N        sales, wanted
     S         = s0 wallet_depth N exp(eta (ln P - ln ref))  standing supply
-    restock_v = S / V + rho dt (I* - I_v)                  per venue
+    restock_v = S w_v + rho dt (I* - I_v)                  per venue
     n'        = n + g ((want_buy - want_sell) / d - n)       wanted net, averaged
     e         = n' - S / d                                 excess demand
     ln P'     = ln P + news + noise + kappa (ln F - ln P) dt + impact tanh(e)
@@ -33,6 +33,12 @@ g = 1 - exp(-step / smooth) averages the wanted net flow over smooth
 seconds before tanh saturates the excess (internal/market/price.go): with
 lumpy flow the price then rests where the mean wanted flow meets the
 supply. smooth 0 (the default here) hears each step alone.
+
+w_v is 1/V (split "equal"), or venue v's share of the step's wanted buys
+(split "wanted", internal/engine/internal/restock Shares, which tallies a
+restock interval rather than a step). buy_shares and sell_shares set each
+venue's share of the wanted buys and sales (equal when None), so a market
+whose buyers favour some venues can be represented.
 
 Flow noise: each venue's wanted buys and sales are their means times
 independent mean-one lognormal draws, scaled so the net flow's sd per step
@@ -75,8 +81,10 @@ class Market:
     standing supply s0 per wallet per step in depths (the start's resting
     value when None), whether it scales with the wallets ("wallet") or is
     a fixed total ("fixed"), what the elasticity reads ("mean" or
-    "fund"), and the seconds the wanted net flow is averaged over before
-    tanh (0: each step alone)."""
+    "fund"), the seconds the wanted net flow is averaged over before
+    tanh (0: each step alone), each venue's share of the wanted buys and
+    sales (equal when None), and how the supply is split among the venues
+    ("equal", or "wanted": by each venue's wanted buys in the step)."""
     walk: sp.Split
     flow: Flow
     rule: str = "closed"
@@ -96,6 +104,9 @@ class Market:
     supply: str = "wallet"
     anchor: str = "mean"
     smooth: float = 0.0
+    buy_shares: tuple[float, ...] | None = None
+    sell_shares: tuple[float, ...] | None = None
+    split: str = "equal"
 
     @property
     def n(self) -> float:
@@ -192,7 +203,8 @@ class Paths:
     is empty): the impact and pull terms, the excess (e, or the open
     rule's q - base), and in ADA summed over venues the wanted buys, the
     sales taken in, the buys paid out, the buys refused and the restock,
-    then the floats after the step, their total and the lowest venue's."""
+    then the floats after the step, their total and the lowest venue's,
+    and each venue's (paths, steps, venues)."""
     t: np.ndarray
     ln_f: np.ndarray
     ln_p: np.ndarray
@@ -207,6 +219,7 @@ class Paths:
     restock: np.ndarray
     inv: np.ndarray
     inv_min: np.ndarray
+    inv_each: np.ndarray
 
     @property
     def x(self) -> np.ndarray:
@@ -225,8 +238,12 @@ def _lumps(sd: float, mean_b, mean_s, venues: int, depth, z_b, z_s):
     log-sd follows the means, so a z draw means the same whatever the
     price."""
     spread = venues * (mean_b ** 2 + mean_s ** 2)
+    if spread.ndim > 1:
+        spread = spread.sum(axis=1) / venues
     cv2 = np.where(spread > 0, (sd * depth) ** 2 / np.maximum(spread, 1e-300), 0.0)
-    s = np.sqrt(np.log1p(cv2))[:, None]
+    s = np.sqrt(np.log1p(cv2))
+    if s.ndim == 1:
+        s = s[:, None]
     return np.exp(s * z_b - s * s / 2), np.exp(s * z_s - s * s / 2)
 
 
@@ -251,6 +268,9 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
     gam = -math.expm1(-w.step / m.smooth) if m.smooth > 0 else 1.0
     rec["ln_p"][:, 0], rec["ln_mean"][:, 0] = lp, lm
     rec["inv"][:, 0], rec["inv_min"][:, 0] = inv.sum(axis=1), inv.min(axis=1)
+    each = np.zeros((paths, n, V))
+    each[:, 0] = inv
+    wb_v, ws_v = _shares(m.buy_shares, V), _shares(m.sell_shares, V)
     bull = np.ones(paths, dtype=bool)
     flip = 1 - math.exp(-w.regime_rate * w.dt)
     root = math.sqrt(w.dt)
@@ -261,6 +281,8 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
     closed = m.rule == "closed"
     if m.rule not in ("open", "closed"):
         raise ValueError("rule is open or closed")
+    if m.split not in ("equal", "wanted"):
+        raise ValueError("split is equal or wanted")
 
     for k in range(1, n):
         t0 = (k - 1) * w.dt
@@ -275,14 +297,20 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
         cheap = np.exp(-lp)
         mean_b = (f.fiat * g * cheap + f.buy) * depth / V
         mean_s = (f.sell + f.forced * cheap) * depth / V
-        lb, ls = _lumps(f.sd, mean_b, mean_s, V, depth, zb, zs)
-        buy_v, sell_v = mean_b[:, None] * lb, mean_s[:, None] * ls
+        if wb_v is None and ws_v is None:
+            lb, ls = _lumps(f.sd, mean_b, mean_s, V, depth, zb, zs)
+            buy_v, sell_v = mean_b[:, None] * lb, mean_s[:, None] * ls
+        else:
+            mb = mean_b[:, None] * (np.full(V, 1.0) if wb_v is None else V * wb_v)
+            ms = mean_s[:, None] * (np.full(V, 1.0) if ws_v is None else V * ws_v)
+            lb, ls = _lumps(f.sd, mb, ms, V, depth, zb, zs)
+            buy_v, sell_v = mb * lb, ms * ls
 
         if closed:
             ref = lf if m.anchor == "fund" else lm
             total = s0 * m.wallet_depth * (wallets if m.supply == "wallet" else m.wallets)
             supply = total * np.exp(m.eta * (lp - ref))
-            restock = supply[:, None] / V + m.rho * w.dt * (m.i_star - inv)
+            restock = supply[:, None] * _split(m.split, buy_v) + m.rho * w.dt * (m.i_star - inv)
             restock = np.maximum(restock, -(inv + sell_v))
         else:
             supply = np.zeros(paths)
@@ -322,7 +350,28 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
                        ("want_buy", wb), ("sold", ws), ("filled", fb), ("refused", wb - fb),
                        ("restock", restock.sum(axis=1)), ("inv", inv.sum(axis=1)), ("inv_min", inv.min(axis=1))):
             rec[key][:, k] = v
-    return Paths(t=np.arange(n) * w.dt, **rec)
+        each[:, k] = inv
+    return Paths(t=np.arange(n) * w.dt, inv_each=each, **rec)
+
+
+def _shares(shares, venues: int) -> np.ndarray | None:
+    """shares as an array over the venues, or None for equal ones."""
+    if shares is None:
+        return None
+    a = np.asarray(shares, dtype=float)
+    if a.shape != (venues,) or (a < 0).any() or not math.isclose(a.sum(), 1.0):
+        raise ValueError(f"shares {shares}: want {venues} non-negative shares summing to one")
+    return a
+
+
+def _split(rule: str, buy_v: np.ndarray) -> np.ndarray:
+    """Each venue's share of the supply, (paths, venues): equal, or by the
+    step's wanted buys, equal where a path wanted none."""
+    V = buy_v.shape[1]
+    if rule == "equal":
+        return np.full(buy_v.shape, 1.0 / V)
+    total = buy_v.sum(axis=1, keepdims=True)
+    return np.where(total > 0, buy_v / np.maximum(total, 1e-300), 1.0 / V)
 
 
 def dry_share(p: Paths, after: float = 0.0) -> np.ndarray:
@@ -369,8 +418,9 @@ def predict(m: Market, paths: int = 1000, chunk: int = 250, seed: int = 1, x0: f
     chunk), keeping per path its half-life, flow share, dry shares, the
     shocked run's lowest venue float, and the plain run's total float at
     quantiles over its steps after the first hour, as a share of the
-    target total V I*."""
-    keep = {k: [] for k in ("half_life", "flow_share", "dry_plain", "dry_hit", "inv_min_hit", "float")}
+    target total V I* (float), and each venue's, pooled, as a share of
+    I* (float_each: the engine's float band)."""
+    keep = {k: [] for k in ("half_life", "flow_share", "dry_plain", "dry_hit", "inv_min_hit", "float", "float_each")}
     done, i = 0, 0
     while done < paths:
         n = min(chunk, paths - done)
@@ -379,6 +429,8 @@ def predict(m: Market, paths: int = 1000, chunk: int = 250, seed: int = 1, x0: f
             keep[k].append(rc[k])
         p = rc["plain"]
         keep["float"].append(np.percentile(p.inv[:, p.t >= 1.0] / (m.venues * m.i_star), quantiles, axis=1).T)
+        late = p.inv_each[:, p.t >= 1.0].reshape(n, -1) / m.i_star
+        keep["float_each"].append(np.percentile(late, quantiles, axis=1).T)
         done, i = done + n, i + 1
     return {k: np.concatenate(v) for k, v in keep.items()}
 
