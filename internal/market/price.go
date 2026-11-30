@@ -31,6 +31,7 @@ type State struct {
 	Forced float64 `json:"forced"`
 	// Net is the moving average of the wanted net flow, in depths of the
 	// full book, over the steps before Step: what the excess demand reads.
+	// At step 0 it is not read: the average starts at the start's supply.
 	Net float64 `json:"net"`
 	// Supplied is the supply stream's ADA over the steps before Step, in
 	// all: what the exchanges' restocks have to deliver.
@@ -105,7 +106,7 @@ type Move struct {
 //	            + impact tanh(e[k])
 //	e[k]      = n[k] - S[k] / depth[k]
 //	n[k]      = n[k-1] + g ((wantBuy[k] - wantSell[k]) / depth[k] - n[k-1])
-//	g         = 1 - exp(-dt/smooth),  n[-1] = 0
+//	g         = 1 - exp(-dt/smooth),  n[-1] = S[0] / depth[0]
 //	S[k]      = s0 walletDepth N[k] exp(eta (ln P[k] - ln F[k]))
 //	depth[k]  = walletDepth max(N[k], 1)
 //
@@ -129,12 +130,16 @@ type Move struct {
 // average spreads a whale's order of D depths over the window: no step
 // moves by more than impact, and the whole order by about
 // impact (ln(g D) + 1) / g, some twenty impacts for a hundred depths at a
-// minute.
+// minute. The average starts where it cancels the start's supply, s0 a
+// wallet (none without wallets), as if the flow had met the supply
+// before the run: started at 0 it would read the start as a whole
+// window's shortfall, and the price would dip while it filled.
 // Households buy and are forced to sell sums of fiat, so the cheaper ADA
 // is the more of it they want: with s0 the start's wanted net buying per
-// wallet, the start is the resting price, and a displaced price returns
-// to it at r = impact n (q_fiat - q_forced + eta s0) per hour, n steps an
-// hour, the q the fiat-sized flows per wallet a step in depths. The map is
+// wallet, the start is the resting price, from the first step, and a
+// displaced price returns to it at r = impact n (q_fiat - q_forced +
+// eta s0) per hour, n steps an hour, the q the fiat-sized flows per wallet
+// a step in depths. The map is
 // stable while impact (q_fiat - q_forced + eta s0) is under two. eta reads
 // the fundamental, so the resting price follows a share eta/(1+eta) of
 // the news. lab/closed.ipynb derives each of these, and
@@ -264,7 +269,11 @@ func (p *Price) next(wallets int) (Move, bool) {
 	depth := p.t.walletDepth * float64(max(wallets, 1))
 	gap := s.Log - p.c.point(k).fund
 	supply := p.t.s0 * p.t.walletDepth * float64(wallets) * math.Exp(p.t.eta*gap)
-	net := s.Net + p.t.gamma*((s.WantBuy-s.WantSell)/depth-s.Net)
+	prev := s.Net
+	if k == 0 {
+		prev = supply / depth
+	}
+	net := prev + p.t.gamma*((s.WantBuy-s.WantSell)/depth-prev)
 	excess := net - supply/depth
 	pull := -p.t.kappa * gap * p.c.dt
 	impact := p.t.impact * math.Tanh(excess)

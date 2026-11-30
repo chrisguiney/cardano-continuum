@@ -19,6 +19,7 @@ active wallets, d = wallet_depth N the book's depth and u = ln P - ln P0:
     S         = s0 wallet_depth N exp(eta (ln P - ln ref))  standing supply
     restock_v = S w_v + rho dt (I* - I_v)                  per venue
     n'        = n + g ((want_buy - want_sell) / d - n)       wanted net, averaged
+                (n = S / d before the first step)
     e         = n' - S / d                                 excess demand
     ln P'     = ln P + news + noise + kappa (ln F - ln P) dt + impact tanh(e)
 
@@ -32,7 +33,9 @@ The rho term only moves ADA in and out of the floats: it is not in e.
 g = 1 - exp(-step / smooth) averages the wanted net flow over smooth
 seconds before tanh saturates the excess (internal/market/price.go): with
 lumpy flow the price then rests where the mean wanted flow meets the
-supply. smooth 0 (the default here) hears each step alone.
+supply. smooth 0 (the default here) hears each step alone. The average
+starts where it cancels the first step's supply, so a start at rest stays
+there instead of dipping while the average fills.
 
 w_v is 1/V (split "equal"), or venue v's share of the step's wanted buys
 (split "wanted", internal/engine/internal/restock Shares, which tallies a
@@ -326,6 +329,8 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
 
         wb, ws, fb = buy_v.sum(axis=1), sell_v.sum(axis=1), fill.sum(axis=1)
         if closed:
+            if k == 1:
+                nbar = supply / depth
             nbar = nbar + gam * ((wb - ws) / depth - nbar)
             e = nbar - supply / depth
             imp = m.impact * np.tanh(e)

@@ -31,9 +31,11 @@ def test_the_start_is_a_fixed_point():
     """S0 chosen so P* is the start: wanted buying less wanted selling less
     the standing supply is zero there, so with nothing else moving the
     price it stays put, at any eta and with sales and ADA-sized buys in
-    the mix."""
-    for eta in (0.0, 0.5, 2.0):
-        m = closed.Market(walk=calm(kappa=0.3), flow=quiet(0.4, buy=0.1, sell=0.2, forced=0.05), eta=eta)
+    the mix. Averaged, it stays put from the first step: the average
+    starts where it cancels the start's supply (price.go's n[-1])."""
+    for eta, smooth in ((0.0, 0.0), (0.5, 0.0), (2.0, 0.0), (0.5, 60.0), (2.0, 300.0)):
+        m = closed.Market(walk=calm(kappa=0.3), flow=quiet(0.4, buy=0.1, sell=0.2, forced=0.05), eta=eta,
+                          smooth=smooth)
         assert closed.excess(m, 0.0) == pytest.approx(0.0, abs=1e-15)
         paths = closed.simulate(m, 4.0, seed=1)
         assert np.abs(paths.ln_p).max() < 1e-12

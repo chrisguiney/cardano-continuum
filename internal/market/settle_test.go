@@ -57,17 +57,11 @@ func (c closedTerms) markets(u0 float64) profile.Markets {
 	return m
 }
 
-// walkClosed runs the closed market for steps steps from an averaged flow
-// already at the start's, so the start rests, and returns ln P - ln P0
-// after each step and the last step's move.
+// walkClosed runs the closed market for steps steps from a fresh start and
+// returns ln P - ln P0 after each step and the last step's move.
 func walkClosed(c closedTerms, u0 float64, steps int) ([]float64, Move) {
 	m := c.markets(u0)
 	px := New(seed(1), m).Price()
-	warm := px.Save()
-	warm.Net = c.qf
-	if err := px.Load(warm); err != nil {
-		panic(err)
-	}
 	start := math.Log(m.ADA.Start)
 	book := m.ADA.WalletDepth * float64(c.wallets)
 	u := make([]float64, steps+1)
@@ -96,6 +90,25 @@ func drawGap(t *rapid.T) float64 {
 // fpSlack is the rounding of a log price near ln P0, where ulps are about
 // 1e-16.
 const fpSlack = 1e-14
+
+// A fresh closed market whose fiat buying meets the supply starts at rest,
+// averaged or not: the average of the wanted net flow starts where it
+// cancels the start's supply, so the first minutes hold the start price
+// instead of dipping while the average fills.
+func startsAtRest(t *rapid.T) {
+	c := drawClosed(t, 0.02, 1.9)
+	if rapid.Bool().Draw(t, "averaged") {
+		c.smooth = rapid.Float64Range(10, 300).Draw(t, "smooth")
+	}
+	u, _ := walkClosed(c, 0, 60)
+	for k, v := range u {
+		if math.Abs(v) > 1e-12 {
+			t.Fatalf("gap %g at step %d of a run resting at the start", v, k)
+		}
+	}
+}
+
+func TestSettleStartsAtRest(t *testing.T) { rapid.Check(t, startsAtRest) }
 
 // A closed market heard step by step (no averaging) with a linearised
 // gain a under 2 takes a small displacement back toward rest every step:
