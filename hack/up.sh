@@ -260,37 +260,64 @@ wait_pools() {
   done
 }
 
-# cardano_pods lists the cardano-node pods, i.e. the pods whose image is not dingo's.
-cardano_pods() {
+# pool_impls lists each pool pod as "name impl", impl being the operator's
+# continuum.blinklabs.io/impl label: cardano-node or dingo.
+pool_impls() {
   k -n "$NAMESPACE" get pods -l continuum.blinklabs.io/workload \
-    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' |
-    awk '$2 !~ /dingo/ {print $1}'
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.continuum\.blinklabs\.io/impl}{"\n"}{end}'
 }
 
-# require_one_chain waits, bounded by fifteen minutes, until the pools have
-# forged 2k blocks between them, then requires every tip to be within k of
-# the others. A pool that never dials its peers forges a fork of its own.
+# pool_forged prints how many blocks POD (of IMPL) has forged. cardano-node
+# traces ForgedBlock; dingo logs each forge's outcome, and a forged block
+# its own chain did not adopt (adopted=false) is not counted.
+pool_forged() {
+  local pod=$1 impl=$2 pattern=ForgedBlock
+  [ "$impl" = dingo ] && pattern='outcome=forged adopted=true'
+  k -n "$NAMESPACE" logs "$pod" -c node 2>/dev/null | grep -c -- "$pattern" || true
+}
+
+# pool_tip prints POD's (of IMPL) tip block number. dingo has no cardano-cli
+# socket path of its own here, so its tip is its blockNum metric (dingo's
+# default metrics port, 12798).
+pool_tip() {
+  local pod=$1 impl=$2 magic=42
+  if [ "$impl" = dingo ]; then
+    k -n "$NAMESPACE" exec "$pod" -c node -- wget -qO- http://127.0.0.1:12798/metrics 2>/dev/null |
+      awk '/^cardano_node_metrics_blockNum_int/ {print $2; found=1} END {exit !found}'
+  else
+    k -n "$NAMESPACE" exec "$pod" -c node -- cardano-cli query tip --testnet-magic "$magic" --socket-path /data/node.socket 2>/dev/null |
+      jq -er .block
+  fi
+}
+
+# require_one_chain waits, bounded by fifteen minutes, until the pools, dingo
+# ones included, have forged 2k blocks between them, then requires every
+# pool's tip to be within k of the others. A pool that never dials its peers
+# forges a fork of its own.
 require_one_chain() {
-  local k_param=5 magic=42 want=10 i forged lo hi n tips pod out
+  local k_param=5 want=10 i forged lo hi n tips pod impl out pools
   local deadline=$(($(date +%s) + 900))
   log "waiting for $want forged blocks"
   for ((i = 0; i < 90; i++)); do
+    pools=$(pool_impls)
     forged=0
-    for pod in $(cardano_pods); do
-      n=$(k -n "$NAMESPACE" logs "$pod" -c node 2>/dev/null | grep -c ForgedBlock || true)
+    while read -r pod impl; do
+      [ -n "$pod" ] || continue
+      n=$(pool_forged "$pod" "$impl")
       forged=$((forged + n))
-    done
+    done <<<"$pools"
     [ "$forged" -ge "$want" ] && break
     [ "$(date +%s)" -gt "$deadline" ] && break
     sleep 10
   done
   [ "$forged" -ge "$want" ] || die "pools forged only $forged of $want blocks"
   tips=()
-  for pod in $(cardano_pods); do
-    out=$(k -n "$NAMESPACE" exec "$pod" -- cardano-cli query tip --testnet-magic "$magic" --socket-path /data/node.socket 2>/dev/null | jq -r .block) || continue
+  while read -r pod impl; do
+    [ -n "$pod" ] || continue
+    out=$(pool_tip "$pod" "$impl") || continue
     tips+=("$out")
-  done
-  [ "${#tips[@]}" -eq "$POOLS" ] || die "${#tips[@]} of $POOLS cardano-node pools report a tip"
+  done <<<"$pools"
+  [ "${#tips[@]}" -eq "$total" ] || die "${#tips[@]} of $total pools report a tip"
   lo=${tips[0]} hi=${tips[0]}
   for n in "${tips[@]}"; do
     ((n < lo)) && lo=$n

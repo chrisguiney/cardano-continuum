@@ -71,7 +71,7 @@ appear; the engine waits for pool 0. As soon as the UI Deployment is
 Ready, `make up` port-forwards the UI's Service and prints its URL: the UI
 comes up first and shows a "devnet is starting" banner until the engine
 answers (a few minutes). `make up` then waits for one chain (10 blocks
-forged, every cardano-node tip within k) and for the engine. A second run upgrades the release in place.
+forged, every pool's tip, dingo's too, within k) and for the engine. A second run upgrades the release in place.
 
 An engine resumes its event log only under the binary, seed, profile set,
 attacks and hard-fork schedule that wrote it; a pod given another refuses its log ("eventlog:
