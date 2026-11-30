@@ -38,7 +38,9 @@
 (*                                                                         *)
 (* Log price lp is an integer in ticks, the fundamental at Fund. A step    *)
 (* moves it by a noise in -Shock..Shock (the exogenous walk, adversarial   *)
-(* in MaxNoise steps), the pull (Kappa ticks toward Fund past KGap) and    *)
+(* in MaxNoise steps; a busy step of the trading clock reaches Busy ticks *)
+(* and spends its square in Shock steps of that budget), the pull (Kappa  *)
+(* ticks toward Fund past KGap) and                                        *)
 (* the impact: the excess demand, saturated at Sat per wallet (tanh in the *)
 (* code), over the depth WalletDepth * w, truncated toward zero and        *)
 (* clamped at MaxImpact.                                                   *)
@@ -107,6 +109,7 @@ CONSTANTS
     MaxJumps,   \* exogenous jumps in a behaviour
     Tol,        \* a price within Tol ticks under its level before a jump has recovered
     Shock,      \* the exogenous walk moves at most this many ticks a step
+    Busy,       \* ...or this many on a busy step of the trading clock (Shock: no clock)
     MaxNoise,   \* steps in a behaviour whose noise is not zero
     Kappa,      \* ticks a step the pull moves the price, past KGap
     KGap,       \* the pull acts past this many ticks from the fundamental
@@ -132,6 +135,7 @@ ASSUME Starts \subseteq Lo..Hi /\ Jumps \subseteq Lo..Hi /\ MaxJumps \in Nat /\ 
 ASSUME Shock \in Nat /\ MaxNoise \in Nat /\ Kappa \in Nat /\ Within \in Nat /\ WalletDepth > 0 /\ MaxImpact >= 0 /\ Sat > 0 /\ MaxCrashes \in Nat
 ASSUME Wallets \subseteq Nat \ {0} /\ S0 \in Nat /\ Eta \in Nat /\ Target \in Nat /\ RhoLag \in Nat \ {0}
 ASSUME Thresholds \subseteq Nat \ {0} /\ Panic \in Nat /\ Window \in Nat \ {0}
+ASSUME Busy \in Nat /\ Busy >= Shock /\ (Busy = Shock \/ Shock > 0)
 ASSUME ThinAt \in Nat /\ ThinNum \in Nat \ {0} /\ ThinDen \in Nat \ {0} /\ ThinNum >= ThinDen
 ASSUME ExHot \in Nat /\ ExCold \in Nat /\ ExDen \in Nat \ {0} /\ ExCold <= ExDen /\ ExDen <= ExHot
 ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first", "lossy_snapshot", "no_refractory", "no_floor"}
@@ -214,8 +218,14 @@ Impact(p) ==
 \* mean zero and bills are not unpaid every step, so neither pushes one way
 \* forever. The market is calm until the first jump, so the crash lands on
 \* a price at rest.
+\* The trading clock (markets.ada.activity) moves variance between steps
+\* without adding any: a busy step's noise may reach Busy ticks, and
+\* spends its variance in steps of Shock's, ceil(n^2 / Shock^2) of the
+\* budget, so the clock can bunch the noise into fewer, bigger steps but
+\* not add to it. At Busy = Shock every step costs one, as without it.
+Cost(n) == IF n = 0 THEN 0 ELSE IF Abs(n) <= Shock THEN 1 ELSE (n * n + Shock * Shock - 1) \div (Shock * Shock)
 Calm == jumps = 0 \/ noise >= MaxNoise
-Noise == IF Calm THEN {0} ELSE -Shock..Shock
+Noise == IF Calm THEN {0} ELSE {n \in -Busy..Busy : noise + Cost(n) <= MaxNoise}
 Forcing == IF Calm THEN {0} ELSE {0, Forced}
 
 \* The step's orders at price p after a last move m, with or without a
@@ -343,7 +353,7 @@ Move ==
     /\ phase = "move"
     /\ \E n \in Noise :
         /\ Step(Thinned(n) + Pull(lp) + Impact(lp))
-        /\ noise' = IF n = 0 THEN noise ELSE noise + 1
+        /\ noise' = noise + Cost(n)
     /\ since' = IF since > Within THEN since ELSE since + 1
     /\ back' = (back \/ lp' >= pre - Tol)
     /\ UNCHANGED <<jumps, pre>>
