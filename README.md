@@ -272,13 +272,16 @@ way to try a profile or reproduce a finding:
 ```sh
 go run ./cmd/continuum run --fake --seed 7 --wallets 100 --profiles mainnet --scale 200 --epochs 12 --out run1
 go run ./cmd/continuum replay --seed 7 --wallets 100 --profiles mainnet --scale 200 run1/events.log
-go run ./cmd/continuum-ui serve --log run1/events.log
+go run ./cmd/continuum-ui serve --log run1/events.log --store run1/store.db
 ```
 
 `replay` checks that every decision is reproduced. It takes the same seed and
 population flags as `run`, and refuses a log recorded under different ones.
 `continuum-ui serve` shows a recorded run in the web UI at
-`http://127.0.0.1:8088`.
+`http://127.0.0.1:8088`. The store names the genesis actors, their roles and
+profiles, and the humans who own them; a fake run writes it when it starts
+and every 20000 inputs, so a run still going or stopped part way can be
+served too.
 
 ## Adversaries
 

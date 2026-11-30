@@ -74,15 +74,21 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	defer func() { _ = fl.Close() }()
 	// The store is the only record of genesis actors' profiles: their
 	// Spawned records are configuration, not decisions, so serve reads them
-	// from here. Its checkpoint at the end of the run covers the whole log.
+	// from here. A stop's cancel usually lands inside a step, which returns
+	// before the final checkpoint, so the store is written at start and
+	// every fakeCheckpointEvery inputs, not only when the run ends.
 	db, err := store.Open(ctx, dbPath, store.WithLog(fl))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
 	start := time.Now()
-	r, err := engine.Start(ctx, cfg, engine.Deps{Clock: sched.NewVirtual(0), Log: fl, Node: node, Pacer: node, Store: db})
+	deps := engine.Deps{Clock: sched.NewVirtual(0), Log: fl, Node: node, Pacer: node, Store: db, CheckpointEvery: fakeCheckpointEvery}
+	r, err := engine.Start(ctx, cfg, deps)
 	if err != nil {
+		return err
+	}
+	if err := r.Checkpoint(ctx); err != nil {
 		return err
 	}
 	if err := r.Run(ctx, cfg.Slots.EpochStart(*epochs)); err != nil {
@@ -93,6 +99,10 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	return summarize(out, cfg, r, chain, fl, time.Since(start), *epochs)
 }
+
+// fakeCheckpointEvery is the inputs between a fake run's checkpoints: each
+// rewrites the whole actor table, so it is far sparser than a live run's.
+const fakeCheckpointEvery = 20000
 
 // WriteLog writes the records of mem to an event log file at path.
 func WriteLog(ctx context.Context, path string, mem *eventlog.MemLog) error {
