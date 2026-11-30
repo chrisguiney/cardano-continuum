@@ -174,8 +174,8 @@ path; news that lifts the price shrinks fiat-sized buys). Closed: the
     same in both."""
     flow = closed.Flow(fiat=0.4, sell=0.05)
     walk = split.from_markets(guide_lib.markets_params())
-    op = closed.simulate(closed.Market(walk=walk, flow=flow, rule="open"), 2.0, seed=3, paths=20)
-    cl = closed.simulate(closed.Market(walk=walk, flow=flow, rho=4.0), 2.0, seed=3, paths=20)
+    op = closed.simulate(closed.Market(walk=walk, flow=flow, rule="open", floats=50_000.0), 2.0, seed=3, paths=20)
+    cl = closed.simulate(closed.Market(walk=walk, flow=flow, rho=4.0, floats=50_000.0), 2.0, seed=3, paths=20)
     k = int(round(0.4 / walk.dt))
     assert np.median(op.inv[:, k:]) < 0.02 * 200_000
     assert np.median(closed.dry_share(op, after=0.5)) > 0.8
@@ -201,6 +201,14 @@ def test_flow_is_conserved_with_the_restock_term():
 UNEVEN = (0.28, 0.29, 0.27, 0.16)
 
 
+def test_the_default_float_is_the_profiles():
+    """A market built by hand floats each venue what the shipped profile
+    does, 200,000 ADA, which from_markets reads."""
+    flow = closed.Flow(fiat=0.4)
+    m = closed.from_markets(guide_lib.markets_params(), flow)
+    assert m.floats == closed.Market(walk=m.walk, flow=flow).floats == 200_000.0
+
+
 def test_even_shares_are_the_default():
     """Venue shares that are all equal are the default market, draw for
     draw."""
@@ -214,9 +222,10 @@ def test_wanted_split_holds_uneven_venues_near_target():
     """With buyers favouring some venues, an equal split of the supply
     swells the venue they pass over and drains the rest; sharing it by
     each venue's wanted buying holds every float near I*. Sales split
-    as the buys do, so only the supply's split differs."""
+    as the buys do, so only the supply's split differs. A float small
+    against the flow shows the swell plainly."""
     m = closed.Market(walk=split.from_markets(guide_lib.markets_params()), flow=closed.Flow(fiat=0.4, sell=0.05),
-                      rho=8.0, buy_shares=UNEVEN, sell_shares=UNEVEN)
+                      rho=8.0, buy_shares=UNEVEN, sell_shares=UNEVEN, floats=50_000.0)
     eq = closed.simulate(m, 3.0, seed=5, paths=10)
     wn = closed.simulate(closed.with_(m, split="wanted"), 3.0, seed=5, paths=10)
     late = eq.t >= 1.0

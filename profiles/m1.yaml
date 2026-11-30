@@ -139,12 +139,13 @@ markets:
     - {code: PHP, share: 0.03, usd: 0.0156914, vol: 0.0671, drift: -0.116, reversion: 8.0}
     - {code: VND, share: 0.04, usd: 3.87642e-05, vol: 0.0193, drift: 0.0199, reversion: 4.22}
   # Spread is ask over bid; fee is the lovelace a withdrawal pays; float is
-  # the hot wallet's budget.
+  # the hot wallet's budget and its restock target: 200,000 ADA, several
+  # minutes of the restock flow, so one round neither empties nor doubles it.
   exchanges:
-    - {name: north, spread: 0.004, fee: 500000, float: 50000000000, currencies: [USD, EUR, GBP, JPY, ZAR], basis_vol: 0.003, basis_reversion: 4}
-    - {name: harbor, spread: 0.006, fee: 300000, float: 50000000000, currencies: [USD, JPY, KRW, INR, IDR, PHP, VND], basis_vol: 0.003, basis_reversion: 4}
-    - {name: summit, spread: 0.01, fee: 200000, float: 50000000000, currencies: [USD, EUR, GBP, BRL, MXN, ARS, TRY], basis_vol: 0.003, basis_reversion: 4}
-    - {name: bazaar, spread: 0.015, fee: 200000, float: 50000000000, currencies: [NGN, TRY, ZAR, INR, ARS, USD], basis_vol: 0.004, basis_reversion: 4}
+    - {name: north, spread: 0.004, fee: 500000, float: 200000000000, currencies: [USD, EUR, GBP, JPY, ZAR], basis_vol: 0.003, basis_reversion: 4}
+    - {name: harbor, spread: 0.006, fee: 300000, float: 200000000000, currencies: [USD, JPY, KRW, INR, IDR, PHP, VND], basis_vol: 0.003, basis_reversion: 4}
+    - {name: summit, spread: 0.01, fee: 200000, float: 200000000000, currencies: [USD, EUR, GBP, BRL, MXN, ARS, TRY], basis_vol: 0.003, basis_reversion: 4}
+    - {name: bazaar, spread: 0.015, fee: 200000, float: 200000000000, currencies: [NGN, TRY, ZAR, INR, ARS, USD], basis_vol: 0.004, basis_reversion: 4}
   # The chance of each further preferred currency: most wallets have none.
   extra: 0.15
   venue: {conversion: 0.01, loyalty: 0.003, noise: 0.002}

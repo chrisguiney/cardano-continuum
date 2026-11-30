@@ -164,6 +164,21 @@ func TestMarketsPanicDefaults(t *testing.T) {
 	}
 }
 
+// Each default exchange's float, its restock target and genesis budget,
+// is 200,000 ADA: several minutes of the restock flow, so a float is not
+// emptied or doubled between rounds.
+func TestDefaultFloatIs200kADA(t *testing.T) {
+	m := DefaultMarkets()
+	for _, x := range m.Exchanges {
+		if x.Float != 200_000*ada {
+			t.Errorf("exchange %s float %d, want 200,000 ADA", x.Name, x.Float)
+		}
+	}
+	if m.ADA.Supply.Target != 0 {
+		t.Errorf("supply target %d, want 0: each exchange's float", m.ADA.Supply.Target)
+	}
+}
+
 func TestMarketHazardsOptIn(t *testing.T) {
 	in := strings.Replace(marketsHead, `care: "const(1)"}`, `care: "const(1)"}
     hazards: {dormancy: "exp(1)", market: true}`, 1)

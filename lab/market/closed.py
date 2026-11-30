@@ -96,7 +96,7 @@ class Market:
     growth: float = 0.0
     grow_for: float = math.inf
     venues: int = 4
-    floats: float = 50_000.0
+    floats: float = 200_000.0
     eta: float = 0.0
     rho: float = 1.0
     target: float | None = None
