@@ -170,3 +170,125 @@ def test_same_step_attention_reads_the_step_it_moves():
     assert abs(corr(rp.mult_b[:, 90:])) < 0.2
     # The mean multiplier is about 1: attention moves trading, not its level.
     assert rs.mult_b[:, 90:].mean() == pytest.approx(1.0, abs=0.1)
+
+
+def _excite_fixture():
+    import json
+    import os
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "price", "excite.json")) as f:
+        return json.load(f)
+
+
+def _driven_walk(fx, paths, seed):
+    """The fixture's walk, thinned as the engine thins it, with no impact:
+    depth.py's closed rule with scope "step"."""
+    from market import closed, depth
+    a = fx["ada"]
+    walk = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
+                       regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
+                       jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+    assert split.step_sd(walk) == pytest.approx(fx["sigma_bar"], rel=1e-12)
+    m = closed.Market(walk=walk, flow=closed.Flow(fiat=0.0, sd=0.0), rule="closed", impact=0.0, s0=0.0, anchor="fund",
+                      floats=1e15)
+    model = depth.Model(m, thin=depth.Thin(dmin=fx["depth_min"], window=fx["depth_window"] / fx["step"]), scope="step")
+    return depth.simulate(model, fx["hours"], seed=seed, paths=paths)
+
+
+def _excite_of(fx, cfg):
+    step = fx["step"]
+    return hawkes.Excite(n=tuple(map(tuple, cfg["n"])), decay=step / cfg["span"], attention_past=cfg["attention_past"],
+                         attention_same=cfg["attention_same"], attention_decay=step / cfg["attention_span"],
+                         keep_rate=cfg["keep_rate"])
+
+
+def _driven(fx, cfg, walk, seed):
+    step = fx["step"]
+    return hawkes.driven(walk, _excite_of(fx, cfg), fx["wakes"], fx["chance"], fx["sigma_bar"], cfg["background"] / step,
+                         cfg["gain_average"] / step, seed=seed)
+
+
+def _count_moments(c, lags):
+    """Per path: mean sales and buys, and the acf of signed flow and volume at lags."""
+    flow, vol = c[:, :, 1] - c[:, :, 0], c[:, :, 1] + c[:, :, 0]
+    return {"sell": c[:, :, 0].mean(axis=1), "buy": c[:, :, 1].mean(axis=1),
+            **{"flow_%d" % l: x for l, x in zip(lags, hawkes.acf_paths(flow, lags).T)},
+            **{"volume_%d" % l: x for l, x in zip(lags, hawkes.acf_paths(vol, lags).T)}}
+
+
+def _branching(counts, groups):
+    """The blind bin-count estimate of the branching ratio over groups of paths."""
+    size = len(counts) // groups
+    return np.array([hawkes.spectral_radius(hawkes.estimate(counts[g * size:(g + 1) * size], lags=40))
+                     for g in range(groups)])
+
+
+def test_go_excitation_agrees_with_the_model():
+    """internal/market's excitation (profile.Excite, the default market's
+    variant (c) and its trade excitation alone) is this module's driven
+    rule: on the fixture TestLabExciteFixture writes (200 seeds of Poisson
+    agenda trades at a background of 3 a step per side, boosted by the
+    market's multiplier, on the default market's thinned walk with no
+    impact), the mean sales and buys a step and the autocorrelation of the
+    signed flow and of the volume at lags 1 to 60, after the first hour,
+    agree with 1,000 model paths within four standard errors of their
+    difference, and so does the blind branching estimate over the first 40
+    paths, in groups of five. With trade excitation alone keep_rate holds
+    the rate at the background's and the estimate reads the branching
+    ratio set; attention, its gain divided by its average, lifts the rate
+    by a fifth and the estimate to 0.89."""
+    fx = _excite_fixture()
+    lags, burn = fx["lags"], fx["burn"]
+    mu = fx["wakes"] * fx["chance"][0]  # the sales' background
+    walk = _driven_walk(fx, 1000, seed=5)
+    for i, cfg in enumerate(fx["configs"]):
+        ex = _excite_of(fx, cfg)
+        lab_c = _driven(fx, cfg, walk, seed=3 + i)[:, burn:]
+        lab = _count_moments(lab_c, lags)
+        go = {"sell": np.array([p["sell"] for p in cfg["paths"]]), "buy": np.array([p["buy"] for p in cfg["paths"]])}
+        for j, l in enumerate(lags):
+            go["flow_%d" % l] = np.array([p["flow_acf"][j] for p in cfg["paths"]])
+            go["volume_%d" % l] = np.array([p["volume_acf"][j] for p in cfg["paths"]])
+        for k, x in lab.items():
+            g = go[k]
+            se = math.sqrt(g.var() / len(g) + x.var() / len(x))
+            assert abs(g.mean() - x.mean()) <= 4 * se, (cfg["name"], k, g.mean(), x.mean(), se)
+        go_c = np.array([np.array(s.split(), dtype=float).reshape(-1, 2) for s in cfg["counts"]])
+        bg, bl = _branching(go_c, 8), _branching(lab_c[:len(go_c)], 8)
+        se = math.sqrt(bg.var(ddof=1) / len(bg) + bl.var(ddof=1) / len(bl))
+        assert abs(bg.mean() - bl.mean()) <= 4 * se, (cfg["name"], "branching", bg.mean(), bl.mean(), se)
+        if cfg["name"] == "trade":
+            assert go["sell"].mean() == pytest.approx(mu, rel=0.03)
+            assert abs(bg.mean() - hawkes.spectral_radius(cfg["n"])) < 0.1
+        else:
+            # Attention-drawn trades come in the turbulent stretches whose
+            # gain stays high, and they excite trades there: a fifth more.
+            assert mu < go["sell"].mean() < 1.3 * mu
+
+
+def test_driven_trade_excitation_is_the_hawkes_process():
+    """With trade excitation alone, the engine's rule (the background from
+    the decisions' unexcited chances, a step behind, and the settled
+    start) is the discrete Hawkes process with keep_rate's background
+    (I - n) mu: over 400 paths each of 2,000 wakes a step at chances of
+    0.0015, where a wake's boosted share is its boosted score, the mean
+    counts and the volume and flow autocorrelation at lags 1 to 60 agree
+    with simulate_counts' within four standard errors. At the fixture's
+    chances, a few hundredths, the shares saturate as a boost grows, which
+    holds a burst under the process's: the volume's lag-1 autocorrelation
+    is 0.29 against 0.32 at 200 wakes of 0.015, 0.20 at 50 of 0.06."""
+    fx = _excite_fixture()
+    lags, burn = fx["lags"], fx["burn"]
+    cfg = next(c for c in fx["configs"] if c["name"] == "trade")
+    ex = _excite_of(fx, cfg)
+    walk = _driven_walk(fx, 400, seed=8)
+    wakes, chance = 2000, (0.0015, 0.0025)
+    step = fx["step"]
+    got = _count_moments(hawkes.driven(walk, ex, wakes, chance, fx["sigma_bar"], cfg["background"] / step,
+                                       cfg["gain_average"] / step, seed=9)[:, burn:], lags)
+    a = np.asarray(ex.n)
+    bg = (np.eye(2) - a) @ (wakes * np.asarray(chance))
+    pure = hawkes.simulate_counts(bg, a, ex.decay, walk.ln_p.shape[1] - 1 + 600, seed=10, paths=400)[:, 600 + burn:]
+    want = _count_moments(pure, lags)
+    for k in got:
+        se = math.sqrt(got[k].var() / len(got[k]) + want[k].var() / len(want[k]))
+        assert abs(got[k].mean() - want[k].mean()) <= 4 * se, (k, got[k].mean(), want[k].mean(), se)

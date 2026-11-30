@@ -509,6 +509,95 @@ def background_of(rn: Run, burn: int = 0) -> np.ndarray:
     return np.stack([rn.mu_s[:, burn:], rn.mu_b[:, burn:]], axis=2)
 
 
+# --- the engine's rule ------------------------------------------------------
+
+
+def driven(walk, ex: Excite, wakes: float, chance, sig_bar: float, background: float, gain_average: float,
+           seed: int) -> np.ndarray:
+    """The engine's excitation (internal/market/excite.go) driving a
+    population that wakes a Poisson number of times a step, wakes on
+    average, each wake a sale or a buy with the unexcited chances chance
+    (sell, buy) and, excited, with the boosted scores' shares of the draw,
+    as agenda.Choose draws: the counts, shape (paths, steps, 2), sales then
+    buys, for walk, a depth.Paths whose trades move no price (impact 0).
+    It is run()'s excitation with the changes a port must make, as the
+    engine makes them:
+
+    - mu is not summed before the wallets choose: the engine's wallets
+      choose one at a time as they wake. Each decision reports its chance
+      to sell and to buy at unexcited scores, and mu is the moving average
+      of the steps' sums over background steps, a step behind, normalised
+      by the weight it has gathered. An average of the counts instead would
+      lag the background the scores carry, and the multiplier would then
+      scale the excitation by the background over its average: a quarter
+      over, and a branching ratio of 0.8 is supercritical.
+    - the start: before any step the multiplier is 1, and the first step
+      sets the excitation to what its background keeps up in the long
+      run, n mu with keep_rate and n (I - n)^-1 mu without, as if the
+      process had run before the run.
+    - with keep_rate the attention's g is divided by its moving average
+      over gain_average steps. run() multiplies the excitation by g as
+      well as the background, so an average g above 1 (a thinning book
+      makes moves larger than the calm unit) multiplies the branching
+      ratio: at 0.8 the average 1.1 of this walk makes it 0.88 and nearly
+      triples the rate, where run()'s wallets, which trade at most once a
+      step, saturate and hold it to a third more.
+
+    The step's own move is the walk's thinned move (ln P's step less the
+    pull and the impact), its return ln P's step."""
+    lp = np.asarray(walk.ln_p)
+    r = np.diff(lp, axis=1)
+    move = r - walk.pull[:, 1:] - walk.impact[:, 1:]
+    paths, steps = r.shape
+    rng = np.random.default_rng([seed, 4241])
+    a = np.asarray(ex.n, dtype=float)
+    trade = bool(np.any(a != 0))
+    keep, give = math.exp(-ex.decay), -math.expm1(-ex.decay)
+    keep_a, give_a = math.exp(-ex.attention_decay), -math.expm1(-ex.attention_decay)
+    avg, gain_avg = -math.expm1(-1.0 / background), -math.expm1(-1.0 / gain_average)
+    unit = sig_bar * MEAN_ABS
+    p_s, p_b = chance
+    heat, mean = np.zeros((paths, 2)), np.zeros((paths, 2))
+    weight = 0.0
+    att, gain, gain_w = np.ones(paths), np.zeros(paths), 0.0
+    out = np.zeros((paths, steps, 2))
+    for k in range(steps):
+        m = np.ones((paths, 2))
+        seen = weight > 0
+        if trade and seen:
+            bar = mean / weight
+            ok = bar > 1e-12
+            safe = np.where(ok, bar, 1.0)
+            bg = 1 - (bar @ a.T) / safe if ex.keep_rate else 1.0
+            m = np.where(ok, np.maximum(0.0, bg + heat / safe), 1.0)
+        g = np.ones(paths)
+        if (ex.attention_past or ex.attention_same) and unit > 0:
+            ap, a_s = ex.attention_past, ex.attention_same
+            g = (1 + ap * att + a_s * np.abs(move[:, k]) / unit) / (1 + ap + a_s)
+        norm = gain / gain_w if ex.keep_rate and gain_w > 0 else 1.0
+        m = m * (g / norm)[:, None]
+        woke = rng.poisson(wakes, paths)
+        s, b = p_s * m[:, 0], p_b * m[:, 1]
+        total = s + b + 1 - p_s - p_b
+        sold = rng.binomial(woke, s / total)
+        bought = rng.binomial(woke - sold, np.where(total > s, b / np.maximum(total - s, 1e-300), 0.0))
+        c = np.stack([sold, bought], axis=1).astype(float)
+        out[:, k] = c
+        if ex.attention_past and unit > 0:
+            att = keep_a * att + give_a * np.abs(r[:, k]) / unit
+        gain, gain_w = gain + gain_avg * (g - gain), gain_w + gain_avg * (1 - gain_w)
+        if trade:
+            mean = mean + avg * (woke[:, None] * np.array([p_s, p_b]) - mean)
+            weight = weight + avg * (1 - weight)
+            if not seen:
+                bar = mean / weight
+                settled = bar if ex.keep_rate else np.linalg.solve(np.eye(2) - a, bar.T).T
+                heat = settled @ a.T
+            else:
+                heat = keep * heat + give * c @ a.T
+    return out
+
+
 # --- calibration ------------------------------------------------------------
 
 
