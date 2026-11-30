@@ -397,10 +397,7 @@ func TestCuratedLibrary(t *testing.T) {
 
 // knownDisagreements are curated scenarios the fake chain answers against
 // the model: see scenarios/README.md.
-var knownDisagreements = map[string]bool{
-	"codec/MultiAssetQuantityMainBug":                               true,
-	"codec/table/MultiAssetQuantity/outputAsset-five-bignumLongTag": true,
-}
+var knownDisagreements = map[string]bool{}
 
 func TestSampleVectorsDeterministic(t *testing.T) {
 	t.Parallel()

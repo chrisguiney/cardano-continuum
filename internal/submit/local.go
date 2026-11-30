@@ -42,7 +42,7 @@ func (l *Local) Submit(ctx context.Context, era uint, tx []byte) error {
 		_ = conn.Close()
 		return fmt.Errorf("handshake: %w", err)
 	}
-	defer func() { _ = oc.Close() }()
+	defer func() { _ = oc.Close(context.Background()) }()
 	// SubmitTx waits on the node with no deadline of its own; closing the
 	// connection is what unblocks it.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })

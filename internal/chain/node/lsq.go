@@ -10,7 +10,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 )
 
-// What gouroboros v0.220.1's local-state-query offers for the engine's
+// What gouroboros v0.224.1's local-state-query offers for the engine's
 // chain data, and what it lacks:
 //
 //   - Stake snapshots: GetStakeSnapshots gives each pool's stake in mark, set
@@ -22,10 +22,9 @@ import (
 //   - Governance: GetProposals (with votes), GetDRepState and
 //     GetFilteredVoteDelegatees. Each is its own query, so a Governance call
 //     is not one atomic ledger state: a block can land between them.
-//   - Committee: GetCommitteeMembersState. On the genesis devnet (node
-//     11.1.3) the reply does not decode into CommitteeMembersStateResult,
-//     so Committee is a separate call whose failure leaves Governance
-//     usable.
+//   - Committee: GetCommitteeMembersState, a separate call so that its
+//     failure leaves Governance usable.
+//   - Constitution: GetConstitution, for the guardrail script hash.
 //   - Delegation: GetFilteredDelegationsAndRewardAccounts, for the
 //     credentials asked about only.
 

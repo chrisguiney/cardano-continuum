@@ -23,12 +23,12 @@ The harvest needs TLC with `-dumpTrace` (the 1.8.0 jar of `make models-install`)
 
 ## Known disagreements
 
-Two committed scenarios are answered against the model by the fake chain,
-which validates with gouroboros v0.220.1. They are kept as regression
-attacks: each passes once the dependency follows the reference.
+None: the fake chain, which validates with gouroboros v0.224.1, answers
+every committed scenario as the model does. A scenario it answers against
+the model is listed in `knownDisagreements` (internal/scenario) and here,
+and kept as a regression attack until the dependency follows the reference.
 
-- `codec/MultiAssetQuantityMainBug` and
-  `codec/table/MultiAssetQuantity/outputAsset-five-bignumLongTag`: an output
-  asset quantity written as a CBOR bignum (`c24105`, `d8024105`) is decoded
-  and then rejected only because the value does not balance. The reference
-  reads quantities with `decodeWord64` and refuses the bytes.
+`codec/MultiAssetQuantityMainBug` and
+`codec/table/MultiAssetQuantity/outputAsset-five-bignumLongTag` (an output
+asset quantity written as a CBOR bignum, which the reference refuses because
+it reads quantities with `decodeWord64`) disagreed under gouroboros v0.220.1.

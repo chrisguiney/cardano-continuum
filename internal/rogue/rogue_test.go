@@ -112,7 +112,7 @@ func (h *honest) serve(conn net.Conn) {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
-		_ = oc.Close()
+		_ = oc.Close(context.Background())
 		return
 	}
 	h.conns = append(h.conns, oc)
@@ -120,7 +120,7 @@ func (h *honest) serve(conn net.Conn) {
 	go func() {
 		err := <-oc.ErrorChan()
 		_ = err // the error is the expected disconnect; closing is the response
-		_ = oc.Close()
+		_ = oc.Close(context.Background())
 	}()
 }
 
@@ -131,7 +131,7 @@ func (h *honest) close() {
 	h.mu.Unlock()
 	_ = h.ln.Close()
 	for _, oc := range conns {
-		_ = oc.Close()
+		_ = oc.Close(context.Background())
 	}
 }
 

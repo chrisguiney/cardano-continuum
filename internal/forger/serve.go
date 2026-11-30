@@ -83,7 +83,7 @@ func (v *server) serve(ctx context.Context, conn net.Conn) {
 	case err := <-oc.ErrorChan():
 		log.Info("peer disconnected", "error", err)
 	}
-	_ = oc.Close()
+	_ = oc.Close(context.Background())
 }
 
 func (v *server) findIntersect(ctx chainsync.CallbackContext, points []pcommon.Point) (pcommon.Point, chainsync.Tip, error) {

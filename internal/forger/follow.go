@@ -84,7 +84,7 @@ func (f *follower) followOne(ctx context.Context, addr string) error {
 		_ = conn.Close()
 		return fmt.Errorf("handshake with upstream %s: %w", addr, err)
 	}
-	defer func() { _ = oc.Close() }()
+	defer func() { _ = oc.Close(context.Background()) }()
 	f.log.Info("following upstream", "upstream", addr)
 	if err := oc.ChainSync().Client.Sync(f.st.points()); err != nil {
 		return fmt.Errorf("start chain-sync with %s: %w", addr, err)

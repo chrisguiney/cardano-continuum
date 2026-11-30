@@ -15,7 +15,8 @@ import (
 
 // TestDevnetQueries boots the same devnet as TestDevnetFollow and asks pool
 // 0 for the chain data the engine needs beyond blocks: stake snapshots,
-// pool registrations and governance state, in the first epoch after genesis
+// pool registrations, governance state, the committee and the constitution,
+// in the first epoch after genesis
 // and again once epoch 1 has begun. It reports which queries the node
 // refuses.
 //
@@ -72,9 +73,12 @@ func TestDevnetQueries(t *testing.T) {
 		}
 		comm, err := q.Committee(ctx)
 		if err != nil {
-			t.Logf("%s: committee (known gouroboros gap): %v", label, err)
+			t.Errorf("%s: committee: %v", label, err)
 		} else {
 			t.Logf("%s: committee: %d members", label, len(comm))
+		}
+		if _, err := q.Guardrail(ctx); err != nil {
+			t.Errorf("%s: constitution: %v", label, err)
 		}
 	}
 	check("start")

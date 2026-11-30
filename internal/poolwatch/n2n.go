@@ -112,7 +112,7 @@ func (c *n2nConn) Next(ctx context.Context) (Event, error) {
 func (c *n2nConn) Close() error {
 	c.once.Do(func() {
 		close(c.done)
-		c.err = c.conn.Close()
+		c.err = c.conn.Close(context.Background())
 	})
 	return c.err
 }

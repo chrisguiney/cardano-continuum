@@ -123,12 +123,12 @@ func query[T any](ctx context.Context, q *Querier, what string, fn func(*localst
 	}()
 	select {
 	case r := <-res:
-		if err := errors.Join(r.err, conn.Close()); err != nil {
+		if err := errors.Join(r.err, conn.Close(context.Background())); err != nil {
 			return zero, fmt.Errorf("chain: query %s: %w", what, err)
 		}
 		return r.v, nil
 	case <-ctx.Done():
-		err := errors.Join(ctx.Err(), conn.Close())
+		err := errors.Join(ctx.Err(), conn.Close(context.Background()))
 		<-res // the call fails once the connection is closed
 		return zero, fmt.Errorf("chain: query %s: %w", what, err)
 	}

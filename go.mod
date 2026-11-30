@@ -6,9 +6,9 @@ require (
 	github.com/Salvionied/apollo/v2 v2.2.1
 	github.com/apache/arrow-go/v18 v18.8.0
 	github.com/blinklabs-io/bursa v0.29.0
-	github.com/blinklabs-io/gouroboros v0.220.1
-	github.com/blinklabs-io/ouroboros-mock v0.21.4
-	github.com/blinklabs-io/plutigo v0.12.2
+	github.com/blinklabs-io/gouroboros v0.224.1
+	github.com/blinklabs-io/ouroboros-mock v0.22.0
+	github.com/blinklabs-io/plutigo v0.13.1
 	github.com/btcsuite/btcd/btcutil v1.2.0
 	github.com/go-logr/logr v1.4.4
 	github.com/google/go-containerregistry v0.22.1
@@ -69,7 +69,7 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 // indirect
 	github.com/jinzhu/copier v0.4.0 // indirect
 	github.com/json-iterator/go v1.1.13-0.20220915233716-71ac16282d12 // indirect
-	github.com/klauspost/compress v1.20.1 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/moby/spdystream v0.5.1 // indirect

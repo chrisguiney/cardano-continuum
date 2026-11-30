@@ -53,7 +53,7 @@ func serve(t *testing.T, reply func(tx []byte) error) Dialer {
 			}
 			go func() {
 				<-conn.ErrorChan() //nolint:errcheck // the value is only a close signal here
-				_ = conn.Close()
+				_ = conn.Close(context.Background())
 			}()
 		}
 	}()

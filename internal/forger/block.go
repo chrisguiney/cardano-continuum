@@ -1,9 +1,7 @@
 package forger
 
 import (
-	"errors"
 	"fmt"
-	"math"
 
 	"github.com/blinklabs-io/gouroboros/cbor"
 	"github.com/blinklabs-io/gouroboros/kes"
@@ -127,9 +125,6 @@ func Assemble(p Params, c *Credentials, epochNonce [32]byte, f Forge) (Block, er
 	if !ok {
 		return Block{}, fmt.Errorf("no operational certificate %q in the keys", certFile(f.Cert))
 	}
-	if f.Slot > math.MaxInt64 || f.VRFSlot > math.MaxInt64 {
-		return Block{}, errors.New("slot does not fit a VRF input")
-	}
 	body, err := makeBody(f.Pad)
 	if err != nil {
 		return Block{}, err
@@ -138,7 +133,7 @@ func Assemble(p Params, c *Credentials, epochNonce [32]byte, f Forge) (Block, er
 	if f.BadBodyHash {
 		bodyHash[0] ^= 0xff
 	}
-	alpha, err := vrf.MkInputVrf(int64(f.VRFSlot), epochNonce[:])
+	alpha, err := vrf.MkInputVrfFromNonce(f.VRFSlot, common.Nonce{Type: common.NonceTypeNonce, Value: epochNonce})
 	if err != nil {
 		return Block{}, fmt.Errorf("VRF input for slot %d: %w", f.VRFSlot, err)
 	}

@@ -80,7 +80,7 @@ func TestNodeServesItsChain(t *testing.T) {
 	if files, _ := filepath.Glob(filepath.Join(dir, "*-honest-*.block")); len(files) < want {
 		t.Errorf("evidence directory holds %d honest blocks, want at least %d", len(files), want)
 	}
-	_ = oc.Close()
+	_ = oc.Close(context.Background())
 	cancel()
 	select {
 	case err := <-done:

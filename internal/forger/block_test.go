@@ -142,6 +142,11 @@ func verdict(t *testing.T, p Params, b Block, nonce [32]byte, chainCounter uint6
 		PrevSlot:             parent.Slot, PrevBlockNumber: parent.Number, PrevHeaderHash: parent.Hash[:],
 		EpochNonce: nonce[:], PoolStake: p.PoolStake, TotalStake: p.TotalStake,
 		RegisteredVrfKeyHash: common.Blake2b256Hash(h.Body.VrfKey).Bytes(),
+		Envelope: &consensus.EnvelopeInput{
+			ProtocolMajorVersion: p.ProtoMajor, MaxMajorProtocolVersion: p.ProtoMajor,
+			HeaderSize: uint64(len(h.Cbor())), BlockBodySize: h.Body.BlockBodySize,
+			MaxBlockHeaderSize: p.MaxHeaderSize, MaxBlockBodySize: p.MaxBodySize,
+		},
 	})
 	var out []string
 	for _, e := range res.Errors {
@@ -208,7 +213,7 @@ func TestMisbehaviours(t *testing.T) {
 		{VRFBadProof, lead, testCounter, "header: VRF verification failed"},
 		{VRFNotLeader, idle, testCounter, "header: VRF output does not satisfy leader eligibility"},
 		{BodyHash, lead, testCounter, "block: "},
-		{Oversize, lead, testCounter, "block: "},
+		{Oversize, lead, testCounter, "header: block body size too large"},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.kind), func(t *testing.T) {
@@ -240,7 +245,7 @@ func TestBodyRulesNamed(t *testing.T) {
 	p, c := testParams(), testCreds(t)
 	nonce := p.GenesisHash
 	lead := leaderSlot(t, p, c, nonce, 100, true)
-	for kind, want := range map[Kind]string{BodyHash: "body hash", Oversize: "exceeds"} {
+	for kind, want := range map[Kind]string{BodyHash: "body hash", Oversize: "block body size too large"} {
 		st := testState(t, p, c, nonce, lead, testCounter)
 		b, err := Assemble(p, c, nonce, planOne(t, kind, st)[0])
 		if err != nil {

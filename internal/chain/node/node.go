@@ -124,7 +124,7 @@ func (s *nodeSource) Close() error {
 	var err error
 	s.once.Do(func() {
 		close(s.done)
-		err = s.conn.Close()
+		err = s.conn.Close(context.Background())
 	})
 	return err
 }
