@@ -357,3 +357,30 @@ func TestADADefaultsAreVolFirst(t *testing.T) {
 		t.Fatalf("regime drift %v, want 0", a.Drift)
 	}
 }
+
+// The closed market's price map is stable while its linearised gain,
+// impact s0 (1 + eta), is under 2 (lab/closed.ipynb; market's settle
+// properties show 2 is tight), and the float pull overshoots its target
+// once rho times the restock interval passes one. Each guard refuses its
+// terms just past the bound, naming it, and takes them just inside.
+func TestMarketsStabilityBounds(t *testing.T) {
+	for _, c := range []struct {
+		name, ada, bound string
+		ok               bool
+	}{
+		{"gain inside", "{impact: 0.9995, supply: {s0: 1, eta: 1}}", "", true},
+		{"gain at 2", "{impact: 1, supply: {s0: 1, eta: 1}}", "impact × s0 × (1 + eta)", false},
+		{"gain past 2", "{impact: 1.0005, supply: {s0: 1, eta: 1}}", "impact × s0 × (1 + eta)", false},
+		{"pull inside", "{supply: {rho: 60, every: 60}}", "", true},
+		{"pull past one", "{supply: {rho: 60.06, every: 60}}", "rho × every", false},
+		{"pull past one hourly", "{supply: {rho: 1.001, every: 3600}}", "rho × every", false},
+	} {
+		_, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: " + c.ada + "\n"))
+		if c.ok && err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if !c.ok && (err == nil || !strings.Contains(err.Error(), c.bound)) {
+			t.Errorf("%s: err %v, want one naming %q", c.name, err, c.bound)
+		}
+	}
+}

@@ -191,9 +191,8 @@ func TestSettleWhereDemandMeetsSupply(t *testing.T) { rapid.Check(t, restsWhereD
 
 // Past a gain of 2 the closed market does not settle: heard step by step,
 // a displacement of under 1e-4 flips sign and grows each step, by about
-// |1 - a|, until it is a hundred times its start within 300 steps. Nothing
-// in the profile's validation stops such terms; this property is the
-// guard that the stability bound is where the doc comment puts it.
+// |1 - a|, until it is a hundred times its start within 300 steps: the
+// bound the profile's validation refuses such terms at is tight.
 func unsettledPastGainTwo(t *rapid.T) {
 	c := drawClosed(t, 2.1, 4)
 	u0 := drawGap(t) / 10

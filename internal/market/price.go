@@ -140,7 +140,8 @@ type Move struct {
 // displaced price returns to it at r = impact n (q_fiat - q_forced +
 // eta s0) per hour, n steps an hour, the q the fiat-sized flows per wallet
 // a step in depths. The map is
-// stable while impact (q_fiat - q_forced + eta s0) is under two. eta reads
+// stable while impact (q_fiat - q_forced + eta s0) is under two, and a
+// profile is refused at load when impact s0 (1 + eta) is not. eta reads
 // the fundamental, so the resting price follows a share eta/(1+eta) of
 // the news. lab/closed.ipynb derives each of these, and
 // lab/market/closed.py is the same rule as a mean field.

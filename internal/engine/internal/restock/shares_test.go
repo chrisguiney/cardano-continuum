@@ -58,7 +58,7 @@ func TestSharesConserve(t *testing.T) { rapid.Check(t, sharesConserve) }
 func FuzzSharesConserve(f *testing.F) { f.Fuzz(rapid.MakeFuzz(sharesConserve)) }
 
 // drawFloat is a float and its target in lovelace, 0 to 1e14 (100
-// million ADA, past the default's 50,000 ADA floats), and the pull rho an
+// million ADA, past the default's 200,000 ADA floats), and the pull rho an
 // hour over a round of hours, drawn as their product rho hours in
 // [lo, hi]: the default is 8 an hour over a minute, 2/15.
 func drawFloat(t *rapid.T, lo, hi float64) (held, target, rho, hours float64) {
@@ -89,8 +89,8 @@ func TestPullMovesTowardTarget(t *testing.T) { rapid.Check(t, pullMovesTowardTar
 
 // Past rho hours of 2 the pull no longer brings a float in: it overshoots
 // the target by more than the gap it closed, so the gap grows each round.
-// Between 1 and 2 it crosses the target and still shrinks. Nothing in the
-// profile's validation bounds rho times every; this is where the bound is.
+// Between 1 and 2 it crosses the target and still shrinks. Profile
+// validation refuses rho times every past 1, before the overshoot starts.
 func pullOvershootsPastTwo(t *rapid.T) {
 	held, target, rho, hours := drawFloat(t, 2.001, 10)
 	if math.Abs(held-target) < 1 {

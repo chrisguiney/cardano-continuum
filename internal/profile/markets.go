@@ -540,6 +540,9 @@ func (m Markets) validate() error {
 	if m.ADA.Supply.Every < m.Step {
 		return fieldErr("markets.ada.supply.every", "must be at least step (%s), got %s", ff(m.Step), ff(m.ADA.Supply.Every))
 	}
+	if err := m.ADA.stable(); err != nil {
+		return err
+	}
 	if !(m.Extra >= 0 && m.Extra < 1) {
 		return fieldErr("markets.extra", "must be in [0, 1), got %s", ff(m.Extra))
 	}
@@ -559,6 +562,27 @@ func (m Markets) validate() error {
 		return err
 	}
 	return validateExchanges(m.Exchanges, m.Currencies)
+}
+
+// stable refuses a filled ADA path whose price rule or float pull does
+// not settle. A displaced price heard step by step is multiplied each step
+// by 1 - a, where a = impact (q_fiat - q_forced + eta s0) and the q are
+// the fiat-sized flows per wallet a step in depths. The profile does not
+// know the flows, so the gain checked is a market resting at the start on
+// fiat-sized buying alone, q_fiat = s0: a = impact s0 (1 + eta). Past 2
+// the gap flips sign and grows (lab/closed.ipynb). A restock moves a float
+// rho times the interval of the way to its target, so past one it
+// overshoots.
+func (a ADAPath) stable() error {
+	impact, _ := a.Feedback()
+	s0, eta, rho := a.Supply.Terms()
+	if gain := impact * s0 * (1 + eta); gain >= 2 {
+		return fieldErr("markets.ada", "linearised gain impact × s0 × (1 + eta) must be under 2, got %s (impact %s, supply.s0 %s, supply.eta %s)", ff(gain), ff(impact), ff(s0), ff(eta))
+	}
+	if pull := rho * a.Supply.Every / 3600; pull > 1 {
+		return fieldErr("markets.ada.supply", "rho × every (hours) must be at most 1, got %s (rho %s per hour, every %s s)", ff(pull), ff(rho), ff(a.Supply.Every))
+	}
+	return nil
 }
 
 // validate checks a filled panic section against the step.
