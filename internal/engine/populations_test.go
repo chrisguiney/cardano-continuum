@@ -443,8 +443,11 @@ func TestMarketsRestockHoldsTheFloats(t *testing.T) {
 	if len(restocks) < 10 || confirmed < len(restocks)-2 {
 		t.Fatalf("%d restocks, %d confirmed: want one a minute, settled", len(restocks), confirmed)
 	}
+	// The float the restock pulls toward its target counts the change of
+	// the exchange's unfinished payments: its spendable balance dips
+	// while a payout or a return to the source is in flight.
 	for i, x := range cfg.Markets.Exchanges {
-		held := e.pay.Spendable(uint64(e.co.Market.Venue(i)))
+		held := faucetLedger{Pay: e.pay}.Held(e.co.Market.Venue(i))
 		if held < x.Float/2 || held > x.Float*3/2 {
 			t.Fatalf("exchange %s holds %d, want within half of its %d target", x.Name, held, x.Float)
 		}
