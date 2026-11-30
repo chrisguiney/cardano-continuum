@@ -287,6 +287,61 @@ def test_market_counts_floats_dry_decisions_and_refused_tranches():
     assert c["wallet_depth"] == 40
 
 
+def test_market_counts_the_agendas_traded_volume_by_step():
+    """The ADA the agendas' own trades filled, by the step they were
+    submitted in (the step a Price record's buy and sell count them in),
+    and how many: a buy gross of its withdrawal fee, as the price's volume
+    counts it. A household's tranche into a wallet that decided a buy at
+    the same time, a forced sale and a sell-out made no agenda choice and
+    are left out."""
+    import market_run
+
+    def rec(kind, at, actor, body):
+        return {"kind": kind, "at": at, "actor": actor, "body": body}
+
+    recs = [
+        rec("IntentChosen", 12_000, 5, {"intent": {"kind": "sell_ada"}}),
+        rec("Submitted", 12_000, 5, {"intent": 1}),
+        rec("IntentChosen", 25_000, 6, {"intent": {"kind": "buy_ada"}}),
+        rec("Submitted", 25_000, 201, {"intent": 2}),
+        rec("Submitted", 25_000, 201, {"intent": 3}),
+        rec("Invested", 25_000, 6, {"intent": 3}),
+        rec("Submitted", 31_000, 8, {"intent": 4}),
+        rec("IntentChosen", 32_000, 9, {"intent": {"kind": "buy_ada"}}),
+        rec("Submitted", 32_000, 202, {"intent": 5}),
+        rec("Traded", 72_000, 5, {"intent": 1, "side": "sell", "exchange": "north", "lovelace": 3_000_000}),
+        rec("Traded", 85_000, 6, {"intent": 2, "side": "buy", "exchange": "north", "lovelace": 2_000_000, "fee": 500_000}),
+        rec("Traded", 85_000, 6, {"intent": 3, "side": "buy", "exchange": "north", "lovelace": 9_000_000, "fee": 500_000}),
+        rec("Traded", 91_000, 8, {"intent": 4, "side": "sell", "exchange": "north", "lovelace": 5_000_000}),
+        rec("Traded", 92_000, 9, {"intent": 5, "side": "buy", "exchange": "north", "lovelace": 1_000_000}),
+    ]
+    c = market_run.count(recs, [{"name": "north", "float": 50_000_000_000}], wallet_depth=40)
+    assert c["chosen_volume"][:4] == [0.0, 3.0, 2.5, 1.0]
+    assert c["chosen_trades"][:4] == [0, 1, 1, 1]
+    assert len(c["chosen_volume"]) == len(c["chosen_trades"]) == int(market_run.RUN_HOURS * 360)
+
+
+def test_price_targets_score_vol_corr_on_the_agendas_trades():
+    """vol_corr reads the agendas' trade count when the summary has it
+    (the population the excitation drives, at the size of trade a day of
+    real volume averages out), paired as the price's volume is, step k's
+    flow with the return into step k + 1; vol_corr_ada keeps the agendas'
+    traded ADA and vol_corr_all the whole filled volume."""
+    rng = np.random.default_rng(21)
+    n = 3000
+    r = rng.normal(0, 0.04, n)
+    m = moves_of(r, np.zeros(n), np.zeros(n))
+    m[:, 2] = np.exp(rng.normal(8, 1, n))
+    chosen = np.zeros(n + 1)
+    chosen[:n] = np.exp(3 + 20 * np.abs(r))
+    trades = np.zeros(n + 1, dtype=int)
+    trades[:n] = 1 + np.round(10 * np.abs(r) / 0.04)
+    chosen[:n] *= np.exp(rng.normal(0, 3, n))
+    out = engine.price_targets(m, 1.0, chosen=(chosen, trades))
+    assert out["vol_corr"] > 0.6 and out["vol_corr_ada"] < 0.5 and abs(out["vol_corr_all"]) < 0.06
+    assert engine.price_targets(m, 1.0)["vol_corr"] == pytest.approx(out["vol_corr_all"], rel=1e-12)
+
+
 def test_market_counts_idle_wakes_as_the_decisions_they_replace():
     import market_run
 

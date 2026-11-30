@@ -15,7 +15,9 @@ each wake of an IdleWakes run), the ADA each exchange paid out less what
 it took in (Traded), household tranches made or refused (Invested,
 Skipped), and the supply source's restocks (Restocked): how many, the ADA
 paid in and returned, and each float a round found, as a share of its
-exchange's target; and Odean's counts by agenda (realised gains, paper
+exchange's target; the ADA the agendas' own trades filled and how many,
+by the step they were submitted in (chosen_volume, chosen_trades); and
+Odean's counts by agenda (realised gains, paper
 gains, realised losses, paper losses: count_odean). A log may be gzipped.
 
 collect turns each seed's summary, and its shocked twin's when present,
@@ -42,7 +44,7 @@ from price_run import summarise as price_summary
 LOVELACE_PER_ADA = 1_000_000
 DRY_WHY = "no exchange with free ADA"
 SMALL_WHY = "tranche below the minimum trade"
-KINDS = {"IntentChosen", "IdleWakes", "Traded", "Invested", "Skipped", "Restocked"}
+KINDS = {"IntentChosen", "IdleWakes", "Traded", "Invested", "Skipped", "Restocked", "Submitted"}
 # The supply source's actor: the faucet's wallet (internal/keys FaucetID).
 SOURCE = 0x7FFFFFFF
 # The shock the shocked twins carry: ADA halved at the first run hour.
@@ -50,6 +52,8 @@ SHOCK_SECONDS = 3600
 RUN_HOURS = 4.0
 # Five run minutes: a month of the profile, and fine enough to see when venues go dry.
 BIN_MS = 300_000
+# The default markets step (price_run.STEP_SECONDS) in ms.
+STEP_MS = 10_000
 # The agenda behind a decision, from its idle score's reason
 # (internal/agenda hodl.go, profit.go).
 AGENDA_BY_IDLE = {"holder waits": "hodl", "profit seeker waits": "profit"}
@@ -140,6 +144,44 @@ class Odean:
         return out
 
 
+class Chosen:
+    """The agendas' own trades' filled ADA and count per step, by the step
+    each was submitted in: a Traded whose wallet decided that side
+    (IntentChosen) at the time its intent was submitted. A household's
+    tranche (Invested), a forced sale and a sell-out made no agenda choice.
+    A buy counts gross of its withdrawal fee, as the price's volume does
+    (internal/engine/internal/cohort Price.Fill)."""
+
+    def __init__(self, steps: int):
+        self.decided: set[tuple[int, int, str]] = set()
+        self.at: dict[int, int] = {}
+        self.household: set[int] = set()
+        self.volume, self.trades = [0.0] * steps, [0] * steps
+
+    def decision(self, actor: int, at: int, d: dict) -> None:
+        kind = d["intent"]["kind"]
+        if kind in ("buy_ada", "sell_ada"):
+            self.decided.add((actor, at, kind[:-4]))
+
+    def submitted(self, at: int, b: dict) -> None:
+        if "intent" in b:
+            self.at.setdefault(b["intent"], at)
+
+    def invested(self, b: dict) -> None:
+        if "intent" in b:
+            self.household.add(b["intent"])
+
+    def traded(self, actor: int, b: dict) -> None:
+        intent = b.get("intent")
+        at = self.at.get(intent)
+        if at is None or intent in self.household or (actor, at, b["side"]) not in self.decided:
+            return
+        k = min(at // STEP_MS, len(self.volume) - 1)
+        ada = b["lovelace"] + (b.get("fee", 0) if b["side"] == "buy" else 0)
+        self.volume[k] += ada / LOVELACE_PER_ADA
+        self.trades[k] += 1
+
+
 def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
     """Counts of a run's trading records (pure: records in, counts out).
 
@@ -156,6 +198,7 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
     target = max(each.values()) * LOVELACE_PER_ADA
     stock = {"count": 0, "in": 0.0, "out": 0.0, "floats": [], "target": target}
     od = Odean()
+    chosen = Chosen(int(RUN_HOURS * 3_600_000 // STEP_MS))
 
     def decided(at, dry):
         i = min(int(at // BIN_MS), bins - 1)
@@ -168,10 +211,14 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
         kind, b, i = r["kind"], r["body"], min(int(r["at"] // BIN_MS), bins - 1)
         if kind == "IntentChosen":
             od.decision(r.get("actor", 0), b)
+            chosen.decision(r.get("actor", 0), r["at"], b)
         elif kind == "IdleWakes":
             od.idle(r.get("actor", 0), b)
         elif kind == "Traded":
             od.traded(r.get("actor", 0), b)
+            chosen.traded(r.get("actor", 0), b)
+        elif kind == "Submitted":
+            chosen.submitted(r["at"], b)
         if kind == "IntentChosen" and "position" in b:
             decided(r["at"], bool(b["position"].get("dry")))
         elif kind == "IdleWakes":
@@ -183,6 +230,7 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
             drained[i] = sum(min(max(0.0, d), each[x]) for x, d in net.items())
         elif kind == "Invested":
             c["invested"] += 1
+            chosen.invested(b)
         elif kind == "Skipped" and b.get("kind") == "invest":
             c["invest_dry"] += DRY_WHY in b.get("why", "")
             c["invest_small"] += SMALL_WHY in b.get("why", "")
@@ -191,6 +239,7 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
     for i in range(bins):
         drained[i] = drained[i] if drained[i] is not None else (drained[i - 1] if i else 0.0)
     c["odean"], c["odean_decided"] = od.by_agenda(od.settled), od.by_agenda(od.decided)
+    c["chosen_volume"], c["chosen_trades"] = [round(v, 6) for v in chosen.volume], chosen.trades
     c.update({"bin_ms": BIN_MS, "seen": seen, "dry_seen": dry_seen, "drained_by_bin": drained, "net_out": net,
               "floats": sum(each.values()), "float_each": max(each.values()), "wallet_depth": wallet_depth})
     if stock["count"]:
@@ -234,7 +283,9 @@ def row(seed: int, base: dict, shocked: dict | None) -> dict:
     moves = base["price"]["moves"]
     start = base["price"]["quotes"][0][1]
     out = {"seed": seed}
-    out.update(engine.price_targets(moves, start))
+    m = base["market"]
+    chosen = (m["chosen_volume"], m["chosen_trades"]) if "chosen_volume" in m else None
+    out.update(engine.price_targets(moves, start, chosen=chosen))
     out.update(engine.flow_targets(moves, base["market"], RUN_HOURS))
     out.update(engine.wanted_targets(moves, base["market"]))
     out.update(engine.selling_targets(moves, base["market"], start))

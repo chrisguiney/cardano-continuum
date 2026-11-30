@@ -86,14 +86,35 @@ def recovery(base, shocked, shock_step: int, step: float, hours: float | None = 
     return {"half_life": half, "flow_share": share, "gap0": float(gap0), "gap_end": float(gap[-1])}
 
 
-def price_targets(moves, start: float, lo: float = 0.25, hi: float = 4.0) -> dict[str, float]:
+def price_targets(moves, start: float, lo: float = 0.25, hi: float = 4.0, chosen=None) -> dict[str, float]:
     """The run's moments on step returns and volume, beside the
     finding-1 and finding-2 numbers: impact's variance share, the
     returns' kurtosis and memory at the write-up's lags, the price's range
-    and whether it stayed within lo..hi times the start."""
+    and whether it stayed within lo..hi times the start.
+
+    chosen, when given, is the agendas' own traded ADA and trade count per
+    step (market_run.Chosen), and vol_corr reads the count. Real ADA's
+    daily volume sums millions of trades, so its log follows how many
+    trade and their sizes average out; the lab's model trades budget-sized
+    amounts. The engine's whole filled volume is two thirds households'
+    fiat tranches and a quarter forced sales and sell-outs, a few lumps a
+    step that no move draws (m1, 200 wallets), and even the agendas' ADA
+    is mostly the step's largest trade: about 20 trades a step, sizes from
+    a few ADA to tens of thousands, the log of their mean size varying
+    half as much again as the log of their count. The count is the like
+    for like measure at that population. vol_corr_ada keeps the agendas'
+    ADA and vol_corr_all the whole filled volume."""
     r, vol, imp = step_returns(moves)
-    ada = np.asarray(moves, dtype=float)[:, ADA]
+    m = np.asarray(moves, dtype=float)
+    ada = m[:, ADA]
     out = mo.moments(r, vol)
+    out["vol_corr_all"] = out["vol_corr"]
+    if chosen is not None:
+        k = (m[1:][np.diff(m[:, STEP]) == 1][:, STEP] - 1).astype(int)
+        v_c, n_c = (np.asarray(x, dtype=float) for x in chosen)
+        inside = k < len(v_c)
+        out["vol_corr"] = mo.vol_corr(r[inside], n_c[k[inside]])
+        out["vol_corr_ada"] = mo.vol_corr(r[inside], v_c[k[inside]])
     out.update({
         "hill": mo.hill(r),
         "kurtosis": mo.kurtosis(r),
