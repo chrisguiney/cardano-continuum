@@ -31,3 +31,6 @@ __pycache__/
 
 # Jupyter notebook checkpoints.
 .ipynb_checkpoints/
+
+# rapid failure files; replay one with the -rapid.seed its test prints.
+testdata/rapid/
