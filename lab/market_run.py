@@ -15,7 +15,8 @@ each wake of an IdleWakes run), the ADA each exchange paid out less what
 it took in (Traded), household tranches made or refused (Invested,
 Skipped), and the supply source's restocks (Restocked): how many, the ADA
 paid in and returned, and each float a round found, as a share of its
-exchange's target. A log may be gzipped.
+exchange's target; and Odean's counts by agenda (realised gains, paper
+gains, realised losses, paper losses: count_odean). A log may be gzipped.
 
 collect turns each seed's summary, and its shocked twin's when present,
 into the moments and targets of lab/market/engine.py: one row per seed,
@@ -49,18 +50,94 @@ SHOCK_SECONDS = 3600
 RUN_HOURS = 4.0
 # Five run minutes: a month of the profile, and fine enough to see when venues go dry.
 BIN_MS = 300_000
+# The agenda behind a decision, from its idle score's reason
+# (internal/agenda hodl.go, profit.go).
+AGENDA_BY_IDLE = {"holder waits": "hodl", "profit seeker waits": "profit"}
+# An idle wake's mark flags (internal/engine/internal/wire MarkGain, MarkLoss).
+MARK_GAIN, MARK_LOSS = 4, 8
+RG, PG, RL, PL = range(4)
 
 
 def idle_wakes(b: dict):
     """(at, dry) of each wake of an IdleWakes body that read a market
     position: the IntentChosen records the run stands for. A mark is '-'
-    for no position, else '0' plus 1 when dry and 2 when under water."""
+    for no position, else '0' plus 1 when dry, 2 when under water, 4 above
+    its basis and 8 below it."""
     at, marks, gaps = b["from"], b.get("marks", ""), b.get("gaps", [])
     for i, m in enumerate(marks):
         if i:
             at += gaps[i - 1]
         if m != "-":
             yield at, bool((ord(m) - ord("0")) & 1)
+
+
+def agenda_of(decision: dict) -> str | None:
+    """The agenda a decision's scores came from, by its idle score."""
+    for sc in decision.get("scores") or ():
+        if sc.get("kind") == "idle":
+            return AGENDA_BY_IDLE.get(sc.get("why"))
+    return None
+
+
+class Odean:
+    """Odean's (1998) counts per actor, folded into agendas at the end
+    because a wallet's agenda shows only on its decisions. A realised gain
+    or loss is a settled sale (Traded) above or below its basis; a paper
+    one is a wake that read a position and did not sell: an IntentChosen
+    of another kind, or an idle wake by its mark's sign. With one asset a
+    wallet holds either ADA or nothing, so Odean's "the positions held on a
+    day with a sale" becomes every wake at which the wallet could have
+    sold, as lab/market/selling.py counts them. decided counts the sell
+    decisions as the realised ones, refused or not, as the lab does."""
+
+    def __init__(self):
+        self.agenda: dict[int, str] = {}
+        self.settled: dict[int, list[int]] = {}
+        self.decided: dict[int, list[int]] = {}
+
+    def _add(self, which: dict, actor: int, j: int) -> None:
+        which.setdefault(actor, [0, 0, 0, 0])[j] += 1
+
+    def _paper(self, actor: int, gain: float) -> None:
+        if gain:
+            j = PG if gain > 0 else PL
+            self._add(self.settled, actor, j)
+            self._add(self.decided, actor, j)
+
+    def decision(self, actor: int, d: dict) -> None:
+        if (a := agenda_of(d)) is not None:
+            self.agenda[actor] = a
+        pos = d.get("position")
+        if pos is None:
+            return
+        gain = pos.get("gain", 0.0)
+        if d["intent"]["kind"] != "sell_ada":
+            self._paper(actor, gain)
+        elif gain:
+            self._add(self.decided, actor, RG if gain > 0 else RL)
+
+    def idle(self, actor: int, b: dict) -> None:
+        if (a := agenda_of(b.get("last", {}))) is not None:
+            self.agenda[actor] = a
+        for m in b.get("marks", ""):
+            if m != "-":
+                f = ord(m) - ord("0")
+                self._paper(actor, 1.0 if f & MARK_GAIN else -1.0 if f & MARK_LOSS else 0.0)
+
+    def traded(self, actor: int, b: dict) -> None:
+        if b["side"] == "sell" and b.get("gain", 0.0):
+            self._add(self.settled, actor, RG if b["gain"] > 0 else RL)
+
+    def by_agenda(self, which: dict) -> dict[str, list[int]]:
+        out: dict[str, list[int]] = {}
+        for actor, c in which.items():
+            a = self.agenda.get(actor)
+            if a is None:
+                continue
+            tot = out.setdefault(a, [0, 0, 0, 0])
+            for j in range(4):
+                tot[j] += c[j]
+        return out
 
 
 def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
@@ -78,6 +155,8 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
     seen, dry_seen, drained = [0] * bins, [0] * bins, [None] * bins
     target = max(each.values()) * LOVELACE_PER_ADA
     stock = {"count": 0, "in": 0.0, "out": 0.0, "floats": [], "target": target}
+    od = Odean()
+
     def decided(at, dry):
         i = min(int(at // BIN_MS), bins - 1)
         c["decisions"] += 1
@@ -87,6 +166,12 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
 
     for r in recs:
         kind, b, i = r["kind"], r["body"], min(int(r["at"] // BIN_MS), bins - 1)
+        if kind == "IntentChosen":
+            od.decision(r.get("actor", 0), b)
+        elif kind == "IdleWakes":
+            od.idle(r.get("actor", 0), b)
+        elif kind == "Traded":
+            od.traded(r.get("actor", 0), b)
         if kind == "IntentChosen" and "position" in b:
             decided(r["at"], bool(b["position"].get("dry")))
         elif kind == "IdleWakes":
@@ -105,6 +190,7 @@ def count(recs, exchanges: list[dict], wallet_depth: float) -> dict:
             restocked(stock, r["at"], b)
     for i in range(bins):
         drained[i] = drained[i] if drained[i] is not None else (drained[i - 1] if i else 0.0)
+    c["odean"], c["odean_decided"] = od.by_agenda(od.settled), od.by_agenda(od.decided)
     c.update({"bin_ms": BIN_MS, "seen": seen, "dry_seen": dry_seen, "drained_by_bin": drained, "net_out": net,
               "floats": sum(each.values()), "float_each": max(each.values()), "wallet_depth": wallet_depth})
     if stock["count"]:
@@ -151,6 +237,7 @@ def row(seed: int, base: dict, shocked: dict | None) -> dict:
     out.update(engine.price_targets(moves, start))
     out.update(engine.flow_targets(moves, base["market"], RUN_HOURS))
     out.update(engine.wanted_targets(moves, base["market"]))
+    out.update(engine.selling_targets(moves, base["market"], start))
     if shocked is not None:
         rec = engine.recovery(moves, shocked["price"]["moves"], SHOCK_SECONDS // base["price"]["step_seconds"],
                               base["price"]["step_seconds"])

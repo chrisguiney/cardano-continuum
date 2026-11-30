@@ -310,6 +310,63 @@ def test_market_counts_idle_wakes_as_the_decisions_they_replace():
     assert got["decisions"] == 4 and got["decisions_dry"] == 2 and got["seen"][:2] == [2, 0]
 
 
+def test_market_counts_odean_from_trades_and_the_wakes_that_held():
+    """Odean's counts by agenda: a realised gain or loss is a settled sale
+    (Traded) above or below its basis; a paper one is a wake that read a
+    position and did not sell, an IntentChosen of any other kind or an
+    idle wake, whose mark carries the gain's sign (4 above, 8 below). The
+    agenda is read off the decisions' idle score. The decided variant
+    counts the agenda's sell decisions as the realised ones instead."""
+    import market_run
+
+    def rec(kind, at, actor, body):
+        return {"kind": kind, "at": at, "actor": actor, "body": body}
+
+    trader = [{"kind": "idle", "value": 0.5, "why": "profit seeker waits"}]
+    holder = [{"kind": "idle", "value": 1, "why": "holder waits"}]
+    recs = [
+        rec("IntentChosen", 10, 7, {"intent": {"kind": "sell_ada"}, "scores": trader, "position": {"gain": 0.2}}),
+        rec("IntentChosen", 11, 7, {"intent": {"kind": "buy_ada"}, "scores": trader, "position": {"gain": -0.1}}),
+        rec("IntentChosen", 12, 7, {"intent": {"kind": "sell_ada"}, "scores": trader, "position": {"gain": -0.3}}),
+        rec("IdleWakes", 20, 7, {"count": 4, "from": 13, "to": 16, "gaps": [1, 1, 1], "marks": "4:-0",
+                                 "last": {"intent": {"kind": "idle"}, "scores": trader}}),
+        rec("IntentChosen", 30, 9, {"intent": {"kind": "send"}, "scores": holder, "position": {"gain": 0.1}}),
+        rec("Traded", 40, 7, {"side": "sell", "exchange": "north", "lovelace": 1, "gain": 0.19}),
+        rec("Traded", 41, 7, {"side": "sell", "exchange": "north", "lovelace": 1, "gain": -0.31}),
+        rec("Traded", 42, 9, {"side": "sell", "exchange": "north", "lovelace": 1, "gain": -0.05}),
+        rec("Traded", 43, 9, {"side": "buy", "exchange": "north", "lovelace": 1}),
+    ]
+    ex = [{"name": "north", "float": 50_000_000_000}]
+    c = market_run.count(recs, ex, wallet_depth=40)
+    # realised gains, paper gains, realised losses, paper losses
+    assert c["odean"] == {"profit": [1, 1, 1, 2], "hodl": [0, 1, 1, 0]}
+    assert c["odean_decided"] == {"profit": [1, 1, 1, 2], "hodl": [0, 1, 0, 0]}
+
+
+def test_odean_ratio_and_the_dip_slope_of_the_wanted_flow():
+    from market import engine
+
+    assert engine.odean([3, 7, 1, 9]) == pytest.approx((0.3, 0.1, 3.0))
+    assert math.isnan(engine.odean([0, 0, 1, 1])[2])
+    pooled = engine.odean_of({"profit": [3, 7, 1, 9], "hodl": [1, 1, 1, 1]})
+    assert pooled == pytest.approx(engine.odean([4, 8, 2, 10]))
+    # The wanted net flow per wallet leans 2 ADA a step per unit of log gap
+    # below the moving average and nothing above it: the slope is 2.
+    rng = np.random.default_rng(1)
+    lp = np.cumsum(rng.normal(0, 0.05, 400))
+    beta = -math.expm1(-10 / 7200)
+    mean = np.zeros_like(lp)
+    for k in range(1, len(lp)):
+        mean[k] = mean[k - 1] + beta * (lp[k] - mean[k - 1])
+    gap = lp - mean
+    wallets = 50
+    moves = []
+    for k in range(1, len(lp)):
+        net = 2 * max(0.0, -gap[k - 1]) * wallets
+        moves.append([k, math.exp(lp[k]), 0, 0, 0, 40 * wallets, 0, 0, 5 + net, 5, 0, 1, 0])
+    assert engine.dip_slope(moves, start=1.0, average=7200, step=10, wallet_depth=40) == pytest.approx(2.0, abs=1e-6)
+
+
 def test_market_counts_restocks_and_the_floats_they_found():
     """A Restocked body is the source's fan-out to exchanges (from the
     faucet's actor) or an exchange's return to it; its floats are shares of

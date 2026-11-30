@@ -176,3 +176,66 @@ def wanted_targets(moves, market: dict) -> dict[str, float]:
         if late:
             out["float_band"] = [float(x) for x in np.percentile(late, [2.5, 50, 97.5])]
     return out
+
+
+def odean(c) -> tuple[float, float, float]:
+    """Odean's (1998) proportions from counts (realised gains, paper gains,
+    realised losses, paper losses): PGR = RG / (RG + PG), PLR = RL / (RL +
+    PL), and PGR / PLR; nan where a share has nothing to count."""
+    rg, pg, rl, pl = (float(x) for x in c)
+    pgr = rg / (rg + pg) if rg + pg else math.nan
+    plr = rl / (rl + pl) if rl + pl else math.nan
+    ratio = pgr / plr if plr and not math.isnan(plr) and not math.isnan(pgr) else math.nan
+    return pgr, plr, ratio
+
+
+def odean_of(by_agenda: dict) -> tuple[float, float, float]:
+    """odean over every agenda's counts pooled."""
+    tot = [0, 0, 0, 0]
+    for c in by_agenda.values():
+        tot = [a + b for a, b in zip(tot, c)]
+    return odean(tot)
+
+
+def dip_slope(moves, start: float, average: float, step: float, wallet_depth: float) -> float:
+    """The population's dip slope, as lab/market/selling.dip_slope fits it:
+    each step's wanted net flow per active wallet (ADA) regressed on the
+    step's log gap below and above ADA/USD's moving average over average
+    seconds (market Price.Mean, from ln start); the coefficient on the gap
+    below. A row's flow is the step before's, so it pairs with the gap the
+    row before reached. Positive leans against a fall."""
+    m = np.asarray(moves, dtype=float)
+    beta = -math.expm1(-step / average)
+    lp = np.log(m[:, ADA])
+    mean = np.empty_like(lp)
+    level = math.log(start)
+    for k in range(len(lp)):
+        level += beta * (lp[k] - level)
+        mean[k] = level
+    ok = np.diff(m[:, STEP]) == 1
+    gap = (lp - mean)[:-1][ok]
+    later = m[1:][ok]
+    y = (later[:, WANT_BUY] - later[:, WANT_SELL]) / (later[:, DEPTH] / wallet_depth)
+    x = np.column_stack([np.ones_like(gap), np.maximum(0, -gap), np.maximum(0, gap)])
+    coef, *_ = np.linalg.lstsq(x, y, rcond=None)
+    return float(coef[1])
+
+
+def selling_targets(moves, market: dict, start: float) -> dict[str, float]:
+    """The selling rule's numbers: Odean's PGR / PLR for the traders and
+    pooled over every agenda, from settled sales and from sell decisions,
+    and the dip slope of the wanted flow. Empty for a summary without
+    Odean's counts."""
+    if "odean" not in market:
+        return {}
+    out = {}
+    for name, key in (("odean", "odean"), ("odean_decided", "odean_decided")):
+        by = market[key]
+        out[name + "_trader"] = odean(by.get("profit", [0, 0, 0, 0]))[2]
+        out[name + "_pooled"] = odean_of(by)[2]
+    out["odean_counts"] = market["odean"]
+    m = np.asarray(moves, dtype=float)
+    if m.shape[1] > EXCESS:
+        out["dip_slope"] = dip_slope(m, start, average=market.get("average", 7200.0), step=10.0,
+                                     wallet_depth=market["wallet_depth"])
+    return out
