@@ -198,3 +198,42 @@ def test_stop_steps_finds_the_last_new_low():
     d = np.array([[0.0, -0.1, -0.2, -0.3, -0.29, -0.28, -0.3, -0.27, -0.2]])
     assert selling.stop_steps(d, tol=0.05).tolist() == [3]
     assert selling.stop_steps(d, tol=0.0).tolist() == [6]
+
+
+# the Go port
+
+def _go_consts(path, names):
+    import re
+    src = open(path).read()
+    out = {}
+    for n in names:
+        m = re.search(r"^\s*" + n + r"\s*=\s*([0-9.]+)\s*$", src, re.M)
+        assert m, n + " not found in " + path
+        out[n] = float(m.group(1))
+    return out
+
+
+def test_go_port_takes_the_proposed_numbers():
+    """internal/agenda/trade.go, internal/engine/internal/intent/choose.go
+    and profiles/m1.yaml markets.panic carry Proposed()'s numbers, with
+    the hodl wallets on the same disposition curve (hodl_holds False) and
+    no panic (hodl_panics False): the engine runs the rule this model
+    measures."""
+    import os
+    import yaml
+    from helpers import LAB
+    root = os.path.dirname(LAB)
+    if not os.path.exists(os.path.join(root, "internal", "agenda", "trade.go")):
+        pytest.skip("the Go sources are not beside the lab (the lab image mounts lab/ and profiles/ only)")
+    p = selling.Proposed()
+    a = _go_consts(os.path.join(root, "internal/agenda/trade.go"),
+                   ["sellScore", "gainSlope", "lossSpan", "lossWidth", "panicScore", "patienceScale"])
+    assert (a["sellScore"], a["gainSlope"], a["lossSpan"], a["lossWidth"], a["panicScore"]) == (p.h0, p.g_up, p.d_span, p.width, p.p)
+    assert a["patienceScale"] == selling.PATIENCE_SCALE
+    c = _go_consts(os.path.join(root, "internal/engine/internal/intent/choose.go"), ["PanicShare"])
+    assert c["PanicShare"] == p.phi
+    with open(os.path.join(root, "profiles", "m1.yaml")) as f:
+        m = yaml.safe_load(f)["markets"]
+    pan, step = m["panic"], m["step"]
+    assert (pan["window"] / step, pan["span"] / step, pan["floor"], pan["refractory"] / step, pan["k_min"], pan["k_scale"]) == \
+        (p.window, p.sigma_span, p.sigma_floor, p.refractory, p.k_min, p.k_scale)

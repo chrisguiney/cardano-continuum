@@ -1,6 +1,11 @@
 """The wallets' selling rule, today's and a proposed one, in a small
 vectorised agent-based model on the news/noise walk.
 
+The engine now runs the proposed rule, with hodl wallets on the same
+disposition curve (hodl_holds False) and no hodl panic
+(tests/test_selling.py test_go_port_takes_the_proposed_numbers); "today"
+below is the rule it replaced, kept as the comparison.
+
 Today (internal/agenda/trade.go `sell`, :104) a non-hodl wallet under water
 past LossGain scores a sale
 
