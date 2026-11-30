@@ -147,6 +147,17 @@ type Move struct {
 type Price struct {
 	// c is the exogenous walk.
 	c *curve
+	// t is the price rule's terms.
+	t terms
+	// keep is how many past steps recent holds at most.
+	keep int
+	// s is the state.
+	s State
+}
+
+// terms are the numbers of the price rule (Price) a run's markets section
+// sets.
+type terms struct {
 	// impact is the log move one depth of saturated excess demand makes.
 	impact float64
 	// kappa is the pull to the fundamental per hour.
@@ -164,10 +175,6 @@ type Price struct {
 	// beta is the moving average's weight on a step's log price:
 	// 1 - exp(-dt/average).
 	beta float64
-	// keep is how many past steps recent holds at most.
-	keep int
-	// s is the state.
-	s State
 }
 
 func newPrice(c *curve) *Price {
@@ -176,16 +183,18 @@ func newPrice(c *curve) *Price {
 	s0, eta, _ := a.Supply.Terms()
 	window := max(c.m.Births.Window, c.m.Deaths.Window)
 	return &Price{
-		c:           c,
-		impact:      impact,
-		kappa:       kappa,
-		walletDepth: a.WalletDepth,
-		s0:          s0,
-		eta:         eta,
-		gamma:       -math.Expm1(-c.m.Step / *a.Smooth),
-		beta:        -math.Expm1(-c.m.Step / a.Average),
-		keep:        int(math.Ceil(window/c.m.Step)) + 1,
-		s:           State{Log: math.Log(a.Start), Mean: math.Log(a.Start)},
+		c: c,
+		t: terms{
+			impact:      impact,
+			kappa:       kappa,
+			walletDepth: a.WalletDepth,
+			s0:          s0,
+			eta:         eta,
+			gamma:       -math.Expm1(-c.m.Step / *a.Smooth),
+			beta:        -math.Expm1(-c.m.Step / a.Average),
+		},
+		keep: int(math.Ceil(window/c.m.Step)) + 1,
+		s:    State{Log: math.Log(a.Start), Mean: math.Log(a.Start)},
 	}
 }
 
@@ -234,13 +243,13 @@ func (p *Price) Advance(t sched.Time, wallets int) []Move {
 func (p *Price) next(wallets int) (Move, bool) {
 	s := &p.s
 	k := s.Step
-	depth := p.walletDepth * float64(max(wallets, 1))
+	depth := p.t.walletDepth * float64(max(wallets, 1))
 	gap := s.Log - p.c.point(k).fund
-	supply := p.s0 * p.walletDepth * float64(wallets) * math.Exp(p.eta*gap)
-	net := s.Net + p.gamma*((s.WantBuy-s.WantSell)/depth-s.Net)
+	supply := p.t.s0 * p.t.walletDepth * float64(wallets) * math.Exp(p.t.eta*gap)
+	net := s.Net + p.t.gamma*((s.WantBuy-s.WantSell)/depth-s.Net)
 	excess := net - supply/depth
-	pull := -p.kappa * gap * p.c.dt
-	impact := p.impact * math.Tanh(excess)
+	pull := -p.t.kappa * gap * p.c.dt
+	impact := p.t.impact * math.Tanh(excess)
 	walk := p.c.point(k+1).ada - p.c.point(k).ada
 	next := s.Log + walk + pull + impact
 	m := Move{
@@ -256,7 +265,7 @@ func (p *Price) next(wallets int) (Move, bool) {
 	}
 	s.Step, s.Log, s.Net, s.Supplied = k+1, next, net, s.Supplied+supply
 	s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced = 0, 0, 0, 0, 0
-	s.Mean += p.beta * (next - s.Mean)
+	s.Mean += p.t.beta * (next - s.Mean)
 	return m, moved
 }
 
