@@ -1,6 +1,7 @@
 # The lab image: the mithril2pq notebook image (JupyterLab, DuckDB, pandas,
-# pyarrow, matplotlib) plus scipy for the fits and pytest for lab/tests, with
-# this directory at /work/lab. Build from the repository root:
+# pyarrow, matplotlib) plus scipy for the fits, sympy for derive/ and pytest
+# for lab/tests, with this directory at /work/lab. Build from the repository
+# root:
 #   docker build -f lab/Dockerfile -t continuum-lab:local .
 ARG BASE=mithril2pq-notebook:local
 FROM ${BASE}

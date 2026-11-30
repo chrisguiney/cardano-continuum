@@ -135,6 +135,18 @@ half-life, and the scorecard J6 and J7 against (iv) alone, the engine and
 GARCH; it ends with the decisions and a port plan. No engine runs;
 `make lab-test` runs it top to bottom.
 
+## Derivations
+
+[`derive/`](derive/__init__.py) derives the formulas the price, market,
+noise, closed, selling, depth and Hawkes notebooks state, one SymPy
+function per formula and one module per notebook. Each returns the steps
+in words and symbols, the result and what it needs to hold; a notebook's
+"Derivation (checked by SymPy)" cells render them with the result boxed.
+`tests/test_derivations.py` asserts each result equals the notebook's
+formula and that the numeric code (`market/`, `price_lib.py`) computes the
+same expression at random parameters, so code that drifts from the math
+fails. SymPy is in `requirements.txt`; `market/` does not import it.
+
 The [guide notebook](guide.ipynb) explains the ideas behind all of this with
 sliders, the real preview and preprod fits side by side, and a placeholder for
 mainnet that fills in when `profiles/mainnet.yaml` exists. `make lab-test`
