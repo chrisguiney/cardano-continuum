@@ -171,19 +171,14 @@ func (c *Cohort) Save() ([]wire.ActorRec, []wire.BirthRec) {
 		for i, p := range st.Paid {
 			paid[i] = uint64(p)
 		}
-		var (
-			currency, venue string
-			basis           float64
-			units           uint64
-		)
+		var h wire.Holding
 		if tr := st.Trader; tr != nil {
-			currency, venue, basis, units = c.Market.Code(tr.Primary), venueName(c.Market.path.Params(), tr.Venue), tr.Basis, tr.Units
+			h = wire.Holding{Currency: c.Market.Code(tr.Primary), Venue: venueName(c.Market.path.Params(), tr.Venue), Basis: tr.Basis, Units: tr.Units}
 		}
 		actors = append(actors, wire.ActorRec{
 			ID: uint64(id), Profile: a.Profile, State: string(a.State), Born: a.Born, Changed: a.Changed,
 			Frustration: a.Frustration, Competence: a.Competence, HazardAt: st.HazardAt, HazardTo: string(st.HazardTo), ActAt: st.ActAt, Draws: st.Draws, Booting: st.Booting,
-			Owed: st.Owed, Paid: paid, FollowUp: st.FollowUp, Waits: st.Waits, Currency: currency,
-			Basis: basis, Units: units, Venue: venue,
+			Owed: st.Owed, Paid: paid, FollowUp: st.FollowUp, Waits: st.Waits, Holding: h,
 		})
 	}
 	var births []wire.BirthRec

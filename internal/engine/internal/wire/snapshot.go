@@ -36,6 +36,13 @@ type ActorRec struct {
 	FollowUp bool `json:"follow_up,omitzero"`
 	// Waits is the blocks the pending follow-up has waited.
 	Waits uint8 `json:"waits,omitzero"`
+	// Holding is a market wallet's place in the market.
+	Holding
+}
+
+// Holding is a market wallet's part of its ActorRec, empty for any other
+// actor or a run without a market.
+type Holding struct {
 	// Currency is a wallet's primary currency when the run has a market.
 	Currency string `json:"currency,omitempty"`
 	// Basis, Units and Venue are a market wallet's cost basis, the
