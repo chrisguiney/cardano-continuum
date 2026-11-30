@@ -281,7 +281,8 @@ population flags as `run`, and refuses a log recorded under different ones.
 `http://127.0.0.1:8088`. The store names the genesis actors, their roles and
 profiles, and the humans who own them; a fake run writes it when it starts
 and every 20000 inputs, so a run still going or stopped part way can be
-served too.
+served too. `--system-start` (RFC 3339) gives a live network's log its wall
+time on the Overview; a fake run's simulated clock has none.
 
 ## Adversaries
 

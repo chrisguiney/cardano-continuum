@@ -95,7 +95,7 @@ func TestControlQueueIsIdempotent(t *testing.T) {
 func TestFeedLogNumbersRecords(t *testing.T) {
 	t.Parallel()
 	mem := &eventlog.MemLog{}
-	s, err := newLiveServer(context.Background(), mem, nil, testSlots(t), 0, nil, poolView{}, nil)
+	s, err := newLiveServer(context.Background(), mem, nil, testSlots(t), time.Time{}, 0, nil, poolView{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

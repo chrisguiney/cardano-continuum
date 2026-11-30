@@ -568,7 +568,7 @@ func liveServe(ctx context.Context, d *engine.Deps, db *store.DB, cfg engine.Con
 	if err := checkServe(lf); err != nil {
 		return nil, nil, err
 	}
-	s, err := newLiveServer(ctx, d.Log, db, cfg.Slots, cfg.GovLifetime, d.Findings, lt.poolView(cfg.K), cur)
+	s, err := newLiveServer(ctx, d.Log, db, cfg.Slots, cfg.Build.SystemStart, cfg.GovLifetime, d.Findings, lt.poolView(cfg.K), cur)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1,4 +1,4 @@
-import { ada, count, short, simTime } from "../lib/format";
+import { ada, count, short, simTime, wallTime } from "../lib/format";
 import { forkLine, versionText } from "../lib/governance";
 import { usePoll } from "../lib/hooks";
 import type { Snapshot } from "../lib/types";
@@ -52,6 +52,16 @@ function Breakdown({ title, items }: { title: string; items: Record<string, numb
   );
 }
 
+/** EpochClock is the run's simulated time with, when known, the real time it corresponds to beneath it. */
+export function EpochClock({ simMs, wallMs }: { simMs: number; wallMs?: number }) {
+  return (
+    <>
+      <span className="block">sim time {simTime(simMs)}</span>
+      {wallMs !== undefined && <span className="block">wall {wallTime(wallMs)}</span>}
+    </>
+  );
+}
+
 export function Overview() {
   const { data: s, error } = usePoll<Snapshot>("/api/overview", 2000);
   return (
@@ -64,7 +74,7 @@ export function Overview() {
         <>
           <Stats>
             <Stat help="Slot number of the newest block. A slot is one tick of the chain clock." label="Tip slot" value={s.tip ? count(s.tip.slot) : "none"} sub={s.tip ? short(s.tip.hash, 12) : "no block yet"} />
-            <Stat help="A fixed run of slots; stake and rewards are recalculated at its end." label="Epoch" value={s.epoch === null ? "unknown" : String(s.epoch)} sub={`sim time ${simTime(s.sim_time_ms)}`} />
+            <Stat help="A fixed run of slots; stake and rewards are recalculated at its end. Below it, the simulated time since the network's start and, on a live network, the real UTC time of the newest event." label="Epoch" value={s.epoch === null ? "unknown" : String(s.epoch)} sub={<EpochClock simMs={s.sim_time_ms} wallMs={s.wall_time_ms} />} />
             <Stat help="Transactions confirmed per second of simulated time." label="Tx per second" value={s.tx_per_sec.toFixed(2)} sub={`${s.submit_per_sec.toFixed(2)} submitted/s`} />
             <Stat help="Blocks made so far; a rollback replaces recent blocks with a different branch." label="Blocks" value={count(s.blocks)} sub={`${count(s.rollbacks)} rollbacks`} />
             <Stat help="Simulated participants alive in the run." label="Actors" value={count(s.population.total)} />

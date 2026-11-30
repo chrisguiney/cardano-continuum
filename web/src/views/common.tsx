@@ -118,7 +118,7 @@ export function ErrorNote({ error }: { error: string | null }) {
   ) : null;
 }
 
-export function Stat({ label, value, sub, help }: { label: string; value: string; sub?: string; help?: string }) {
+export function Stat({ label, value, sub, help }: { label: string; value: string; sub?: ReactNode; help?: string }) {
   return (
     <div className="rounded-lg border bg-card px-4 py-3">
       <div className="flex items-center gap-1.5 text-xs tracking-wider text-muted-foreground uppercase">

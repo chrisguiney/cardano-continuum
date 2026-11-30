@@ -97,6 +97,29 @@ func TestLogSourceSnapshotEpochAndNodesWithoutKube(t *testing.T) {
 	}
 }
 
+// The Overview's wall time is the newest record's simulated time on the
+// network's clock; a server that does not know the system start leaves it
+// unset rather than dating the run from 1970.
+func TestLogSourceSnapshotWallTime(t *testing.T) {
+	path := writeLog(t, fixture(t))
+	tl, p, h := newTail(t, path)
+	if _, err := tl.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	s, err := NewLogSource(LogSourceConfig{Projection: p, Hub: h, SystemStart: start}).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.WallTimeMs == nil || *s.WallTimeMs != start.UnixMilli()+s.SimTimeMs || s.SimTimeMs == 0 {
+		t.Fatalf("wall time %v, sim time %d", s.WallTimeMs, s.SimTimeMs)
+	}
+	s, err = NewLogSource(LogSourceConfig{Projection: p, Hub: h}).Snapshot(context.Background())
+	if err != nil || s.WallTimeMs != nil {
+		t.Fatalf("wall time without a system start %v %v", s.WallTimeMs, err)
+	}
+}
+
 // Findings in the log are served once each, in order of first occurrence;
 // a configured set (a live engine's) is served instead.
 func TestLogSourceFindingsFromLog(t *testing.T) {

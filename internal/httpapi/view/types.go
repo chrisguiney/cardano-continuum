@@ -66,6 +66,10 @@ type Point struct {
 type Snapshot struct {
 	LastSeq   uint64 `json:"last_seq"`
 	SimTimeMs int64  `json:"sim_time_ms"`
+	// WallTimeMs is SimTimeMs as Unix milliseconds: the real time of the
+	// newest record. Nil when the server does not know the system start,
+	// as for a fake run, whose simulated clock is not the wall clock.
+	WallTimeMs *int64 `json:"wall_time_ms,omitempty"`
 	// Tip is the last chain point the engine applied; nil before the first block.
 	Tip       *Point `json:"tip"`
 	Blocks    uint64 `json:"blocks"`

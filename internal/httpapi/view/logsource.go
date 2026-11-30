@@ -62,6 +62,10 @@ type LogSourceConfig struct {
 	// GovLifetime is the governance action lifetime in epochs, which dates
 	// each proposal's last epoch.
 	GovLifetime uint64
+	// SystemStart is the wall-clock time of simulated time zero, a live
+	// network's genesis system start. Zero leaves the Overview's wall time
+	// unset.
+	SystemStart time.Time
 }
 
 // Tips is what follows the pools' chains: each pool's newest blocks by
@@ -103,6 +107,10 @@ func (s *LogSource) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	snap := s.cfg.Projection.Snapshot(s.cfg.Slots)
 	snap.Population.ByProfile = s.cfg.Projection.ProfileCounts(func(id uint64) string { return n[id].Profile })
+	if !s.cfg.SystemStart.IsZero() {
+		wall := s.cfg.SystemStart.UnixMilli() + snap.SimTimeMs
+		snap.WallTimeMs = &wall
+	}
 	return snap, nil
 }
 

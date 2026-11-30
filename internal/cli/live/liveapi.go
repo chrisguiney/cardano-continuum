@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/blinklabs-io/gouroboros/ledger/conway"
 
@@ -104,7 +105,7 @@ type liveServer struct {
 // The findings page is the engine's own set, which the loop fills as it
 // logs each finding; findings may be nil, and the page then folds them
 // from the log.
-func newLiveServer(ctx context.Context, l engine.Log, db *store.DB, slots sched.Slots, govLife uint64, findings *oracle.Set, pv poolView, cur *conway.ConwayProtocolParameters) (*liveServer, error) {
+func newLiveServer(ctx context.Context, l engine.Log, db *store.DB, slots sched.Slots, start time.Time, govLife uint64, findings *oracle.Set, pv poolView, cur *conway.ConwayProtocolParameters) (*liveServer, error) {
 	proj, hub := view.NewProjection(), stream.NewHub(4096, 64, 256)
 	feed := stream.NewFeed(proj, hub)
 	var names view.Names
@@ -117,7 +118,7 @@ func newLiveServer(ctx context.Context, l engine.Log, db *store.DB, slots sched.
 		hub.Close()
 		return nil, fmt.Errorf("read event log: %w", err)
 	}
-	cfg := view.LogSourceConfig{Projection: proj, Hub: hub, Slots: &slots, GovLifetime: govLife,
+	cfg := view.LogSourceConfig{Projection: proj, Hub: hub, Slots: &slots, SystemStart: start, GovLifetime: govLife,
 		Kube: pv.Kube, Tips: pv.Tips, K: pv.K, ForkDepth: pv.Depth}
 	if findings != nil {
 		cfg.Findings = findings

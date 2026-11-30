@@ -21,6 +21,11 @@ export function simTime(ms: number): string {
   return `${h}:${pad(m)}:${pad(s % 60)}`;
 }
 
+/** wallTime renders Unix milliseconds as a UTC date and time to the second. */
+export function wallTime(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
 export function short(hash: string, n = 8): string {
   return hash.length > n ? `${hash.slice(0, n)}…` : hash;
 }

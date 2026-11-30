@@ -162,6 +162,31 @@ func controlCount(t *testing.T, path, kind string) int {
 	return n
 }
 
+// --system-start dates the Overview: wall time is the system start plus the
+// newest record's simulated time. Without it the field is absent.
+func TestServeSystemStartDatesTheOverview(t *testing.T) {
+	t.Parallel()
+	log := fakeRunLog(t)
+	type overview struct {
+		SimTimeMs  int64  `json:"sim_time_ms"`
+		WallTimeMs *int64 `json:"wall_time_ms"`
+	}
+	srv, stop := startServe(t, "--log", log, "--system-start", "2026-11-30T12:00:00Z")
+	var snap overview
+	code := srv.getJSON(t, "/api/overview", &snap)
+	stop()
+	start := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC).UnixMilli()
+	if code != 200 || snap.SimTimeMs == 0 || snap.WallTimeMs == nil || *snap.WallTimeMs != start+snap.SimTimeMs {
+		t.Fatalf("overview %d sim %d wall %v", code, snap.SimTimeMs, snap.WallTimeMs)
+	}
+	srv, stop = startServe(t, "--log", log)
+	defer stop()
+	snap = overview{}
+	if code := srv.getJSON(t, "/api/overview", &snap); code != 200 || snap.WallTimeMs != nil {
+		t.Fatalf("overview without --system-start %d wall %v", code, snap.WallTimeMs)
+	}
+}
+
 func TestServeUsageErrors(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -171,6 +196,7 @@ func TestServeUsageErrors(t *testing.T) {
 		{"serve", "--log", "/nonexistent/events.log"},
 		{"serve", "--log", fakeRunLog(t), "--store", "/nonexistent/s.db"},
 		{"serve", "--log", fakeRunLog(t), "--addr", "0.0.0.0:0"},
+		{"serve", "--log", fakeRunLog(t), "--system-start", "yesterday"},
 	} {
 		if err := run(ctx, args, &out); err == nil {
 			t.Errorf("%v succeeded", args)

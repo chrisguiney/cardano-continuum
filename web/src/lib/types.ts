@@ -13,6 +13,8 @@ export interface Invariant {
 export interface Snapshot {
   last_seq: number;
   sim_time_ms: number;
+  /** wall_time_ms is sim_time_ms as Unix milliseconds; absent when the server does not know the system start (a fake run). */
+  wall_time_ms?: number;
   tip: Point | null;
   blocks: number;
   rollbacks: number;

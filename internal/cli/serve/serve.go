@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/chrisguiney/cardano-continuum/internal/adversary"
 	"github.com/chrisguiney/cardano-continuum/internal/cli/internal/kube"
@@ -50,6 +51,7 @@ func RunWith(ctx context.Context, args []string, out io.Writer, open kube.Opener
 	keep := fs.Int("explorer-blocks", serving.DefaultBlocks, "newest blocks the explorer keeps in full; older ones keep a compact index entry")
 	slotMs := fs.Int64("slot-ms", 1000, "slot length in milliseconds, for the epoch")
 	epochSlots := fs.Uint64("epoch-slots", 600, "slots per epoch, for the epoch")
+	sysStart := fs.String("system-start", "", "the network's system start (RFC 3339), which dates the Overview's wall time; unset for a fake run's log")
 	govLife := fs.Uint64("gov-lifetime", fakechain.DefaultParams().GovActionValidityPeriod, "governance action lifetime in epochs, for each proposal's last epoch")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -64,8 +66,14 @@ func RunWith(ctx context.Context, args []string, out io.Writer, open kube.Opener
 	if err != nil {
 		return err
 	}
+	var start time.Time
+	if *sysStart != "" {
+		if start, err = time.Parse(time.RFC3339, *sysStart); err != nil {
+			return fmt.Errorf("--system-start: %w", err)
+		}
+	}
 	hub := stream.NewHub(4096, 64, 256)
-	cfg := view.LogSourceConfig{Projection: view.NewProjection(), Hub: hub, Slots: &slots, GovLifetime: *govLife}
+	cfg := view.LogSourceConfig{Projection: view.NewProjection(), Hub: hub, Slots: &slots, SystemStart: start, GovLifetime: *govLife}
 	defer hub.Close()
 	if *dbPath != "" {
 		db, err := openExistingStore(ctx, *dbPath)
