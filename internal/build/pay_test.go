@@ -337,3 +337,22 @@ func TestNoChangeBelowMinUtxo(t *testing.T) {
 		}
 	}
 }
+
+// A payment whose inputs make it larger than maxTxSize is refused with a
+// typed error: the ledger would reject it (Shelley Rules/Utxo.hs
+// MaxTxSizeUTxO), so it is never submitted as an honest transaction.
+// Apollo checks the size before the witnesses are added, so 433 inputs
+// pass its check and only the signed transaction is over the limit.
+func TestPayTooLargeIsTyped(t *testing.T) {
+	t.Parallel()
+	alice, bob := testWallets(t)
+	var us []common.Utxo
+	for i := range 433 {
+		us = append(us, utxo(alice.Address(), uint32(i), 2_000_000))
+	}
+	_, err := New(testParams()).Pay(context.Background(), alice, Payment{Inputs: us, To: bob.Address(), Amount: 100_000_000, TTL: 5000})
+	var big *TooLargeError
+	if !errors.As(err, &big) || big.Size <= big.Max || big.Max != 16384 {
+		t.Fatalf("want TooLargeError over 16384 bytes, got %v", err)
+	}
+}

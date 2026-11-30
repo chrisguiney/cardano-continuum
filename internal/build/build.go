@@ -145,6 +145,16 @@ func (e *InsufficientError) Error() string {
 	return fmt.Sprintf("insufficient funds: have %d, need %d (short %d)", e.Have, e.Need, e.Shortfall)
 }
 
+// TooLargeError reports that the built transaction is larger than the
+// protocol's maxTxSize, in bytes.
+type TooLargeError struct {
+	Size, Max uint64
+}
+
+func (e *TooLargeError) Error() string {
+	return fmt.Sprintf("transaction of %d bytes exceeds the %d byte limit", e.Size, e.Max)
+}
+
 // Builder builds transactions for one network.
 type Builder struct {
 	params Params
@@ -336,11 +346,30 @@ func (b *Builder) finish(ctx context.Context, w keys.Wallet, s spec) (Built, err
 		}
 		want := exact + s.sp.Tip
 		if built.Fee == want || !hasChange(built, w) {
-			return built, nil
+			return b.fits(built)
 		}
 		if built, err = b.sign(ctx, w, s, int64(want)); err != nil {
 			return Built{}, err
 		}
+	}
+	return b.fits(built)
+}
+
+// fits returns built, or a TooLargeError when it is over maxTxSize: the
+// ledger would reject it (Shelley Rules/Utxo.hs MaxTxSizeUTxO), and an
+// honest transaction is never one the ledger rejects. Too many inputs
+// is how one gets there.
+func (b *Builder) fits(built Built) (Built, error) {
+	tx, err := conway.NewConwayTransactionFromCbor(built.Tx)
+	if err != nil {
+		return Built{}, fmt.Errorf("build: decode: %w", err)
+	}
+	size, err := common.TxSize(tx)
+	if err != nil {
+		return Built{}, fmt.Errorf("build: size: %w", err)
+	}
+	if b.params.MaxTxSize > 0 && uint64(size) > uint64(b.params.MaxTxSize) {
+		return Built{}, &TooLargeError{Size: uint64(size), Max: uint64(b.params.MaxTxSize)}
 	}
 	return built, nil
 }
