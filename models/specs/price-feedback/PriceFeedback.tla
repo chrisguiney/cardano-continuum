@@ -17,7 +17,8 @@
 (*            the active wallets setting the depth and the supply)         *)
 (*   Orders   the step's orders at that price: internal/agenda/trade.go    *)
 (*            (a holder buys under the moving average, a trader chases     *)
-(*            the trend, profit taking), internal/household/household.go   *)
+(*            the trend, profit taking, a trader's panic), internal/       *)
+(*            household/household.go                                       *)
 (*            Tranche and Accrue (Dip, DCA, Momentum), internal/engine/    *)
 (*            intents.go money (forced sale); each heard when decided      *)
 (*            (internal/engine/intents.go intend and trade, cohort         *)
@@ -48,6 +49,9 @@
 (*   momentum  +Mom or -Mom with the last move                             *)
 (*   forced    -Forced in a step that spends one of MaxNoise (bills)       *)
 (*   supply    S0 + Eta per tick over Fund, at least zero                  *)
+(*   panic     -Panic for each class of Thresholds the fall over the last  *)
+(*             Window moves reaches, once until the class re-arms when its *)
+(*             trigger clears (internal/market alarm.go, fall.go)          *)
 (* S0 = Dca makes the start, at Fund, the resting price (Rests).           *)
 (*                                                                         *)
 (* Rules the unmutated model states, each broken by one Mutation:          *)
@@ -59,7 +63,9 @@
 (*      moves the next ("move_first" moves the price before the step's     *)
 (*      orders);                                                           *)
 (*   4. the snapshot keeps the step's pending flow ("lossy_snapshot"       *)
-(*      drops it, so a restart loses flow the chain already moved).        *)
+(*      drops it, so a restart loses flow the chain already moved);        *)
+(*   5. a class of traders panics once per episode ("no_refractory" lets   *)
+(*      it panic every step its trigger holds).                            *)
 (* A market with no supply stream (S0 = 0) is a constant, not a mutation:  *)
 (* the standing DCA buy then ratchets the price out of the band            *)
 (* (PriceFeedbackRawFlowBug).                                              *)
@@ -68,9 +74,11 @@
 (* each order and which wallet places it, the separate exchanges (one      *)
 (* float stands for them all), the moving average the dip buyers read      *)
 (* (the fundamental stands in), the fundamental's trend and news, births   *)
-(* and deaths.                                                             *)
+(* and deaths, the panic's refractory time (a class re-arms as soon as its *)
+(* trigger clears) and its threshold in volatilities (a class's threshold  *)
+(* is in ticks).                                                           *)
 (***************************************************************************)
-EXTENDS Integers, FiniteSets
+EXTENDS Integers, FiniteSets, Sequences
 
 CONSTANTS
     Lo, Hi,     \* the band lp must stay in: no absorbing zero, no blow-up
@@ -93,12 +101,16 @@ CONSTANTS
     Target,     \* ADA per wallet the floats are pulled toward
     RhoLag,     \* a restock moves the floats 1/RhoLag of the way to Target
     MaxCrashes, \* restarts in a behaviour
+    Thresholds, \* the falls, in ticks over Window steps, the traders panic at: one class each
+    Window,     \* the steps the panic measures a fall over
+    Panic,      \* ADA per wallet a class of traders sells when it panics
     Mutation    \* "none" or one rule broken (see the header)
 
 ASSUME Starts \subseteq Lo..Hi /\ Jumps \subseteq Lo..Hi /\ MaxJumps \in Nat /\ Tol \in Nat /\ Fund \in Lo..Hi
 ASSUME Shock \in Nat /\ MaxNoise \in Nat /\ Kappa \in Nat /\ Within \in Nat /\ WalletDepth > 0 /\ MaxImpact >= 0 /\ Sat > 0 /\ MaxCrashes \in Nat
 ASSUME Wallets \subseteq Nat \ {0} /\ S0 \in Nat /\ Eta \in Nat /\ Target \in Nat /\ RhoLag \in Nat \ {0}
-ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first", "lossy_snapshot"}
+ASSUME Thresholds \subseteq Nat \ {0} /\ Panic \in Nat /\ Window \in Nat \ {0}
+ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first", "lossy_snapshot", "no_refractory"}
 
 VARIABLES
     w,        \* the active wallets: the population, fixed in a behaviour
@@ -118,9 +130,13 @@ VARIABLES
     noise,    \* steps so far whose noise was not zero
     pre,      \* the price before the last jump
     since,    \* steps since the last jump, up to Within + 1
-    back      \* the price has been back within Tol of pre since the last jump
+    back,     \* the price has been back within Tol of pre since the last jump
+    moves,    \* engine state: the last Window moves, oldest first (market State.Recent)
+    fall,     \* engine state: the ticks the price fell over them, 0 for a rise
+    fired,    \* engine state: the threshold classes that panicked and have not re-armed
+    sold      \* the panics of each class since it last re-armed
 
-vars == <<w, phase, lp, last, quote, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back>>
+vars == <<w, phase, lp, last, quote, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold>>
 
 Sign(n) == IF n > 0 THEN 1 ELSE IF n < 0 THEN -1 ELSE 0
 Clamp(n, b) == IF n > b THEN b ELSE IF n < -b THEN -b ELSE n
@@ -128,6 +144,9 @@ Max(a, b) == IF a > b THEN a ELSE b
 Min(a, b) == IF a < b THEN a ELSE b
 \* Integer division truncated toward zero, so buys and sales are symmetric.
 Div(n, d) == IF n >= 0 THEN n \div d ELSE -((-n) \div d)
+
+RECURSIVE SumSeq(_)
+SumSeq(ms) == IF ms = <<>> THEN 0 ELSE Head(ms) + SumSeq(Tail(ms))
 
 Pull(p) ==
     IF Mutation \in {"exogenous", "momentum_only"} THEN 0
@@ -173,6 +192,12 @@ Sells(p, m, f) == w * (
     (IF Leans THEN Take * (IF p > Fund THEN p - Fund ELSE 0) ELSE 0)
     + (IF m < 0 THEN Mom ELSE 0) + f)
 
+\* The threshold classes that panic this step: triggered by the fall over
+\* the window and armed. Each fires once and re-arms only once its trigger
+\* has cleared, so it panics once per episode; "no_refractory" lets a
+\* triggered class panic every step.
+Panicking == {k \in Thresholds : k <= fall /\ (Mutation = "no_refractory" \/ k \notin fired)}
+
 \* The phase after the restock: the move, or under "move_first" the next
 \* quote, the move having come first.
 AfterRestock == IF Mutation = "move_first" THEN "quote" ELSE "move"
@@ -192,6 +217,10 @@ Init ==
     /\ pre = lp
     /\ since = 0
     /\ back = TRUE
+    /\ moves = <<>>
+    /\ fall = 0
+    /\ fired = {}
+    /\ sold = [k \in Thresholds |-> 0]
 
 \* Market.Advance has run: reads at this step read lp. Under "move_first"
 \* the quote is taken, then the price moves before the orders.
@@ -199,16 +228,19 @@ Quote ==
     /\ phase = "quote"
     /\ quote' = lp
     /\ phase' = IF Mutation = "move_first" THEN "move" ELSE "orders"
-    /\ UNCHANGED <<w, lp, last, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back>>
+    /\ UNCHANGED <<w, lp, last, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold>>
 
 \* Every order of the step is quoted the current price and heard; the
 \* floats take the sales and pay what they can of the buys, and a buy they
-\* cannot pay is refused, still heard.
+\* cannot pay is refused, still heard. The panicking classes sell Panic a
+\* wallet each and fire.
 Orders ==
     /\ phase = "orders"
+    /\ fired' = fired \cup Panicking
+    /\ sold' = [k \in Thresholds |-> sold[k] + (IF k \in Panicking THEN 1 ELSE 0)]
     /\ \E f \in Forcing :
         LET b == Buys(lp, last)
-            s == Sells(lp, last, f)
+            s == Sells(lp, last, f) + w * Panic * Cardinality(Panicking)
             out == Min(b, floats + s)
         IN /\ buy' = buy + b
            /\ sell' = sell + s
@@ -218,7 +250,7 @@ Orders ==
            /\ fills' = fills \cup (IF b + s > 0 THEN {lp} ELSE {})
            /\ noise' = IF f = 0 THEN noise ELSE noise + 1
     /\ phase' = "restock"
-    /\ UNCHANGED <<w, lp, last, quote, stocked, crashes, jumps, pre, since, back>>
+    /\ UNCHANGED <<w, lp, last, quote, stocked, crashes, jumps, pre, since, back, moves, fall>>
 
 \* restock Round: the supply into the floats, and 1/RhoLag of the floats'
 \* gap to their target, either way, never below empty. The pull only moves
@@ -230,13 +262,21 @@ Restock ==
           /\ float' = float + r
           /\ stocked' = stocked + r
     /\ phase' = AfterRestock
-    /\ UNCHANGED <<w, lp, last, quote, buy, sell, paid, fills, crashes, jumps, noise, pre, since, back>>
+    /\ UNCHANGED <<w, lp, last, quote, buy, sell, paid, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold>>
 
 \* market price.next: the walk's tick, the pull and the step's excess
-\* demand make the next step's price, and the flow starts again.
+\* demand make the next step's price, and the flow starts again. The move
+\* joins the window the panic reads next, and a fired class whose trigger
+\* the new fall clears re-arms.
+Window1(d) == IF Len(moves) < Window THEN Append(moves, d) ELSE Append(Tail(moves), d)
+Fall(ms) == Max(0, -SumSeq(ms))
 Step(d) ==
     /\ lp' = lp + d
     /\ last' = Sign(d)
+    /\ moves' = Window1(d)
+    /\ fall' = Fall(Window1(d))
+    /\ fired' = {k \in fired : k <= Fall(Window1(d))}
+    /\ sold' = [k \in Thresholds |-> IF k <= Fall(Window1(d)) THEN sold[k] ELSE 0]
     /\ buy' = 0 /\ sell' = 0 /\ paid' = 0 /\ float' = 0 /\ stocked' = 0 /\ fills' = {}
     /\ phase' = IF Mutation = "move_first" THEN "orders" ELSE "quote"
     /\ UNCHANGED <<w, quote, floats, crashes>>
@@ -274,7 +314,7 @@ Crash ==
     /\ IF Mutation = "lossy_snapshot"
        THEN buy' = 0 /\ sell' = 0 /\ paid' = 0
        ELSE UNCHANGED <<buy, sell, paid>>
-    /\ UNCHANGED <<w, phase, lp, last, quote, floats, float, stocked, fills, jumps, noise, pre, since, back>>
+    /\ UNCHANGED <<w, phase, lp, last, quote, floats, float, stocked, fills, jumps, noise, pre, since, back, moves, fall, fired, sold>>
 
 Engine == Quote \/ Orders \/ Restock \/ Move \/ Jump
 
@@ -300,6 +340,10 @@ TypeOK ==
     /\ pre \in Int
     /\ since \in 0..Within + 1
     /\ back \in BOOLEAN
+    /\ moves \in Seq(Int) /\ Len(moves) <= Window
+    /\ fall \in Nat
+    /\ fired \subseteq Thresholds
+    /\ sold \in [Thresholds -> Nat]
 
 \* The price stays in the band: it is never absorbed at zero (Lo) nor runs
 \* away (Hi), with no floor or cap in the rules.
@@ -320,6 +364,11 @@ FlowConserved == paid = sell + stocked - float
 \* price before it: the flow recovers a crash quickly, not only
 \* eventually.
 QuickRecovery == back \/ since <= Within
+
+\* Each class of traders panics at most once per episode, a run of steps
+\* its trigger holds through: its panic's sale is bounded by one sale a
+\* class, Panic * |Thresholds| a wallet in all.
+PanicOnce == \A k \in Thresholds : sold[k] <= 1
 
 \* Every crash is recovered, back to within Tol of the price before it.
 Recovers == [](~back => <>back)
