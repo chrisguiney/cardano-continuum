@@ -13,13 +13,14 @@ resting price, a strong enough dip buying recovers a crash without the
 pull (kappa zero) against bounded adversarial shocks, an order is quoted
 the price of its step, a restart loses no flow, the ADA the floats pay
 out is what they took in and were restocked with, the traders' panic
-sells once per episode, and a book that thins in turmoil keeps the price in
-the band only because it has a floor.
+sells once per episode, a book that thins in turmoil keeps the price in
+the band only because it has a floor, and trades drawing trades
+(excitation) keep it there only while the boost they give is mild.
 
 Run it with `make models` (all models) or
 `models/scripts/run-model.sh specs/price-feedback`.
 
-Models cardano-continuum at `f79f30d`.
+Models cardano-continuum at `27f1d89`.
 
 ## The result in one paragraph
 
@@ -56,7 +57,20 @@ thinning again every turbulent step, a crash's aftermath leaves the band
 right after a crash is where both panic classes and a forced sale land, and
 half again of their excess takes the price out of the band even with the
 panic once per episode (`PriceFeedbackWeakDipThinBug`): the floor bounds a
-step, not a cascade that the flow does not lean against.
+step, not a cascade that the flow does not lean against. Excitation, an
+agenda side's flow boosted after that side traded and damped after
+neither did (keep_rate's background), leaves every verdict of the main
+configs as it was at a boost of 5/4 and a damping of 3/4
+(`PriceFeedbackExcite`, `PriceFeedbackExciteLive`); at 3/2 and 1/2 a pump's
+profit taking and the fall back's momentum heat the sales, the next fall's
+panics land hot on dip buying only the sales have warmed, and the price
+leaves the band even with strong dip buying
+(`PriceFeedbackExciteStrongBug`). Where the dip buying is weak, a boost of
+5/4 is enough: the once-per-episode panic that kept `PriceFeedbackWeakDip`
+in the band no longer does (`PriceFeedbackWeakDipExciteBug`), and the thin
+book's cascade still leaves it (`PriceFeedbackWeakDipThinExciteBug`).
+Excitation adds no new way out of the band to a market whose dip buying
+swamps the panic; it widens the ones the panic and the thin book open.
 
 ## What the engine does instead
 
@@ -94,6 +108,11 @@ zero, not where the mean wanted flow meets the supply.
   next step's book, whose noise and excess over the depth move
   `ThinNum/ThinDen` as far (the impact still clamped at `MaxImpact`); a
   quiet move refills it, and a jump meets no book.
+- **The excitation**: the agendas' part of each side, dip buying, profit
+  taking, momentum and the panic, but not the households' DCA and forced
+  sales, is `ExHot/ExDen` as large in a step after that side's agendas
+  traded, whole after only the other side's did, and `ExCold/ExDen` after
+  neither did; `ExHot = ExCold = ExDen` is none, the heat then constant.
 - **The panic**: threshold classes `Thresholds`, ticks of fall over the
   last `Window` moves; a triggered, armed class sells `Panic` a wallet and
   fires, and re-arms once the fall no longer reaches its threshold.
@@ -121,6 +140,10 @@ zero, not where the mean wanted flow meets the supply.
   clears; the code also waits `markets.panic.refractory`), its thresholds
   in sds of the recent volatility (ticks here) and their spread over the
   wallets (a few classes stand for the exponential).
+- The excitation's heat as a number (three levels stand for it), its
+  decay over `markets.ada.excite.span`, the branching matrix's entries and
+  the background the boost divides by, and attention: a move's size draws
+  no trading here.
 - No rule of the Agda formal ledger specification applies: the price is off
   chain, and no ledger rule governs it.
 
@@ -128,12 +151,12 @@ zero, not where the mean wanted flow meets the supply.
 
 | Action | Code | What it stands for |
 | --- | --- | --- |
-| `Quote` | internal/engine/engine.go:440 `run` calls `Price.Advance`; internal/engine/internal/cohort/price.go:40 `Price.Advance` (the active wallets); internal/market/price.go:290 `Price.Advance` | every event at a step reads the step's price |
-| `Orders` | internal/agenda/trade.go:110 `trade` (a holder buys under the average, a trader chases the trend, a holder's dip buying under water), :135 `sell` (the disposition curve, a trader's panic); internal/engine/internal/cohort/desk.go `Position` (the trigger, re-arming) and `Panicked`; internal/market/price.go `Price.Fall`, internal/market/alarm.go `Alarm`; internal/household/household.go:184 `Tranche`, :209 `Accrue` (Dip from savings, DCA, Momentum); internal/engine/intents.go:163 `money`, :190 `trade` (a tranche heard paid or not, a forced sale heard as forced); internal/engine/intents.go:37 `intend` and :67 `want`; internal/engine/internal/intent/choose.go:238 `prepareTrade` (a buy no venue can pay is refused and returned with what it wanted); internal/engine/internal/cohort/price.go:72 `Price.Want`, internal/market/price.go:381 `Price.Want`; internal/engine/intents.go:101 `start` calls `Price.Fill` (volume) | every order adds what it wanted to the step's excess demand at the step's price, and the floats pay what they can |
+| `Quote` | internal/engine/engine.go:440 `run` calls `Price.Advance`; internal/engine/internal/cohort/price.go:40 `Price.Advance` (the active wallets); internal/market/price.go:300 `Price.Advance` | every event at a step reads the step's price |
+| `Orders` | internal/agenda/trade.go:111 `trade` (a holder buys under the average, a trader chases the trend, a holder's dip buying under water), :186 `sell` (the disposition curve, a trader's panic); internal/agenda/agenda.go:217 `Decide` and internal/agenda/trade.go:138 `excite` (the excitation's boost on the sale and buy scores), internal/engine/view.go:97 `Boost`, internal/market/price.go:385 `Price.Boost`, internal/market/excite.go:121 `boost`; internal/engine/internal/cohort/desk.go `Position` (the trigger, re-arming) and `Panicked`; internal/market/price.go `Price.Fall`, internal/market/alarm.go `Alarm`; internal/household/household.go:184 `Tranche`, :209 `Accrue` (Dip from savings, DCA, Momentum); internal/engine/intents.go:168 `money`, :195 `trade` (a tranche heard paid or not, a forced sale heard as forced); internal/engine/intents.go:37 `intend` and :69 `want` (an agenda trade heard and counted, internal/market/price.go:399 `Price.Count`); internal/engine/engine.go:498 (a decision's unexcited chances, internal/market/price.go:415 `Price.Expect`); internal/engine/internal/intent/choose.go:238 `prepareTrade` (a buy no venue can pay is refused and returned with what it wanted); internal/engine/internal/cohort/price.go:72 `Price.Want`, internal/market/price.go:449 `Price.Want`; internal/engine/intents.go:83 `start` calls `Price.Fill` (volume) | every order adds what it wanted to the step's excess demand at the step's price, the agendas' scores boosted by the heat earlier trades left, and the floats pay what they can |
 | `Restock` | internal/engine/internal/restock/restock.go:191 `Round`, :245 `Due` | the supply the price accrued and a pull of each float toward its target, paid by the source on chain |
-| `Move` | internal/market/price.go `Price.next`, `Price.share` (the book's share); internal/market/curve.go:136 `curve.step` (news and noise) | walk + pull + impact of the excess demand makes the next step's price, the walk and the excess through the thinned book |
+| `Move` | internal/market/price.go:314 `Price.next`, `Price.share` (the book's share); internal/market/excite.go:150 `advance` (the step's trades heat the next); internal/market/curve.go:136 `curve.step` (news and noise) | walk + pull + impact of the excess demand makes the next step's price, the walk and the excess through the thinned book |
 | `Jump` | internal/market/curve.go:136 `curve.step` (`markets.ada.shocks`) | an exogenous move of the price larger than a step's noise: a crash, which leaves the fundamental where it was |
-| `Crash` | internal/engine/engine.go:271 `Snapshot` (`snapshot.Price`, `snapshot.Stock`), internal/engine/state.go:40 `Restore`; internal/market/price.go:411 `Save`, :419 `Load` | the price state, pending wanted flow included, survives a restart |
+| `Crash` | internal/engine/engine.go:271 `Snapshot` (`snapshot.Price`, `snapshot.Stock`), internal/engine/state.go:40 `Restore`; internal/market/price.go:479 `Save`, :491 `Load` (the excitation's state with it) | the price state, pending wanted flow included, survives a restart |
 | `PanicOnce` | internal/market/alarm_test.go `TestAlarmFiresOncePerEpisode`; internal/engine/populations_test.go `TestMarketsPanicIsABurstThatEnds`, `TestPanicLoopGainIsUnderOne` | a wallet panics once per run of steps its trigger holds, and the cascade's gain stays under one |
 | `Bounded`, `QuickRecovery`, `Recovers` | internal/market/price_test.go `TestPriceStaysBounded`, `TestDipBuyingRecovers`, `TestHalvedPriceRecoversAtRateR`; internal/market/split_test.go `TestCrashHealsAtKappa` | the same properties on the real price, the band on the gap to the fundamental |
 | `Rests` | internal/market/price_test.go `TestStartIsAFixedPoint`, `TestSupplyStopsTheRatchet` | the supply that matches the start's wanted net buying leaves the start where it is |
@@ -156,6 +179,7 @@ zero, not where the mean wanted flow meets the supply.
 | a trade is heard when it is decided, even if it is later refused or gives up | every order is heard and the floats pay what they can | the rule is where it counts, not whether it fills | - |
 | reads past the engine's step are forecasts (the walk's moves from today's price) | not modelled | hazards thin against them and they move nothing | - |
 | the book's share is `clamp(sigma_bar / sigma, dmin, 1)`, sigma the step returns' moving sd over `markets.ada.depth.window` (a step), and divides the news, noise and excess | thin (`ThinNum/ThinDen`) the step after a move past `ThinAt` ticks, whole after a quiet one | the share is continuous in the code and two-valued here; the model keeps its floor (1/dmin) and its one-step memory, which are what bound a step | `PriceFeedbackNoFloorBug`, `PriceFeedbackWeakDipThinBug` |
+| the excitation multiplies each wallet's sale and buy scores by lambda / mu times an attention gain, a continuous Hawkes intensity over the agendas' counted trades, background from the decisions' chances (profile.Excite) | an agenda side's flow times `ExHot/ExDen` after it traded, whole after only the other side did, `ExCold/ExDen` after neither did | the boost the code gives is continuous and grows with the heat; the model bounds it by a constant either way, so a verdict at a boost holds for heat that stays under it, and the boost past which a config leaves the band is what is measured | `PriceFeedbackExcite`, `PriceFeedbackExciteStrongBug`, `PriceFeedbackWeakDipExciteBug` |
 | a restart loads the snapshot and replays the log tail | the state round-tripped through save and load | replay is deterministic, so the two agree exactly (specs/engine-recovery) | `PriceFeedbackLossySnapshotBug` |
 
 ## Invariants and properties
@@ -163,7 +187,7 @@ zero, not where the mean wanted flow meets the supply.
 | Invariant | Says | Broken by |
 | --- | --- | --- |
 | `TypeOK` | every variable has its shape | - |
-| `Bounded` | the price stays in `Lo..Hi`: no absorbing zero, no runaway | `PriceFeedbackMomentumBug`, `PriceFeedbackRawFlowBug`, `PriceFeedbackAvalancheBug`, `PriceFeedbackNoFloorBug`, `PriceFeedbackWeakDipThinBug` |
+| `Bounded` | the price stays in `Lo..Hi`: no absorbing zero, no runaway | `PriceFeedbackMomentumBug`, `PriceFeedbackRawFlowBug`, `PriceFeedbackAvalancheBug`, `PriceFeedbackNoFloorBug`, `PriceFeedbackWeakDipThinBug`, `PriceFeedbackExciteStrongBug`, `PriceFeedbackWeakDipExciteBug`, `PriceFeedbackWeakDipThinExciteBug` |
 | `Rests` | until the first jump the price stays at its start: the supply meets the standing buy | `PriceFeedbackShortSupplyBug` |
 | `PanicOnce` | each threshold class panics at most once per episode | `PriceFeedbackNoRefractoryBug` |
 | `NoLookAhead` | every order of a step was quoted the price quoted for it | `PriceFeedbackLookAheadBug` |
@@ -180,7 +204,8 @@ Every config: band `0..10`, fundamental 5, start 5, one jump to any price in
 `Forced = 3`, `S0 = 12`, `Eta = 1`, `Target = 24`, `RhoLag = 2`, one restart,
 the panic on: `Thresholds = {1, 2, 3}`, `Window = 3`, `Panic = 2`, and the
 book thinning past `ThinAt = 1` by `ThinNum/ThinDen = 3/2`, except where
-a row says the book keeps its depth (`ThinNum = ThinDen = 1`).
+a row says the book keeps its depth (`ThinNum = ThinDen = 1`), and no
+excitation (`ExHot = ExCold = ExDen = 1`) except where a row sets one.
 
 | Config | Mutation | Expected |
 | --- | --- | --- |
@@ -198,6 +223,11 @@ a row says the book keeps its depth (`ThinNum = ThinDen = 1`).
 | `PriceFeedbackAvalancheBug` | `PriceFeedbackWeakDip` with no refractory flag | fails `Bounded`: the cascade feeds itself out of the band |
 | `PriceFeedbackNoFloorBug` | the book thins again every turbulent step, no floor (dmin 0) | fails `Bounded`: a crash's aftermath leaves the band |
 | `PriceFeedbackWeakDipThinBug` | none, `PriceFeedbackWeakDip` with the book that thins | fails `Bounded`: the thin book after a crash moves the panics' and a forced sale's excess half as far again |
+| `PriceFeedbackExcite` | none, excitation 5/4 hot, 3/4 cold (`ExHot = 5`, `ExCold = 3`, `ExDen = 4`) | all invariants hold |
+| `PriceFeedbackExciteLive` | none, `PriceFeedbackExcite`'s excitation, fair | `Recovers` holds |
+| `PriceFeedbackExciteStrongBug` | none, excitation 3/2 hot, 1/2 cold | fails `Bounded`: hot panics on dip buying only the sales have warmed |
+| `PriceFeedbackWeakDipExciteBug` | none, `PriceFeedbackWeakDip` with `PriceFeedbackExcite`'s excitation | fails `Bounded`: the heated panics outrun the weak dip buying |
+| `PriceFeedbackWeakDipThinExciteBug` | none, `PriceFeedbackWeakDipThinBug` with `PriceFeedbackExcite`'s excitation | fails `Bounded`, as without it |
 
 `verdicts.tsv` has the state counts. Gaps: the aggregate flow rules stand
 for the agendas and households, whose real sensitivity to a drawdown

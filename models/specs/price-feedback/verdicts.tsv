@@ -1,6 +1,9 @@
 config	verdict	property	distinct	depth	secs
 PriceFeedback.cfg	pass	-	300436	53	3
 PriceFeedbackAvalancheBug.cfg	fails	Bounded	-	-	1
+PriceFeedbackExcite.cfg	pass	-	304892	53	2
+PriceFeedbackExciteLive.cfg	pass	-	304892	53	32
+PriceFeedbackExciteStrongBug.cfg	fails	Bounded	-	-	1
 PriceFeedbackExogenousBug.cfg	fails	Recovers	-	-	7
 PriceFeedbackLive.cfg	pass	-	300436	53	62
 PriceFeedbackLookAheadBug.cfg	fails	NoLookAhead	-	-	1
@@ -12,4 +15,6 @@ PriceFeedbackNoRefractoryBug.cfg	fails	PanicOnce	-	-	1
 PriceFeedbackRawFlowBug.cfg	fails	Bounded	-	-	1
 PriceFeedbackShortSupplyBug.cfg	fails	Rests	-	-	1
 PriceFeedbackWeakDip.cfg	pass	-	296432	69	2
+PriceFeedbackWeakDipExciteBug.cfg	fails	Bounded	-	-	1
 PriceFeedbackWeakDipThinBug.cfg	fails	Bounded	-	-	1
+PriceFeedbackWeakDipThinExciteBug.cfg	fails	Bounded	-	-	1

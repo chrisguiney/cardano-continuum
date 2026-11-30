@@ -17,7 +17,8 @@
 (*            the active wallets setting the depth and the supply)         *)
 (*   Orders   the step's orders at that price: internal/agenda/trade.go    *)
 (*            (a holder buys under the moving average, a trader chases     *)
-(*            the trend, profit taking, a trader's panic), internal/       *)
+(*            the trend, profit taking, a trader's panic; agenda.go Decide *)
+(*            boosts them by internal/market/excite.go's heat), internal/  *)
 (*            household/household.go                                       *)
 (*            Tranche and Accrue (Dip, DCA, Momentum), internal/engine/    *)
 (*            intents.go money (forced sale); each heard when decided      *)
@@ -48,6 +49,15 @@
 (* code's 1/d, never past 1/dmin), the saturation still capping the        *)
 (* impact; a jump meets no book. A quiet move refills it: the code's       *)
 (* recent sd remembers about a step.                                       *)
+(*                                                                         *)
+(* Trades draw trades (profile.Excite): the agendas' flow on a side, a     *)
+(* trader's or a holder's but not a household's DCA or forced sale, is     *)
+(* ExHot/ExDen times as large in a step after that side's agendas traded,  *)
+(* ExDen/ExDen after only the other side's did (the branching matrix's     *)
+(* cross term), and ExCold/ExDen after neither did: the heat their trades  *)
+(* left lifts the scores, and keep_rate's background, (I - n) mu, holds a  *)
+(* side no trade has heated below its rate. ExHot = ExCold = ExDen is no   *)
+(* excitation, and the heat then stays cold.                               *)
 (*                                                                         *)
 (* The flow rules, per wallet per step, in ADA, times the w wallets:       *)
 (*   DCA       +Dca                                                        *)
@@ -115,6 +125,7 @@ CONSTANTS
     Panic,      \* ADA per wallet a class of traders sells when it panics
     ThinAt,     \* a move of more ticks than this thins the next step's book
     ThinNum, ThinDen, \* a thin book moves a step ThinNum/ThinDen as far: 1/dmin
+    ExHot, ExCold, ExDen, \* an agenda side's flow is ExHot/ExDen as large after it traded, ExCold/ExDen after it did not
     Mutation    \* "none" or one rule broken (see the header)
 
 ASSUME Starts \subseteq Lo..Hi /\ Jumps \subseteq Lo..Hi /\ MaxJumps \in Nat /\ Tol \in Nat /\ Fund \in Lo..Hi
@@ -122,6 +133,7 @@ ASSUME Shock \in Nat /\ MaxNoise \in Nat /\ Kappa \in Nat /\ Within \in Nat /\ W
 ASSUME Wallets \subseteq Nat \ {0} /\ S0 \in Nat /\ Eta \in Nat /\ Target \in Nat /\ RhoLag \in Nat \ {0}
 ASSUME Thresholds \subseteq Nat \ {0} /\ Panic \in Nat /\ Window \in Nat \ {0}
 ASSUME ThinAt \in Nat /\ ThinNum \in Nat \ {0} /\ ThinDen \in Nat \ {0} /\ ThinNum >= ThinDen
+ASSUME ExHot \in Nat /\ ExCold \in Nat /\ ExDen \in Nat \ {0} /\ ExCold <= ExDen /\ ExDen <= ExHot
 ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first", "lossy_snapshot", "no_refractory", "no_floor"}
 
 VARIABLES
@@ -147,9 +159,12 @@ VARIABLES
     fall,     \* engine state: the ticks the price fell over them, 0 for a rise
     fired,    \* engine state: the threshold classes that panicked and have not re-armed
     sold,     \* the panics of each class since it last re-armed
-    thin      \* engine state: how many times the book is thinned (market State.Swing)
+    thin,     \* engine state: how many times the book is thinned (market State.Swing)
+    hotB,     \* engine state: the buys' heat, 2 if the agendas bought in the step before,
+              \* 1 if only sold, 0 if neither (market State.Excite)
+    hotS      \* engine state: the sales' heat, 2 if they sold, 1 if only bought, 0 if neither
 
-vars == <<w, phase, lp, last, quote, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
+vars == <<w, phase, lp, last, quote, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin, hotB, hotS>>
 
 Sign(n) == IF n > 0 THEN 1 ELSE IF n < 0 THEN -1 ELSE 0
 Clamp(n, b) == IF n > b THEN b ELSE IF n < -b THEN -b ELSE n
@@ -205,13 +220,25 @@ Forcing == IF Calm THEN {0} ELSE {0, Forced}
 
 \* The step's orders at price p after a last move m, with or without a
 \* forced sale: the ADA they want to buy and sell, per wallet times the
-\* wallets.
-Buys(p, m) == w * (
-    (IF Leans THEN Dca + Dip * (IF p < Fund THEN Fund - p ELSE 0) ELSE 0)
+\* wallets. The agendas' part, dip buying, profit taking and momentum,
+\* is apart from the households' DCA and forced sales: only it is
+\* excited.
+AgendaBuys(p, m) == w * (
+    (IF Leans THEN Dip * (IF p < Fund THEN Fund - p ELSE 0) ELSE 0)
     + (IF m > 0 THEN Mom ELSE 0))
-Sells(p, m, f) == w * (
+AgendaSells(p, m) == w * (
     (IF Leans THEN Take * (IF p > Fund THEN p - Fund ELSE 0) ELSE 0)
-    + (IF m < 0 THEN Mom ELSE 0) + f)
+    + (IF m < 0 THEN Mom ELSE 0))
+Buys(p, m) == w * (IF Leans THEN Dca ELSE 0) + AgendaBuys(p, m)
+Sells(p, m, f) == AgendaSells(p, m) + w * f
+
+\* Excitation (market Price.Boost): an agenda flow a of a side heated or
+\* not by its trades in the step before. Excites is FALSE without one,
+\* and the heat then never changes, so a config without excitation has
+\* the states it had.
+Excites == ExHot # ExDen \/ ExCold # ExDen
+Boost(a, heat) == Div(a * (CASE heat = 2 -> ExHot [] heat = 1 -> ExDen [] OTHER -> ExCold), ExDen)
+Heat(own, other) == IF ~Excites THEN 0 ELSE IF own > 0 THEN 2 ELSE IF other > 0 THEN 1 ELSE 0
 
 \* The threshold classes that panic this step: triggered by the fall over
 \* the window and armed. Each fires once and re-arms only once its trigger
@@ -243,6 +270,7 @@ Init ==
     /\ fired = {}
     /\ sold = [k \in Thresholds |-> 0]
     /\ thin = 0
+    /\ hotB = 0 /\ hotS = 0
 
 \* Market.Advance has run: reads at this step read lp. Under "move_first"
 \* the quote is taken, then the price moves before the orders.
@@ -250,27 +278,33 @@ Quote ==
     /\ phase = "quote"
     /\ quote' = lp
     /\ phase' = IF Mutation = "move_first" THEN "move" ELSE "orders"
-    /\ UNCHANGED <<w, lp, last, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
+    /\ UNCHANGED <<w, lp, last, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin, hotB, hotS>>
 
 \* Every order of the step is quoted the current price and heard; the
 \* floats take the sales and pay what they can of the buys, and a buy they
 \* cannot pay is refused, still heard. The panicking classes sell Panic a
-\* wallet each and fire.
+\* wallet each and fire. The agendas' part of each side, a trader's panic
+\* included, is boosted by the heat their trades left the step before,
+\* and heats the step after if it is not nothing.
 Orders ==
     /\ phase = "orders"
     /\ fired' = fired \cup Panicking
     /\ sold' = [k \in Thresholds |-> sold[k] + (IF k \in Panicking THEN 1 ELSE 0)]
-    /\ \E f \in Forcing :
-        LET b == Buys(lp, last)
-            s == Sells(lp, last, f) + w * Panic * Cardinality(Panicking)
-            out == Min(b, floats + s)
-        IN /\ buy' = buy + b
-           /\ sell' = sell + s
-           /\ paid' = paid + out
-           /\ floats' = floats + s - out
-           /\ float' = float + s - out
-           /\ fills' = fills \cup (IF b + s > 0 THEN {lp} ELSE {})
-           /\ noise' = IF f = 0 THEN noise ELSE noise + 1
+    /\ LET ab == AgendaBuys(lp, last)
+           sa == AgendaSells(lp, last) + w * Panic * Cardinality(Panicking)
+       IN /\ hotB' = Heat(ab, sa)
+          /\ hotS' = Heat(sa, ab)
+          /\ \E f \in Forcing :
+              LET b == Buys(lp, last) - ab + Boost(ab, hotB)
+                  s == Sells(lp, last, f) - AgendaSells(lp, last) + Boost(sa, hotS)
+                  out == Min(b, floats + s)
+              IN /\ buy' = buy + b
+                 /\ sell' = sell + s
+                 /\ paid' = paid + out
+                 /\ floats' = floats + s - out
+                 /\ float' = float + s - out
+                 /\ fills' = fills \cup (IF b + s > 0 THEN {lp} ELSE {})
+                 /\ noise' = IF f = 0 THEN noise ELSE noise + 1
     /\ phase' = "restock"
     /\ UNCHANGED <<w, lp, last, quote, stocked, crashes, jumps, pre, since, back, moves, fall, thin>>
 
@@ -284,7 +318,7 @@ Restock ==
           /\ float' = float + r
           /\ stocked' = stocked + r
     /\ phase' = AfterRestock
-    /\ UNCHANGED <<w, lp, last, quote, buy, sell, paid, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
+    /\ UNCHANGED <<w, lp, last, quote, buy, sell, paid, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin, hotB, hotS>>
 
 \* market price.next: the walk's tick, the pull and the step's excess
 \* demand make the next step's price, and the flow starts again. The move
@@ -303,7 +337,7 @@ Step(d) ==
     /\ thin' = IF Abs(d) > ThinAt THEN Min(thin + 1, MaxThin) ELSE 0
     /\ buy' = 0 /\ sell' = 0 /\ paid' = 0 /\ float' = 0 /\ stocked' = 0 /\ fills' = {}
     /\ phase' = IF Mutation = "move_first" THEN "orders" ELSE "quote"
-    /\ UNCHANGED <<w, quote, floats, crashes>>
+    /\ UNCHANGED <<w, quote, floats, crashes, hotB, hotS>>
 
 Move ==
     /\ phase = "move"
@@ -338,7 +372,7 @@ Crash ==
     /\ IF Mutation = "lossy_snapshot"
        THEN buy' = 0 /\ sell' = 0 /\ paid' = 0
        ELSE UNCHANGED <<buy, sell, paid>>
-    /\ UNCHANGED <<w, phase, lp, last, quote, floats, float, stocked, fills, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
+    /\ UNCHANGED <<w, phase, lp, last, quote, floats, float, stocked, fills, jumps, noise, pre, since, back, moves, fall, fired, sold, thin, hotB, hotS>>
 
 Engine == Quote \/ Orders \/ Restock \/ Move \/ Jump
 
@@ -369,6 +403,7 @@ TypeOK ==
     /\ fired \subseteq Thresholds
     /\ sold \in [Thresholds -> Nat]
     /\ thin \in 0..MaxThin
+    /\ hotB \in 0..2 /\ hotS \in 0..2
 
 \* The price stays in the band: it is never absorbed at zero (Lo) nor runs
 \* away (Hi), with no floor or cap in the rules.
