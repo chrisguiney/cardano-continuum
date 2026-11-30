@@ -423,16 +423,20 @@ const (
 // branching ratio of 0.8 with a quarter of a trade's offspring on the
 // other side (n (1 - c) and n c), decaying over five steps, the scale on
 // which real ADA's volume autocorrelation halves; the earlier moves'
-// attention over one step at 0.8 of the same step's, whose 1.68 the
-// notebook fitted to real ADA's vol-volume correlation (section 4).
+// attention over one step at 0.8 of the same step's. The notebook fitted
+// the same step's to 1.68 on its model (section 4); 2.4 is the engine's
+// fit to real ADA's vol-volume correlation, 0.428, on the agendas' trade
+// count (lab/market/engine.py price_targets) over eight m1 seeds of 200
+// wallets: 0.422, 0.428 and 0.467 at 1.68, 3 and 5, each within about
+// 0.014, and 2.4 on the line through them.
 const (
 	defaultBranching     = 0.8
 	defaultCross         = 0.25
 	defaultExciteSpan    = 50
 	defaultBackground    = 50
 	defaultGainAverage   = 3600
-	defaultAttentionSame = 1.68
-	defaultAttentionPast = 1.344
+	defaultAttentionSame = 2.4
+	defaultAttentionPast = 1.92
 	defaultAttentionSpan = 10
 )
 

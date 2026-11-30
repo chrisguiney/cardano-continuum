@@ -19,8 +19,8 @@ func TestMarketsExciteDefaults(t *testing.T) {
 	}
 	e := f.Markets.ADA.Excite
 	n := e.Matrix()
-	if n != [2][2]float64{{0.6, 0.2}, {0.2, 0.6}} || e.Span != 50 || e.Background != 50 || e.GainAverage != 3600 || *e.AttentionPast != 1.344 ||
-		*e.AttentionSame != 1.68 || e.AttentionSpan != 10 || !*e.KeepRate {
+	if n != [2][2]float64{{0.6, 0.2}, {0.2, 0.6}} || e.Span != 50 || e.Background != 50 || e.GainAverage != 3600 || *e.AttentionPast != 1.92 ||
+		*e.AttentionSame != 2.4 || e.AttentionSpan != 10 || !*e.KeepRate {
 		t.Fatalf("excite %+v, want the lab's variant (c)", e)
 	}
 	if r := Radius(n); math.Abs(r-0.8) > 1e-12 || !e.Active() {
