@@ -139,9 +139,15 @@ type Move struct {
 // wallet, the start is the resting price, from the first step, and a
 // displaced price returns to it at r = impact n (q_fiat - q_forced +
 // eta s0) per hour, n steps an hour, the q the fiat-sized flows per wallet
-// a step in depths. The map is
-// stable while impact (q_fiat - q_forced + eta s0) is under two, and a
-// profile is refused at load when impact s0 (1 + eta) is not. eta reads
+// a step in depths. Linearised, the step map is two-state, the gap and
+// the averaged flow: a = impact (q_fiat - q_forced) acts through the
+// average, c = impact eta s0 + kappa dt at once, and it settles iff
+// Jury's conditions hold, |(1 - g)(1 - c)| < 1, g (a + c) > 0 and
+// (2 - g)(2 - c) - g a > 0 (profile.Settles), 0 < a + c < 2 with no
+// average. Forced sales past fiat buying make a + c negative, and the gap
+// then grows; a profile is refused at load when the map does not settle
+// at the start's rest, q_fiat = s0. The map rings at m1's numbers
+// (eigenvalues of size 0.87 a step), which is not instability. eta reads
 // the fundamental, so the resting price follows a share eta/(1+eta) of
 // the news. lab/closed.ipynb derives each of these, and
 // lab/market/closed.py is the same rule as a mean field.

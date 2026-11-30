@@ -207,3 +207,42 @@ func unsettledPastGainTwo(t *rapid.T) {
 }
 
 func TestSettleFailsPastGainTwo(t *testing.T) { rapid.Check(t, unsettledPastGainTwo) }
+
+// The profile's guard (profile.Settles) decides what the price rule does:
+// a closed market whose flow and supply gains, a = impact s0 and c =
+// impact eta s0 + kappa dt, are drawn from a hundredth to four times the
+// window's bound, heard alone or averaged over 10-300 s, takes a small
+// displacement under a hundredth of itself within 5000 steps when the
+// guard accepts it, and past a hundred times itself when the guard
+// refuses it. Draws within 10% of a bound (the verdict changes between
+// the gains scaled by 1.1 and by 1/1.1) are skipped: a finite run settles
+// or grows too slowly there to tell.
+func guardDecides(t *rapid.T) {
+	c := drawClosed(t, 1, 1)
+	gamma := 1.0
+	if rapid.Bool().Draw(t, "averaged") {
+		c.smooth = rapid.Float64Range(10, 300).Draw(t, "smooth")
+		gamma = -math.Expm1(-profile.DefaultMarkets().Step / c.smooth)
+	}
+	a := math.Exp(rapid.Float64Range(math.Log(0.01), math.Log(4*(4/gamma-2))).Draw(t, "ln a"))
+	c.impact = a / c.s0
+	kdt := c.kappa * profile.DefaultMarkets().Step / 3600
+	settles := func(scale float64) bool {
+		return profile.Settles(scale*a, scale*c.impact*c.eta*c.s0+kdt, gamma)
+	}
+	if settles(1.1) != settles(1/1.1) {
+		return
+	}
+	u0 := drawGap(t) / 10
+	u, _ := walkClosed(c, u0, 5000)
+	widest := 0.0
+	for _, v := range u {
+		widest = max(widest, math.Abs(v))
+	}
+	end := math.Abs(u[len(u)-1])
+	if ok := settles(1); ok && end > 0.01*math.Abs(u0)+fpSlack || !ok && widest < 100*math.Abs(u0) {
+		t.Fatalf("a %g, c %g, gamma %g: guard settles %v, gap %g ended at %g, widest %g", a, c.impact*c.eta*c.s0+kdt, gamma, ok, u0, end, widest)
+	}
+}
+
+func TestSettleAsTheGuardDecides(t *testing.T) { rapid.Check(t, guardDecides) }

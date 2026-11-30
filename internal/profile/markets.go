@@ -540,7 +540,7 @@ func (m Markets) validate() error {
 	if m.ADA.Supply.Every < m.Step {
 		return fieldErr("markets.ada.supply.every", "must be at least step (%s), got %s", ff(m.Step), ff(m.ADA.Supply.Every))
 	}
-	if err := m.ADA.stable(); err != nil {
+	if err := m.ADA.stable(m.Step); err != nil {
 		return err
 	}
 	if !(m.Extra >= 0 && m.Extra < 1) {
@@ -565,24 +565,49 @@ func (m Markets) validate() error {
 }
 
 // stable refuses a filled ADA path whose price rule or float pull does
-// not settle. A displaced price heard step by step is multiplied each step
-// by 1 - a, where a = impact (q_fiat - q_forced + eta s0) and the q are
-// the fiat-sized flows per wallet a step in depths. The profile does not
-// know the flows, so the gain checked is a market resting at the start on
-// fiat-sized buying alone, q_fiat = s0: a = impact s0 (1 + eta). Past 2
-// the gap flips sign and grows (lab/closed.ipynb). A restock moves a float
+// not settle. The profile does not know the flows, so the price map is
+// checked at a market resting at the start on fiat-sized buying alone,
+// q_fiat = s0 and q_forced = 0 (Settles), steps of step seconds apart. A
+// path with no feedback at all (no impact, or no supply, and no pull) is
+// the exogenous walk and has nothing to settle. A restock moves a float
 // rho times the interval of the way to its target, so past one it
 // overshoots.
-func (a ADAPath) stable() error {
-	impact, _ := a.Feedback()
+func (a ADAPath) stable(step float64) error {
+	impact, kappa := a.Feedback()
 	s0, eta, rho := a.Supply.Terms()
-	if gain := impact * s0 * (1 + eta); gain >= 2 {
-		return fieldErr("markets.ada", "linearised gain impact × s0 × (1 + eta) must be under 2, got %s (impact %s, supply.s0 %s, supply.eta %s)", ff(gain), ff(impact), ff(s0), ff(eta))
+	gamma := 1.0
+	if *a.Smooth > 0 {
+		gamma = -math.Expm1(-step / *a.Smooth)
+	}
+	flow, now := impact*s0, impact*eta*s0+kappa*step/3600
+	if (flow != 0 || now != 0) && !Settles(flow, now, gamma) {
+		return fieldErr("markets.ada", "the price map does not settle at the start's rest: a = impact × s0 = %s, c = impact × eta × s0 + kappa × dt = %s, gamma = %s fail Jury's test (impact %s, supply.s0 %s, supply.eta %s, kappa %s, smooth %s s)",
+			ff(flow), ff(now), ff(gamma), ff(impact), ff(s0), ff(eta), ff(kappa), ff(*a.Smooth))
 	}
 	if pull := rho * a.Supply.Every / 3600; pull > 1 {
 		return fieldErr("markets.ada.supply", "rho × every (hours) must be at most 1, got %s (rho %s per hour, every %s s)", ff(pull), ff(rho), ff(a.Supply.Every))
 	}
 	return nil
+}
+
+// Settles reports whether the closed market's price map takes a small gap
+// back to rest (lab/market/closed.py stable, derived in lab/derive/closed.py
+// smoothed_map). a is the flow's part of the linearised gain, impact
+// (q_fiat - q_forced) at the rest with the q the fiat-sized flows per
+// wallet a step in depths; it acts through the wanted flow's average, of
+// weight gamma a step (1 with no average). c, impact eta s0 + kappa dt, is
+// the part that acts at once: the supply and the pull read the price
+// itself. On the gap and the averaged flow the map has trace
+// T = 2 - gamma - c - gamma a and determinant D = (1 - gamma)(1 - c), and
+// Jury's conditions put both eigenvalues inside the unit circle iff
+// |D| < 1, 1 - T + D = gamma (a + c) > 0 and 1 + T + D =
+// (2 - gamma)(2 - c) - gamma a > 0. With no average that is 0 < a + c < 2:
+// a gain at or below zero, as forced sales past fiat buying give, does not
+// shrink the gap. A map that settles may ring: complex eigenvalues are not
+// instability.
+func Settles(a, c, gamma float64) bool {
+	d := (1 - gamma) * (1 - c)
+	return math.Abs(d) < 1 && gamma*(a+c) > 0 && (2-gamma)*(2-c)-gamma*a > 0
 }
 
 // validate checks a filled panic section against the step.

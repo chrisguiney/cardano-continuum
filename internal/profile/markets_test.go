@@ -358,19 +358,27 @@ func TestADADefaultsAreVolFirst(t *testing.T) {
 	}
 }
 
-// The closed market's price map is stable while its linearised gain,
-// impact s0 (1 + eta), is under 2 (lab/closed.ipynb; market's settle
-// properties show 2 is tight), and the float pull overshoots its target
-// once rho times the restock interval passes one. Each guard refuses its
-// terms just past the bound, naming it, and takes them just inside.
+// The closed market's price map is checked at the start's rest by Jury's
+// test on its two-state map (Settles): heard step by step (smooth 0) it
+// settles while 0 < a + c < 2, a = impact s0 and c = impact eta s0 + kappa
+// dt, and averaged over smooth seconds the window lets a far larger flow
+// gain through, a < 4/gamma - 2 with eta and kappa 0 (24.05 at a minute).
+// The float pull overshoots its target once rho times the restock
+// interval passes one. Each guard refuses its terms just past the bound,
+// naming it, and takes them just inside; the default market, whose map
+// rings, is taken.
 func TestMarketsStabilityBounds(t *testing.T) {
 	for _, c := range []struct {
 		name, ada, bound string
 		ok               bool
 	}{
-		{"gain inside", "{impact: 0.9995, supply: {s0: 1, eta: 1}}", "", true},
-		{"gain at 2", "{impact: 1, supply: {s0: 1, eta: 1}}", "impact × s0 × (1 + eta)", false},
-		{"gain past 2", "{impact: 1.0005, supply: {s0: 1, eta: 1}}", "impact × s0 × (1 + eta)", false},
+		{"heard alone inside", "{impact: 0.9995, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}}", "", true},
+		{"heard alone at 2", "{impact: 1, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}}", "does not settle", false},
+		{"heard alone past 2", "{impact: 1.0005, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}}", "does not settle", false},
+		{"averaged at 2", "{impact: 1, kappa: 0, supply: {s0: 1, eta: 1}}", "", true},
+		{"averaged inside", "{impact: 24, kappa: 0, supply: {s0: 1, eta: 0}}", "", true},
+		{"averaged past the window's bound", "{impact: 24.1, kappa: 0, supply: {s0: 1, eta: 0}}", "does not settle", false},
+		{"default", "{}", "", true},
 		{"pull inside", "{supply: {rho: 60, every: 60}}", "", true},
 		{"pull past one", "{supply: {rho: 60.06, every: 60}}", "rho × every", false},
 		{"pull past one hourly", "{supply: {rho: 1.001, every: 3600}}", "rho × every", false},
