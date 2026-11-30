@@ -121,9 +121,24 @@ markets:
   # pull brings the price back. min 0.67 puts the |r| autocorrelation at
   # lag 1 at real ADA's 0.166, and a window of one step keeps its short
   # memory (lab/depth.ipynb, variant iv; min 1 is no thinning).
+  # excite makes trades and price moves draw more trading (lab/hawkes.ipynb,
+  # variant c): every wallet's sale and buy scores are multiplied by the
+  # market's lambda / mu, a Hawkes process over the agendas' trades whose
+  # branching matrix n (rows the excited side, sell then buy) has spectral
+  # radius 0.8, a trade causing 0.6 of its own side and 0.2 of the other
+  # over about span seconds, and by an attention gain on the size of the
+  # earlier steps' moves (attention_past, over attention_span seconds) and
+  # of the move the step itself makes (attention_same), fitted in the lab
+  # to real ADA's 0.43 correlation of |r| with log volume. keep_rate scales
+  # the background to (I - n) mu and divides the gain by its average over
+  # gain_average seconds, so excitation re-times trading instead of
+  # multiplying it; mu is the decisions' chances to trade at unexcited
+  # scores over background seconds. A zero n and zero attention are no
+  # excitation.
   ada:
     {start: 0.146596, news_vol: 0.6012, noise_vol: 0.2009, drift: 0, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.06918, wallet_depth: 40, average: 7200, smooth: 60, impact: 0.02, kappa: 0.3, trend: 0,
-     supply: {s0: 1.34, eta: 4, rho: 8, target: 0, every: 60}, depth: {min: 0.67, window: 10}}
+     supply: {s0: 1.34, eta: 4, rho: 8, target: 0, every: 60}, depth: {min: 0.67, window: 10},
+     excite: {n: [[0.6, 0.2], [0.2, 0.6]], span: 50, background: 50, gain_average: 3600, attention_past: 1.344, attention_same: 1.68, attention_span: 10, keep_rate: true}}
   # The fallback for a currency that sets no vol or reversion of its own;
   # drift_scale multiplies each currency's yearly drift down to a run's span.
   fx: {vol: 0.02, reversion: 1, drift_scale: 0.2}

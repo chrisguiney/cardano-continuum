@@ -141,12 +141,14 @@ func TestHistoryIsRealised(t *testing.T) {
 }
 
 // Saving and loading the price state continues the path exactly, the
-// book's thinning included (State.Swing).
+// book's thinning (State.Swing) and the excitation (State.Excite)
+// included.
 func TestSaveLoadContinues(t *testing.T) {
 	a := path(6)
 	fill := func(p *Path, k sched.Time) {
 		at := k * stepMs
 		p.Price().Advance(at, wallets)
+		p.Price().Count(at, k%5 < 2)
 		p.Price().Want(at, side(k%5 < 2), float64(200+k%11*40))
 		p.Price().Want(at, Forced, float64(k%3*30))
 		p.Price().Fill(at, k%5 < 2, float64(100+k%11*40))
@@ -166,6 +168,11 @@ func TestSaveLoadContinues(t *testing.T) {
 		at := k * stepMs
 		if a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) || a.Price().Dip(at) != b.Price().Dip(at) {
 			t.Fatalf("step %d: loaded path %v, original %v", k, b.ADA(at), a.ADA(at))
+		}
+		sa, ba := a.Price().Boost(at)
+		sb, bb := b.Price().Boost(at)
+		if sa != sb || ba != bb || sa == 1 {
+			t.Fatalf("step %d: loaded boost %v %v, original %v %v", k, sb, bb, sa, ba)
 		}
 		fa, oka := a.Price().Fall(at)
 		fb, okb := b.Price().Fall(at)

@@ -76,6 +76,34 @@ func (p *Price) Want(at sched.Time, side market.Side, amount uint64) {
 	p.px.Want(at, side, float64(amount)/lovelace)
 }
 
+// Boost is what the market's excitation multiplies the wallets' sale and
+// buy scores by at at (market Price.Boost): 1 and 1 without a market or
+// an excitation.
+func (p *Price) Boost(at sched.Time) (sell, buy float64) {
+	if p.px == nil {
+		return 1, 1
+	}
+	return p.px.Boost(at)
+}
+
+// Count adds an agenda's chosen trade at at, a buy or a sale, to the
+// trades that excite the steps after (market Price.Count).
+func (p *Price) Count(at sched.Time, buy bool) {
+	if p.px == nil {
+		return
+	}
+	p.px.Count(at, buy)
+}
+
+// Expect adds a decision's unexcited chances to sell and to buy to at's
+// background (market Price.Expect).
+func (p *Price) Expect(at sched.Time, sell, buy float64) {
+	if p.px == nil {
+		return
+	}
+	p.px.Expect(at, sell, buy)
+}
+
 // Save is ADA/USD's state, the price's snapshot section; nil without a
 // market.
 func (p *Price) Save() *market.State {

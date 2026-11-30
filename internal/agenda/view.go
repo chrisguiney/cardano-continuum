@@ -99,6 +99,15 @@ type Market interface {
 	Burst() float64
 }
 
+// Excitation is the market's cross-excited order arrival (market
+// Price.Boost, profile.Excite) as the trading agendas see it.
+type Excitation interface {
+	// Boost is what a sale's score and a buy's are multiplied by now,
+	// the same for every wallet: trades and price moves draw trading.
+	// Exactly 1 and 1 without an excitation.
+	Boost() (sell, buy float64)
+}
+
 const noGuard = "no stake-floor guard in view"
 
 // vetStep asks the floor about a pool step (GoDark, RetirePool) already

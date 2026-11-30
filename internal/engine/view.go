@@ -93,6 +93,9 @@ func (v view) Rewards(id population.ActorID) profile.Lovelace {
 // Calls implements agenda.Positions.
 func (v view) Calls(id population.ActorID) string { return v.e.in.Calls(id) }
 
+// Boost implements agenda.Excitation.
+func (v view) Boost() (sell, buy float64) { return v.e.co.Price.Boost(v.e.clk.Now()) }
+
 // Burst implements agenda.Market.
 func (v view) Burst() float64 { return v.e.pc.Burst(v.e.clk.Now()) }
 

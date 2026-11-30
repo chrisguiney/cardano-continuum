@@ -53,6 +53,9 @@ type State struct {
 	// span and the book's memory stay their own; the walk's step variance
 	// before any move. The book's share at the next step reads it.
 	Swing float64 `json:"swing"`
+	// Excite is the cross-excited order arrival's state (profile.Excite);
+	// nil without an active one.
+	Excite *Excitation `json:"excite,omitempty"`
 }
 
 // Side is the kind of an order the price hears: a wanted buy, a wanted
@@ -228,6 +231,8 @@ type terms struct {
 	// mu is the depth's moving variance's weight on a step's squared
 	// return: 1 - exp(-dt/window).
 	mu float64
+	// ex is the excitation's terms; nil without an active one.
+	ex *exciter
 }
 
 func newPrice(c *curve) *Price {
@@ -237,7 +242,7 @@ func newPrice(c *curve) *Price {
 	window := max(c.m.Births.Window, c.m.Deaths.Window)
 	panicWindow, _ := c.m.Panic.Steps(c.m.Step)
 	sd := walkSD(a, c.dt)
-	return &Price{
+	p := &Price{
 		c: c,
 		t: terms{
 			impact:      impact,
@@ -253,10 +258,15 @@ func newPrice(c *curve) *Price {
 			dmin:        a.Depth.Share(),
 			calm:        sd,
 			mu:          -math.Expm1(-c.m.Step / a.Depth.Window),
+			ex:          newExciter(a.Excite, c.m.Step, sd),
 		},
 		keep: int(math.Ceil(window/c.m.Step)) + 1,
 		s:    State{Log: math.Log(a.Start), Mean: math.Log(a.Start), Var: sd * sd, Swing: sd * sd},
 	}
+	if p.t.ex != nil {
+		p.s.Excite = p.t.ex.start()
+	}
+	return p
 }
 
 // log is ln ADA/USD at step k: the state's at its step, the realised one
@@ -334,6 +344,9 @@ func (p *Price) next(wallets int) (Move, bool) {
 		s.Vars = slices.Delete(s.Vars, 0, len(s.Vars)-p.t.window)
 	}
 	r := next - s.Log
+	if x := p.t.ex; x != nil {
+		x.advance(s.Excite, x.gain(s.Excite, p.move()), r)
+	}
 	s.Var += p.t.lambda * (r*r - s.Var)
 	s.Swing += p.t.mu * (r*r - s.Swing)
 	s.Step, s.Log, s.Net, s.Supplied = k+1, next, net, s.Supplied+supply
@@ -352,6 +365,61 @@ func (p *Price) share() float64 {
 		return 1
 	}
 	return min(max(p.t.calm/sigma, p.t.dmin), 1)
+}
+
+// move is the log move the walk makes in the step the price is at,
+// through the book's share: news, noise and jumps over the share, and any
+// shock as it is, which meets no book (next's move less the pull and the
+// impact).
+func (p *Price) move() float64 {
+	k := p.s.Step
+	shock := p.c.shocks[k+1]
+	return (p.c.point(k+1).ada-p.c.point(k).ada-shock)/p.share() + shock
+}
+
+// Boost is what the market's excitation (profile.Excite) multiplies a
+// sale's and a buy's score by at t, which the engine has advanced to: the
+// trades and moves before t's step, and the move the walk makes in it. It
+// is the same for every wallet and every time in a step, and exactly 1
+// and 1 without an active excitation.
+func (p *Price) Boost(t sched.Time) (sell, buy float64) {
+	if p.t.ex == nil {
+		return 1, 1
+	}
+	check.Pre(p.c.step0(t) == p.s.Step, "market.Price.Boost: the engine advances to a decision's step first")
+	m := p.t.ex.boost(p.s.Excite, p.t.ex.gain(p.s.Excite, p.move()))
+	return m[0], m[1]
+}
+
+// Count adds an agenda's sale, or its buy, at t, which the engine has
+// advanced to, to the step's trades: what excites the steps after. A
+// household's fiat-sized trade or an abandonment's sell-out is not
+// counted: they are not choices the scores made. Without an active
+// excitation it does nothing.
+func (p *Price) Count(t sched.Time, buy bool) {
+	if p.t.ex == nil {
+		return
+	}
+	check.Pre(p.c.step0(t) == p.s.Step, "market.Price.Count: the engine advances to a trade's step first")
+	if buy {
+		p.s.Excite.Counts[1]++
+		return
+	}
+	p.s.Excite.Counts[0]++
+}
+
+// Expect adds a decision at t, which the engine has advanced to, to the
+// step's background: sell and buy are its chance to sell and to buy at
+// its scores before Boost multiplied them (agenda Decision.Unexcited).
+// Without an active excitation it does nothing.
+func (p *Price) Expect(t sched.Time, sell, buy float64) {
+	if p.t.ex == nil {
+		return
+	}
+	check.Pre(p.c.step0(t) == p.s.Step, "market.Price.Expect: the engine advances to a decision's step first")
+	check.Pre(sell >= 0 && buy >= 0, "market.Price.Expect: a chance is not negative")
+	p.s.Excite.Expected[0] += sell
+	p.s.Excite.Expected[1] += buy
 }
 
 // Dip is how far ADA/USD at t is under its moving average over the
@@ -412,6 +480,10 @@ func (p *Price) Save() State {
 	s := p.s
 	s.Recent = slices.Clone(s.Recent)
 	s.Vars = slices.Clone(s.Vars)
+	if s.Excite != nil {
+		e := *s.Excite
+		s.Excite = &e
+	}
 	return s
 }
 
@@ -427,6 +499,16 @@ func (p *Price) Load(s State) error {
 	}
 	if s.Var < 0 || s.Swing < 0 || slices.ContainsFunc(s.Vars, func(v float64) bool { return v < 0 }) {
 		return fmt.Errorf("market: price state at step %d holds a negative variance", s.Step)
+	}
+	if (s.Excite == nil) != (p.t.ex == nil) {
+		return fmt.Errorf("market: price state at step %d has excitation state %v, the market an excitation %v", s.Step, s.Excite != nil, p.t.ex != nil)
+	}
+	if p.t.ex != nil {
+		if err := p.t.ex.check(s.Excite); err != nil {
+			return err
+		}
+		e := *s.Excite
+		s.Excite = &e
 	}
 	s.Recent = slices.Clone(s.Recent)
 	s.Vars = slices.Clone(s.Vars)

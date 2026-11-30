@@ -121,7 +121,7 @@ func DecisionKinds() []string { return wire.DecisionKinds() }
 func Digest(blockCbor []byte) ([]byte, error) { return wire.Digest(blockCbor) }
 
 // snapshotVersion is bumped whenever snapshot's shape changes.
-const snapshotVersion = 22
+const snapshotVersion = 23
 
 // snapshotHumanless is the last snapshot version without humans: it loads
 // as a run whose wallets are their own owners.

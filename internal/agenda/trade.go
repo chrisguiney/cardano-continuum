@@ -3,6 +3,7 @@ package agenda
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/chrisguiney/cardano-continuum/internal/population"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
@@ -128,6 +129,56 @@ func trade(a population.Actor, v View, bal purse, hodl bool) []Score {
 		buy = off(profile.IntentBuyADA, "owner has no fiat above its buffer of bills")
 	}
 	return []Score{buy, sell(a, pos, bal, hodl)}
+}
+
+// excite multiplies the sale and buy scores in ss by the market's boosts,
+// sells and buys, each panic's part with its sale, so a panic keeps its
+// share of the sale. A boost of 1 leaves a score as it was, bit for bit,
+// reason and all.
+func excite(ss []Score, sells, buys float64) []Score {
+	out := slices.Clone(ss)
+	for i, s := range out {
+		f := sells
+		switch s.Kind {
+		case profile.IntentBuyADA:
+			f = buys
+		case profile.IntentSellADA:
+		default:
+			continue
+		}
+		if f == 1 || s.Value <= 0 {
+			continue
+		}
+		s.Value *= f
+		s.Panic *= f
+		s.Why += fmt.Sprintf("; trading drawn %.2fx", f)
+		out[i] = s
+	}
+	return out
+}
+
+// chances is the chance a draw from ss, weighted by w as Choose weights
+// it, would pick a sale and a buy.
+func chances(ss []Score, w map[profile.IntentKind]float64) (sell, buy float64) {
+	var total float64
+	for _, s := range ss {
+		weight := 1.0
+		if x, ok := w[s.Kind]; ok {
+			weight = finite(x)
+		}
+		e := finite(s.Value) * weight
+		total += e
+		switch s.Kind {
+		case profile.IntentSellADA:
+			sell += e
+		case profile.IntentBuyADA:
+			buy += e
+		}
+	}
+	if total <= 0 || math.IsInf(total, 0) {
+		return 0, 0
+	}
+	return sell / total, buy / total
 }
 
 // sell scores a sale from the wallet's gain on its cost basis and, for a

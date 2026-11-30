@@ -1,9 +1,13 @@
 package agenda
 
 import (
+	"math"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"testing"
+
+	"pgregory.net/rapid"
 
 	"github.com/chrisguiney/cardano-continuum/internal/population"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
@@ -167,3 +171,97 @@ func TestBrokeOwnerScoresNoBuy(t *testing.T) {
 		}
 	}
 }
+
+// excitedMarket is a market whose excitation boosts sales by sell and
+// buys by buy.
+type excitedMarket struct {
+	trading
+	sell, buy float64
+}
+
+func (e excitedMarket) Boost() (sell, buy float64) { return e.sell, e.buy }
+
+// The market's excitation multiplies every trading agenda's buy score by
+// its buy boost and its sale score, the panic's part with it, by its sell
+// boost before the draw, so a panic keeps its share of the sale; a sale
+// off the table stays off. The decision keeps the chances of a sale and a
+// buy the scores had before.
+func TestDecideScoresTimesTheBoost(t *testing.T) {
+	pos := Position{Currency: "EUR", Gain: -0.3, Short: -0.2, Sigma: 0.01, Panic: true}
+	w := map[profile.IntentKind]float64{profile.IntentSellADA: 2}
+	for _, name := range tradeAgendas {
+		p := mustFor(t, name)
+		plain := Decide(trader(1, 0.5), rand.New(rand.NewPCG(1, 2)), market(pos), p, w)
+		hot := Decide(trader(1, 0.5), rand.New(rand.NewPCG(1, 2)), excitedMarket{trading: market(pos), sell: 2.5, buy: 0.4}, p, w)
+		for _, k := range []profile.IntentKind{profile.IntentBuyADA, profile.IntentSellADA} {
+			f := 2.5
+			if k == profile.IntentBuyADA {
+				f = 0.4
+			}
+			a, b := scoreOf(plain.Scores, k), scoreOf(hot.Scores, k)
+			if b.Value != a.Value*f || b.Panic != a.Panic*f {
+				t.Fatalf("%s %s: boosted %v (panic %v), want %v times %v (panic %v)", name, k, b.Value, b.Panic, f, a.Value, a.Panic)
+			}
+		}
+		var total float64
+		for _, s := range plain.Scores {
+			total += s.Value * *s.Weight
+		}
+		sell, buy := hot.Unexcited()
+		ws, wb := scoreOf(plain.Scores, profile.IntentSellADA).Value*2/total, scoreOf(plain.Scores, profile.IntentBuyADA).Value/total
+		if math.Abs(sell-ws) > 1e-15 || math.Abs(buy-wb) > 1e-15 {
+			t.Fatalf("%s: unexcited chances %v %v, want %v %v", name, sell, buy, ws, wb)
+		}
+		if s, b := plain.Unexcited(); s != 0 || b != 0 {
+			t.Fatalf("%s: a decision without an excitation has unexcited chances %v %v", name, s, b)
+		}
+	}
+	empty := excitedMarket{trading: market(pos), sell: 3, buy: 3}
+	empty.balance = 0
+	d := Decide(trader(1, 0.5), rand.New(rand.NewPCG(1, 2)), empty, mustFor(t, "profit"), nil)
+	if v := scoreOf(d.Scores, profile.IntentSellADA).Value; v != 0 {
+		t.Fatalf("an empty wallet's boosted sale scores %v", v)
+	}
+}
+
+// scoreOf is the score of kind k in ss.
+func scoreOf(ss []Score, k profile.IntentKind) Score {
+	for _, s := range ss {
+		if s.Kind == k {
+			return s
+		}
+	}
+	return Score{}
+}
+
+// A boost of exactly 1 and 1, which a market without an active
+// excitation reports, is the identity: every trading agenda's decision,
+// its draw, scores and reasons, equals a market's that has no excitation
+// at all, on positions drawn across gains, trends, dips, panics and broke
+// owners.
+func boostOfOneIsTheIdentity(t *rapid.T) {
+	pos := Position{
+		Currency: "USD",
+		Gain:     rapid.Float64Range(-0.9, 3).Draw(t, "gain"),
+		Trend:    rapid.Float64Range(-0.5, 0.5).Draw(t, "trend"),
+		Dip:      rapid.Float64Range(-0.5, 0.5).Draw(t, "dip"),
+		Short:    rapid.Float64Range(-0.3, 0).Draw(t, "short"),
+		Sigma:    0.01,
+		Panic:    rapid.Bool().Draw(t, "panic"),
+		Broke:    rapid.Bool().Draw(t, "broke"),
+	}
+	name := rapid.SampledFrom(tradeAgendas).Draw(t, "agenda")
+	a := trader(rapid.Float64Range(0, 10).Draw(t, "patience"), rapid.Float64Range(0, 1).Draw(t, "aversion"))
+	p, err := For(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := rapid.Uint64().Draw(t, "seed")
+	plain := Decide(a, rand.New(rand.NewPCG(seed, 1)), market(pos), p, nil)
+	one := Decide(a, rand.New(rand.NewPCG(seed, 1)), excitedMarket{trading: market(pos), sell: 1, buy: 1}, p, nil)
+	if !reflect.DeepEqual(plain.Intent, one.Intent) || !reflect.DeepEqual(plain.Scores, one.Scores) || !reflect.DeepEqual(plain.Position, one.Position) {
+		t.Fatalf("%s at %+v: boost 1 decides %+v, no excitation %+v", name, pos, one, plain)
+	}
+}
+
+func TestBoostOfOneIsTheIdentity(t *testing.T) { rapid.Check(t, boostOfOneIsTheIdentity) }

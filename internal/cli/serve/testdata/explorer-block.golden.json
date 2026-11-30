@@ -3,12 +3,12 @@
   "evicted": false,
   "ex_mem": 0,
   "ex_steps": 0,
-  "fees": 1347416,
+  "fees": 1010518,
   "fork": false,
-  "hash": "2b0eb8176ab5b4a2047fc548f1dd479fd4a10d47be37c4c244ddd8844ccbe55b",
+  "hash": "f9bb080d015387443ac165878cbb4838ee6a97618d3954c9e24e87740f742a02",
   "header": {
-    "body_hash": "bc87b97fb0352db2fc3e6d5d3ea5649d7dad66ffc7de8b7d46ce8f3c1248c8cd",
-    "body_size": 2360,
+    "body_hash": "7cf595e45c096db0c8249a324374e8c64a04e745b0c1fd1194ca8aa6f1918cd8",
+    "body_size": 1770,
     "issuer_vkey": "0000000000000000000000000000000000000000000000000000000000000000",
     "kes_period": 0,
     "opcert_hot_vkey": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -19,10 +19,10 @@
   },
   "height": 1,
   "issuer": "f9dca21a6c826ec8acb4cf395cbc24351937bfe6560b2683ab8b415f",
-  "next": "8368f3eaf4a1d02e79ebd7ce364ccd2e8eab0e1ec5b0fe2a2d5f8a749f984c1f",
+  "next": "e971264590387c2a7056771469627cea05732af1f10a96056fcc1e2319b4144b",
   "pools": [],
   "prev": "0000000000000000000000000000000000000000000000000000000000000000",
-  "size": 3210,
+  "size": 2620,
   "slot": 10,
   "stub": false,
   "time_ms": 10000,
@@ -48,16 +48,8 @@
       "hash": "a502d5f22a7bfa830e09044401c1bc5bf06e19a0002e0c0dd5d2d63b0671104e"
     },
     {
-      "fee": 168361,
-      "hash": "a152112cf9b6b1a38c220ad5f9ab76d891c9e3cbb3d47834c6630314a0239a26"
-    },
-    {
       "fee": 168537,
       "hash": "bcb39bfb008023e289b6afeb299fadd94e4dc3a0ac7e6bb29c29cc0c42aeb6b4"
-    },
-    {
-      "fee": 168537,
-      "hash": "c24893881f3a126b28a986070a8de9e5844c05d20dd9c9fa3665bcc9fea2be3b"
     }
   ]
 }

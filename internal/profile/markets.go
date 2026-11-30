@@ -169,6 +169,8 @@ type ADAPath struct {
 	// Depth is how the book thins when the price has lately moved more
 	// than the walk alone moves it.
 	Depth Depth `yaml:"depth"`
+	// Excite is how trades and price moves draw more trading.
+	Excite Excite `yaml:"excite"`
 }
 
 // Depth thins the book in turmoil (lab/depth.ipynb, variant iv): the
@@ -417,6 +419,23 @@ const (
 	defaultDepthWindow = 10
 )
 
+// The excitation's defaults are lab/hawkes.ipynb's variant (c): a
+// branching ratio of 0.8 with a quarter of a trade's offspring on the
+// other side (n (1 - c) and n c), decaying over five steps, the scale on
+// which real ADA's volume autocorrelation halves; the earlier moves'
+// attention over one step at 0.8 of the same step's, whose 1.68 the
+// notebook fitted to real ADA's vol-volume correlation (section 4).
+const (
+	defaultBranching     = 0.8
+	defaultCross         = 0.25
+	defaultExciteSpan    = 50
+	defaultBackground    = 50
+	defaultGainAverage   = 3600
+	defaultAttentionSame = 1.68
+	defaultAttentionPast = 1.344
+	defaultAttentionSpan = 10
+)
+
 func ptr(v float64) *float64 { return &v }
 
 // DefaultMarkets is the market a bare markets section gets.
@@ -447,6 +466,7 @@ func DefaultMarkets() Markets {
 			Kappa:       ptr(defaultKappa),
 			Supply:      Supply{S0: ptr(defaultS0), Eta: ptr(defaultEta), Rho: ptr(defaultRho), Every: defaultEvery},
 			Depth:       Depth{Min: ptr(defaultDepthMin), Window: defaultDepthWindow},
+			Excite:      defaultExcite(),
 		},
 		FX:         FXPath{Vol: 0.02, Reversion: 1, DriftScale: 0.2},
 		Currencies: cs,
@@ -461,6 +481,17 @@ func DefaultMarkets() Markets {
 		Births: BirthResponse{Beta: 4, Window: 300, Min: 0.25, Max: 4},
 		Deaths: DeathResponse{Beta: 3, Window: 1800, Min: 0.5, Max: 4, Hodl: 0.5},
 		Panic:  Panic{Window: 30, Span: 300, Floor: 0.5, Refractory: 600, KMin: 2, KScale: 3},
+	}
+}
+
+// defaultExcite is the excitation a markets section that leaves it out
+// gets.
+func defaultExcite() Excite {
+	own, other := defaultBranching*(1-defaultCross), defaultBranching*defaultCross
+	keep := true
+	return Excite{
+		N: [][]float64{{own, other}, {other, own}}, Span: defaultExciteSpan, Background: defaultBackground, GainAverage: defaultGainAverage,
+		AttentionPast: ptr(defaultAttentionPast), AttentionSame: ptr(defaultAttentionSame), AttentionSpan: defaultAttentionSpan, KeepRate: &keep,
 	}
 }
 
@@ -522,6 +553,7 @@ func (m Markets) fill() Markets {
 		m.ADA.Depth.Min = d.ADA.Depth.Min
 	}
 	or(&m.ADA.Depth.Window, d.ADA.Depth.Window)
+	m.ADA.Excite = m.ADA.Excite.fill(d.ADA.Excite)
 	or(&m.FX.Vol, d.FX.Vol)
 	or(&m.FX.Reversion, d.FX.Reversion)
 	or(&m.FX.DriftScale, d.FX.DriftScale)
@@ -598,6 +630,9 @@ func (m Markets) validate() error {
 		return fieldErr("markets.ada.depth", "need 0 < min <= 1 and a finite window > 0, got min %s, window %s", ff(dm), ff(m.ADA.Depth.Window))
 	}
 	if err := m.ADA.stable(m.Step); err != nil {
+		return err
+	}
+	if err := m.ADA.Excite.validate(); err != nil {
 		return err
 	}
 	if !(m.Extra >= 0 && m.Extra < 1) {

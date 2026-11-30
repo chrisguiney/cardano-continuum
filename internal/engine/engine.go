@@ -494,6 +494,9 @@ func (e *Engine) act(ctx context.Context, at sched.Time, id population.ActorID) 
 	default:
 		d = agenda.Decide(a, r, viewOf(e), st.Policy, e.pc.Weights(st.Prof))
 	}
+	if sell, buy := d.Unexcited(); sell > 0 || buy > 0 {
+		e.co.Price.Expect(at, sell, buy)
+	}
 	d.Owner = e.co.Money.Note(a)
 	holdOrLog(e, at, id, st, d)
 	if e.pc.Wait(a, subject(st), at, d) {

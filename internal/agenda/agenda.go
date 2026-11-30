@@ -122,7 +122,17 @@ type Decision struct {
 	// Owner is the human behind the wallet, in a run with humans: whose
 	// motivation scored the intents and what the wallet is for.
 	Owner *OwnerNote `json:"owner,omitempty"`
+	// unexcited is the chance of a sale and of a buy the scores gave
+	// before the market's excitation multiplied them: what the decision
+	// adds to the background the excitation is measured against. Not
+	// logged: the scores the draw was made from are.
+	unexcited [2]float64
 }
+
+// Unexcited is the chance the decision's draw had to be a sale and a buy
+// at its scores before the market's excitation (Excitation) multiplied
+// them; zero without an excitation in the view.
+func (d Decision) Unexcited() (sell, buy float64) { return d.unexcited[0], d.unexcited[1] }
 
 // OwnerNote is the human behind a deciding wallet. Fiat and Held are cents
 // of Currency: what the owner holds and what its open buys hold of it.
@@ -200,10 +210,20 @@ func For(name profile.AgendaName) (Policy, error) {
 	return nil, fmt.Errorf("%w: %q", ErrUnknown, name)
 }
 
-// Decide scores the actor's intents and samples one using r.
+// Decide scores the actor's intents and samples one using r. A view with
+// an excitation (Excitation) multiplies the sale and buy scores by its
+// boosts before the draw, and the decision keeps the chances they had
+// before (Decision.Unexcited).
 func Decide(a population.Actor, r *rand.Rand, v View, p Policy, w map[profile.IntentKind]float64) Decision {
-	in, ss := Choose(a.ID, r, p.Score(a, v), w)
-	d := Decision{Intent: in, Scores: ss}
+	ss := p.Score(a, v)
+	var unexcited [2]float64
+	if e, ok := v.(Excitation); ok {
+		unexcited[0], unexcited[1] = chances(ss, w)
+		sells, buys := e.Boost()
+		ss = excite(ss, sells, buys)
+	}
+	in, ss := Choose(a.ID, r, ss, w)
+	d := Decision{Intent: in, Scores: ss, unexcited: unexcited}
 	if pos, ok := positionOf(v, a.ID); ok {
 		d.Position = &pos
 	}

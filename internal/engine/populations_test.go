@@ -400,6 +400,47 @@ func TestMarketsDryBuysAreHeard(t *testing.T) {
 	t.Logf("wanted %.0f ADA bought, %.0f sold (%.0f forced); %d buys and %d tranches refused as dry", wanted, sold, forced, len(dry["buy_ada"]), len(dry["invest"]))
 }
 
+// The market's excitation hears the agendas: in a market run every
+// trading decision adds its unexcited chances to the background, every
+// trade it decides heats the next steps, and the scores the wallets draw
+// from carry the boost, while a run whose profile switches the
+// excitation off has neither.
+func TestMarketsExcitationHearsTheAgendas(t *testing.T) {
+	t.Parallel()
+	for _, on := range []bool{true, false} {
+		cfg := marketsConfig(t, 26, 40)
+		if !on {
+			e := &cfg.Markets.ADA.Excite
+			e.N = [][]float64{{0, 0}, {0, 0}}
+			e.AttentionPast, e.AttentionSame = new(float64), new(float64)
+		}
+		w := newWorld(t, cfg)
+		w.run(cfg.Slots.EpochStart(4), 0, nil)
+		p, err := w.start(nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ex := p.r.Engine().co.Price.Save().Excite
+		p.stop(t)
+		drawn := 0
+		for _, rec := range logRecords(t, w.log) {
+			if rec.Kind == KindIntentChosen && bytes.Contains(rec.Body, []byte("trading drawn")) {
+				drawn++
+			}
+		}
+		switch {
+		case on && (ex == nil || !(ex.Mean[0] > 0 && ex.Mean[1] > 0 && ex.Weight > 0) || drawn == 0):
+			t.Fatalf("excited run: state %+v, %d decisions drawn from boosted scores", ex, drawn)
+		case on && !(ex.Heat[0]+ex.Heat[1] > 0.1*(ex.Mean[0]+ex.Mean[1])/ex.Weight):
+			// The start's heat decays within minutes: what is left is the
+			// counted trades', about n times the background.
+			t.Fatalf("excited run: state %+v, %d decisions drawn from boosted scores", ex, drawn)
+		case !on && (ex != nil || drawn != 0):
+			t.Fatalf("unexcited run: state %+v, %d decisions drawn from boosted scores", ex, drawn)
+		}
+	}
+}
+
 // The supply source restocks the exchanges on chain: in a fake market run
 // it is funded at genesis, pays each exchange its share of the supply
 // stream once a minute and pulls each float toward its target, its
