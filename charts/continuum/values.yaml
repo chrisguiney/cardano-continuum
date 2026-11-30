@@ -30,9 +30,10 @@ images:
   # Has sh and nc: the engine's init container waits with it for pool 0.
   wait: busybox:1.37.0
 
-# The node images the operator runs for each implementation
-# (internal/operator/render). The genesis Job pulls them before it fixes
-# systemStart; it does not choose what the pools run.
+# The node images the pools run, per implementation: the network's
+# spec.images, which the operator resolves to digests. The defaults are the
+# operator's built-in ones (internal/operator/render). The genesis Job pulls
+# them before it fixes systemStart.
 nodeImages:
   cardanoNode: ghcr.io/blinklabs-io/cardano-node:11.1.3-2
   dingo: ghcr.io/blinklabs-io/dingo:main

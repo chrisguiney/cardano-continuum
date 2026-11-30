@@ -15,6 +15,9 @@ spec:
   epochLength: {{ int $n.epochLength }}
   securityParam: {{ int $n.securityParam }}
   genesisRef: devnet-genesis
+  images:
+    cardano-node: {{ .Values.nodeImages.cardanoNode | quote }}
+    dingo: {{ .Values.nodeImages.dingo | quote }}
   topology:
     policy: mesh
   budget:

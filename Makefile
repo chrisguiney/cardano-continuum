@@ -115,14 +115,16 @@ HELM_VERSION := v4.3.2
 HELM := go run helm.sh/helm/v4/cmd/helm@$(HELM_VERSION)
 
 # chart-check lints and renders the chart with its defaults and with
-# ci/nondefault-values.yaml, and requires the engine to dial the Service the
-# operator names pool 0 (render.Name, which the chart recomputes).
+# ci/nondefault-values.yaml, requires the engine to dial the Service the
+# operator names pool 0 (render.Name, which the chart recomputes), and
+# requires the network to run the pools on nodeImages.
 .PHONY: chart-check
 chart-check: ## Lint and render the Helm chart (default and non-default values)
 	$(HELM) lint $(CHART)
 	$(HELM) lint $(CHART) -f $(CHART)/ci/nondefault-values.yaml
 	$(HELM) template continuum $(CHART) -n chart-check -f $(CHART)/ci/nondefault-values.yaml >/dev/null
 	@node=$$(go run ./hack/devup node chart-check) && $(HELM) template continuum $(CHART) -n chart-check | grep -qF -- "--node=$$node" || { echo "the chart's engine does not dial pool 0's bridge ($$node)"; exit 1; }
+	@$(HELM) template continuum $(CHART) -n chart-check --set nodeImages.dingo=chart-check/dingo:x | grep -qxF '    dingo: "chart-check/dingo:x"' || { echo "the chart's network does not run the pools on nodeImages"; exit 1; }
 
 # ko runs at a pinned version and is never added to go.mod, so a developer
 # needs only Go and Docker.
