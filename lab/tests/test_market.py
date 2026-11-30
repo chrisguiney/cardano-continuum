@@ -131,10 +131,13 @@ def m1():
 
 
 def test_noise_rate_and_stationary_sd_at_the_defaults():
+    """The old single-vol walk at vol 0.8, with m1's calm jumps (sd
+    0.06918, 0.8647 of 0.08: the book thins in turmoil)."""
     p = m1()
-    assert ou.noise_rate(p) == pytest.approx(0.64 + 0.16 / 2 + 3 * 0.0064, rel=1e-9)
-    assert ou.stationary_sd(p) == pytest.approx(math.sqrt(0.7392 / 0.6), rel=1e-9)
-    assert ou.sd_at(pl.with_(p, kappa=0.0), 4.0) == pytest.approx(math.sqrt(0.7392 * 4), rel=1e-9)
+    rate = 0.64 + 0.16 / 2 + 3 * 0.06918 ** 2
+    assert ou.noise_rate(p) == pytest.approx(rate, rel=1e-9)
+    assert ou.stationary_sd(p) == pytest.approx(math.sqrt(rate / 0.6), rel=1e-9)
+    assert ou.sd_at(pl.with_(p, kappa=0.0), 4.0) == pytest.approx(math.sqrt(rate * 4), rel=1e-9)
     assert ou.sd_at(p, 1e6) == pytest.approx(ou.stationary_sd(p), rel=1e-9)
 
 

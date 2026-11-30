@@ -104,7 +104,7 @@ func summariseClosed(plain, hit closedRun, k0 int, step float64) closedPath {
 // with go test ./internal/market -run TestLabClosedFixture -update, then
 // run the lab's test_closed.py against it.
 func TestLabClosedFixture(t *testing.T) {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	a := m.ADA
 	impact, kappa := a.Feedback()
 	s0, eta, _ := a.Supply.Terms()

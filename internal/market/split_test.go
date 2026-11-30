@@ -62,7 +62,7 @@ func jumpVar(a profile.ADAPath) float64 {
 // nearly independent (exp(-3) correlated), so the thousand of them pin the
 // spread to about 2%.
 func TestGapSettlesAtNoiseOverRootTwoKappa(t *testing.T) {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	_, kappa := m.ADA.Feedback()
 	var xs []float64
 	for s := range uint64(100) {
@@ -126,7 +126,7 @@ func TestStepVolIsRealADAs(t *testing.T) {
 // closes half its gap in ln 2 / kappa hours, to the step, and the
 // fundamental never differs.
 func TestCrashHealsAtKappa(t *testing.T) {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	plain := walk(m, seed(4), stepsPer(8))
 	m.ADA.Shocks = []profile.Shock{{At: 3600, Log: -0.693}}
 	hit := walk(m, seed(4), stepsPer(8))
@@ -215,7 +215,7 @@ func summarise(w walked, hour int) fixturePath {
 // with go test ./internal/market -run TestLabSplitFixture -update, then run
 // the lab's test_split.py against it.
 func TestLabSplitFixture(t *testing.T) {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	a := m.ADA
 	_, kappa := a.Feedback()
 	f := fixture{Step: m.Step, Hours: 4, ADA: fixtureADA{

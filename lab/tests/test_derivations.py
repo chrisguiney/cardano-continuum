@@ -128,12 +128,13 @@ def test_pull_half_life_is_the_derived_one():
 
 def test_regime_drift_is_negligible_in_a_step():
     """The regime's drift^2 dt^2 is under 0.1% of the old walk's step
-    variance, which is why step_sd leaves it out (0.0428 at vol 0.8)."""
+    variance, which is why step_sd leaves it out (0.0426 at vol 0.8 with
+    m1's calm jumps, 0.0428 with the vol-first walk's)."""
     p = pl.from_markets(pl.before_split(guide_lib.markets_params()))
     s = split.current(p)
     share = (s.drift * s.dt) ** 2 / split.step_sd(s) ** 2
     assert share < 1e-3
-    assert split.step_sd(s) == pytest.approx(0.0428, abs=1e-4)
+    assert split.step_sd(s) == pytest.approx(0.0426, abs=1e-4)
 
 
 # --- closed.ipynb, market/closed.py ----------------------------------------
@@ -336,7 +337,9 @@ def test_disposition_code_is_the_derived_curve():
 
 def test_loop_gain_and_cap_are_the_derived_ones():
     """selling.loop_gain and cascade_bound against L and A, and the
-    notebook's L = 0.26 and A = 0.042 at the defaults."""
+    notebook's L = 0.26 and A = 0.042 at the defaults. The notebook's L is
+    on the vol-first walk; m1's is 0.8647 of it (the book thins in
+    turmoil), and the trigger's floor reads that sd, so L is 0.26 / 0.8647."""
     W = selling.from_m1()
     S = split.from_markets(guide_lib.markets_params())
     L = ds.loop_gain().numeric("impact", "phi", "s", "hbar", "rho_max", "wallet_depth", "sigma_floor", "w")
@@ -352,7 +355,7 @@ def test_loop_gain_and_cap_are_the_derived_ones():
             L(fb.impact, p.phi, share, held, imp / p.k_scale, fb.wallet_depth, sig, p.window), rel=1e-12)
         assert selling.cascade_bound(p, W, S) == pytest.approx(A(fb.impact, p.phi, share, held, fb.wallet_depth), rel=1e-12)
     prop = selling.Proposed()
-    assert selling.loop_gain(prop, W, S) == pytest.approx(0.26, abs=5e-3)
+    assert selling.loop_gain(prop, W, S) * 0.8647 == pytest.approx(0.26, abs=5e-3)
     assert selling.cascade_bound(prop, W, S) == pytest.approx(0.042, abs=5e-4)
     assert selling.loop_gain(selling.Proposed(k_scale=0.0), W, S) == math.inf
 

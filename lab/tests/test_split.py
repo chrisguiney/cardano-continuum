@@ -135,15 +135,24 @@ def test_step_sd_leaves_the_regime_drift_out():
     s = split.current(defaults())
     r = np.diff(split.simulate(s, 4.0, seed=12, paths=200).ln_p, axis=1)
     assert split.step_sd(s) == pytest.approx(r.std(), rel=0.01)
-    assert split.step_sd(s) == pytest.approx(math.sqrt((0.8 ** 2 + 3 * 0.08 ** 2) / 360), rel=1e-9)
+    assert split.step_sd(s) == pytest.approx(math.sqrt((0.8 ** 2 + s.jump_rate * s.jump_sd ** 2) / 360), rel=1e-9)
+
+
+# The calm walk's scale: depth.calm_scale for the whole step thinning at
+# dmin 0.67 with a one-step window (depth.ipynb section 7), the factor on
+# news, noise and jumps that keeps the thinned walk's step sd at real
+# ADA's.
+CALM = 0.8647
+B_JUMP_SD = 0.08
 
 
 def b_split():
     """noise.ipynb's option B: real ADA's step variance, a gap spread of 0.3
-    at the default kappa, the rest news; regime off, jumps on the news."""
+    at the default kappa, the rest news; regime off, jumps on the news, of
+    sd B_JUMP_SD."""
     import os
     from market import data
-    p = defaults()
+    p = pl.with_(defaults(), jump_sd=B_JUMP_SD)
     d = data.load_daily(os.path.join(os.path.dirname(__file__), "..", "data", "ada_daily.json"))
     r, _ = data.daily_returns(d)
     total = moments.sd(r) ** 2 / p.dt
@@ -152,12 +161,15 @@ def b_split():
 
 
 def test_shipped_profile_is_option_b():
-    """profiles/m1.yaml walks noise.ipynb's option B, to the four places the
-    profile keeps."""
+    """profiles/m1.yaml walks noise.ipynb's option B scaled by CALM, to the
+    four places the profile keeps: the book thins in turmoil (its depth
+    section), and the scaled walk keeps real ADA's step sd with it."""
     s, b = split.from_markets(guide_lib.markets_params()), b_split()
-    assert (s.news, s.noise) == (pytest.approx(b.news, abs=5e-5), pytest.approx(b.noise, abs=5e-5))
-    assert (s.kappa, s.trend, s.drift, s.jump_rate, s.jump_mean, s.jump_sd, s.extras, s.step) == \
-        (b.kappa, b.trend, b.drift, b.jump_rate, b.jump_mean, b.jump_sd, b.extras, b.step)
+    assert (s.news, s.noise, s.jump_sd) == (pytest.approx(CALM * b.news, abs=5e-5), pytest.approx(CALM * b.noise, abs=5e-5),
+                                            pytest.approx(CALM * b.jump_sd, abs=5e-6))
+    assert (s.kappa, s.trend, s.drift, s.jump_rate, s.jump_mean, s.extras, s.step) == \
+        (b.kappa, b.trend, b.drift, b.jump_rate, b.jump_mean, b.extras, b.step)
+    assert guide_lib.markets_params()["ada"]["depth"] == {"min": 0.67, "window": 10}
 
 
 def go_fixture():

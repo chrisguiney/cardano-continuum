@@ -48,6 +48,11 @@ type State struct {
 	// Vars is Var at the steps before Step, oldest first, as far back as
 	// the panic's window: the panic reads the variance before its window.
 	Vars []float64 `json:"vars,omitempty"`
+	// Swing is the moving variance of the step returns up to Step over
+	// the depth's window (profile.Depth), apart from Var so the panic's
+	// span and the book's memory stay their own; the walk's step variance
+	// before any move. The book's share at the next step reads it.
+	Swing float64 `json:"swing"`
 }
 
 // Side is the kind of an order the price hears: a wanted buy, a wanted
@@ -94,6 +99,9 @@ type Move struct {
 	Impact float64
 	// Pull is the log move the fundamental's pull made.
 	Pull float64
+	// Share is the share of its depth the book kept for the move
+	// (profile.Depth): 1 is the whole book.
+	Share float64
 }
 
 // Price is ADA/USD as engine state, a Path's: the engine moves it
@@ -102,8 +110,10 @@ type Move struct {
 // (curve), the pull back to the fundamental and the impact of step k's
 // excess demand, a dealer market's price rule:
 //
-//	ln P[k+1] = ln P[k] + (X[k+1] - X[k]) + kappa (ln F[k] - ln P[k]) dt
-//	            + impact tanh(e[k])
+//	ln P[k+1] = ln P[k] + (X[k+1] - X[k]) + (1/d[k] - 1) W[k]
+//	            + kappa (ln F[k] - ln P[k]) dt + impact tanh(e[k] / d[k])
+//	d[k]      = clamp(sigma_bar / sigma[k], dmin, 1)
+//	sigma[k]² = sigma[k-1]² + mu (r[k-1]² - sigma[k-1]²),  mu = 1 - exp(-dt/window)
 //	e[k]      = n[k] - S[k] / depth[k]
 //	n[k]      = n[k-1] + g ((wantBuy[k] - wantSell[k]) / depth[k] - n[k-1])
 //	g         = 1 - exp(-dt/smooth),  n[-1] = S[0] / depth[0]
@@ -111,7 +121,15 @@ type Move struct {
 //	depth[k]  = walletDepth max(N[k], 1)
 //
 // with N the active wallets, ln F the curve's fundamental, which news
-// moves, and X[k+1] - X[k] its move plus the noise's (and a shock's). The
+// moves, X[k+1] - X[k] its move plus the noise's (and a shock's), and
+// W[k] that move less the shock: what trades through the book. d is the
+// book's share of its depth (profile.Depth): sigma, the step returns r's
+// moving sd as of the step before (State.Swing), above the walk's own
+// sigma_bar thins it, so the whole step, news, noise and excess demand
+// alike, moves 1/d as far, never more than 1/dmin; the fundamental moves
+// by the news alone, so a thin book overshoots it and the pull brings the
+// price back (lab/depth.ipynb, variant iv). At dmin 1 the rule is the
+// one without thinning, bit for bit. The
 // price moves on what the wallets wanted, filled or not: a buy an exchange
 // cannot pay is refused on chain but still heard, so a dry market raises
 // the price instead of silencing its buyers. S is the supply of ADA from
@@ -125,8 +143,9 @@ type Move struct {
 // rests at the mean, the resting price the derivation below assumes. The
 // window is short against a recovery, so a crash's buying still reaches
 // the price within a few steps; the supply, which leans on the price
-// itself, is not averaged, so most of the restoring gain has no lag. A
-// thinning of the book applies to the excess after the average. The
+// itself, is not averaged, so most of the restoring gain has no lag. The
+// average is kept in depths of the whole book, and the thinning divides
+// the excess after it, at the step it moves. The
 // average spreads a whale's order of D depths over the window: no step
 // moves by more than impact, and the whole order by about
 // impact (ln(g D) + 1) / g, some twenty impacts for a hundred depths at a
@@ -146,7 +165,8 @@ type Move struct {
 // (2 - g)(2 - c) - g a > 0 (profile.Settles), 0 < a + c < 2 with no
 // average. Forced sales past fiat buying make a + c negative, and the gap
 // then grows; a profile is refused at load when the map does not settle
-// at the start's rest, q_fiat = s0. The map rings at m1's numbers
+// at the start's rest, q_fiat = s0, with the book whole or at dmin, where
+// a and the supply's part of c are 1/dmin times as large. The map rings at m1's numbers
 // (eigenvalues of size 0.87 a step), which is not instability. eta reads
 // the fundamental, so the resting price follows a share eta/(1+eta) of
 // the news. lab/closed.ipynb derives each of these, and
@@ -200,6 +220,14 @@ type terms struct {
 	lambda float64
 	// floor is the least sd a Fall reads.
 	floor float64
+	// dmin is the least share of its depth the book keeps.
+	dmin float64
+	// calm is the walk's own step sd, which the share measures the recent
+	// sd against.
+	calm float64
+	// mu is the depth's moving variance's weight on a step's squared
+	// return: 1 - exp(-dt/window).
+	mu float64
 }
 
 func newPrice(c *curve) *Price {
@@ -222,9 +250,12 @@ func newPrice(c *curve) *Price {
 			window:      panicWindow,
 			lambda:      -math.Expm1(-c.m.Step / c.m.Panic.Span),
 			floor:       c.m.Panic.Floor * sd,
+			dmin:        a.Depth.Share(),
+			calm:        sd,
+			mu:          -math.Expm1(-c.m.Step / a.Depth.Window),
 		},
 		keep: int(math.Ceil(window/c.m.Step)) + 1,
-		s:    State{Log: math.Log(a.Start), Mean: math.Log(a.Start), Var: sd * sd},
+		s:    State{Log: math.Log(a.Start), Mean: math.Log(a.Start), Var: sd * sd, Swing: sd * sd},
 	}
 }
 
@@ -283,13 +314,14 @@ func (p *Price) next(wallets int) (Move, bool) {
 	net := prev + p.t.gamma*((s.WantBuy-s.WantSell)/depth-prev)
 	excess := net - supply/depth
 	pull := -p.t.kappa * gap * p.c.dt
-	impact := p.t.impact * math.Tanh(excess)
+	d := p.share()
+	impact := p.t.impact * math.Tanh(excess/d)
 	walk := p.c.point(k+1).ada - p.c.point(k).ada
-	next := s.Log + walk + pull + impact
+	next := s.Log + walk + (1/d-1)*(walk-p.c.shocks[k+1]) + pull + impact
 	m := Move{
 		Step: k + 1, ADA: math.Exp(next), Fund: math.Exp(p.c.point(k + 1).fund),
 		Buy: s.Buy, Sell: s.Sell, WantBuy: s.WantBuy, WantSell: s.WantSell, Forced: s.Forced,
-		Supply: supply, Excess: excess, Depth: depth, Impact: impact, Pull: pull,
+		Supply: supply, Excess: excess, Depth: depth, Impact: impact, Pull: pull, Share: d,
 	}
 	moved := supply != 0 || s.WantBuy != 0 || s.WantSell != 0 || s.Buy != 0 || s.Sell != 0
 
@@ -303,10 +335,23 @@ func (p *Price) next(wallets int) (Move, bool) {
 	}
 	r := next - s.Log
 	s.Var += p.t.lambda * (r*r - s.Var)
+	s.Swing += p.t.mu * (r*r - s.Swing)
 	s.Step, s.Log, s.Net, s.Supplied = k+1, next, net, s.Supplied+supply
 	s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced = 0, 0, 0, 0, 0
 	s.Mean += p.t.beta * (next - s.Mean)
 	return m, moved
+}
+
+// share is the share of its depth the book keeps for the next move,
+// clamp(calm / sigma, dmin, 1) with sigma the recent sd (profile.Depth); a
+// recent sd of zero is calm. At dmin 1 it is exactly 1, so the step is
+// today's rule bit for bit: x/1 is x and (1/1 - 1) y is 0.
+func (p *Price) share() float64 {
+	sigma := math.Sqrt(p.s.Swing)
+	if sigma == 0 {
+		return 1
+	}
+	return min(max(p.t.calm/sigma, p.t.dmin), 1)
 }
 
 // Dip is how far ADA/USD at t is under its moving average over the
@@ -375,12 +420,12 @@ func (p *Price) Load(s State) error {
 	if len(s.Recent) > p.keep || len(s.Recent) > s.Step || s.Step < 0 || len(s.Vars) > min(p.t.window, s.Step) {
 		return fmt.Errorf("market: price state at step %d holds %d past steps and %d past variances, want at most %d and %d", s.Step, len(s.Recent), len(s.Vars), min(p.keep, max(s.Step, 0)), min(p.t.window, max(s.Step, 0)))
 	}
-	for _, v := range append([]float64{s.Log, s.Mean, s.Net, s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced, s.Supplied, s.Var}, s.Vars...) {
+	for _, v := range append([]float64{s.Log, s.Mean, s.Net, s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced, s.Supplied, s.Var, s.Swing}, s.Vars...) {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return fmt.Errorf("market: price state at step %d holds %v, want finite numbers", s.Step, v)
 		}
 	}
-	if s.Var < 0 || slices.ContainsFunc(s.Vars, func(v float64) bool { return v < 0 }) {
+	if s.Var < 0 || s.Swing < 0 || slices.ContainsFunc(s.Vars, func(v float64) bool { return v < 0 }) {
 		return fmt.Errorf("market: price state at step %d holds a negative variance", s.Step)
 	}
 	s.Recent = slices.Clone(s.Recent)

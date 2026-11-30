@@ -87,8 +87,8 @@ func (p Panic) Threshold(e, impatience float64) float64 {
 // supply of ADA from outside. Per step of dt hours,
 //
 //	ln F' = ln F + (Trend + Drift*regime) dt + NewsVol √dt z1 + jumps
-//	ln P' = ln P + (ln F' - ln F) + NoiseVol √dt z2
-//	        + Kappa*(ln F - ln P) dt + Impact*tanh(e)
+//	ln P' = ln P + ((ln F' - ln F) + NoiseVol √dt z2) / d
+//	        + Kappa*(ln F - ln P) dt + Impact*tanh(e / d)
 //	e     = avg((wanted buys - wanted sales) / depth) - S / depth
 //	S     = Supply.S0 * depth * exp(Supply.Eta (ln P - ln F))
 //
@@ -97,14 +97,17 @@ func (p Panic) Threshold(e, impatience float64) float64 {
 // wanted buys and sales are the ADA the wallets' orders wanted in the step
 // before, filled or not, avg is their moving average over Smooth seconds,
 // depth is WalletDepth times the active wallets, and S is the standing
-// supply the exchanges are restocked with. The
+// supply the exchanges are restocked with, and d the book's share of its
+// depth, which thins when the price has lately moved more than the walk
+// alone moves it (Depth; 1 at Depth.Min 1). The
 // regime and the jumps are news: they reprice the fundamental. A Shock
 // moves the price alone, so the pull and the flow heal it.
 //
-// Without the flow, the gap ln P - ln F is an Ornstein-Uhlenbeck process
-// whose spread settles at NoiseVol/√(2 Kappa), while ln F wanders as a walk.
-// A step's return carries both: its variance is (NewsVol² + NoiseVol² +
-// the jumps') dt, and only that total shows in a price series.
+// Without the flow and with the whole book, the gap ln P - ln F is an
+// Ornstein-Uhlenbeck process whose spread settles at NoiseVol/√(2 Kappa),
+// while ln F wanders as a walk. A step's return carries both: its variance
+// is (NewsVol² + NoiseVol² + the jumps') dt, and only that total shows in
+// a price series; a book that thins raises it, in bursts.
 // Flow and depth are in ADA: a book's USD depth scales with the price, so
 // this is USD flow over a USD depth that moves with the price. There
 // is no -vol²/2 term: ln P, not P, is driftless without regime and flow, so
@@ -163,6 +166,44 @@ type ADAPath struct {
 	// Supply is the ADA that comes into the exchanges from outside the
 	// population.
 	Supply Supply `yaml:"supply"`
+	// Depth is how the book thins when the price has lately moved more
+	// than the walk alone moves it.
+	Depth Depth `yaml:"depth"`
+}
+
+// Depth thins the book in turmoil (lab/depth.ipynb, variant iv): the
+// whole step trades through a book left with a share
+//
+//	d[k]     = clamp(sigma_bar / sigma[k], Min, 1)
+//	sigma[k] = sqrt(v[k]),  v[k+1] = v[k] + l (r[k]^2 - v[k]),  l = 1 - exp(-dt/Window)
+//
+// of its depth, sigma_bar the walk's own step sd (news, noise and jumps)
+// and sigma the step returns' moving sd as of the step before, so the
+// news and the noise move log price 1/d as far and the excess demand
+// meets a book d as deep: tanh(e/d). The fundamental moves by the news
+// alone, so a thin book overshoots it and the pull brings the price back;
+// a shock moves the price as it would at full depth. No step moves more
+// than 1/Min times what it would at full depth, which bounds the variance.
+// A walk with no volatility has no calm to measure a move against: any
+// move thins its book to Min.
+type Depth struct {
+	// Min is the least share of its depth the book keeps; 1 is no
+	// thinning. 0.67 puts the |r| autocorrelation at lag 1 at real ADA's
+	// 0.166 in the lab model (lab/depth.ipynb section 5). Nil takes the
+	// default.
+	Min *float64 `yaml:"min"`
+	// Window is the seconds of the moving variance of step returns the
+	// share reads: a step, since real ADA's clustering lasts a day or two
+	// and a longer memory puts autocorrelation at lag 5 that it lacks.
+	Window float64 `yaml:"window"`
+}
+
+// Share is the depth's least share of the book, 1 where unset.
+func (d Depth) Share() float64 {
+	if d.Min == nil {
+		return 1
+	}
+	return *d.Min
 }
 
 // Supply is the stream of ADA that restocks the exchanges' floats from
@@ -353,7 +394,12 @@ const ada = 1_000_000
 // (lab/noise.ipynb, option B): news, noise and jumps add up to the daily
 // variance of the year behind the snapshot's ada.vol (0.75 a year, a step
 // standing for a day), the noise is what gives the gap a spread of 0.3 at
-// kappa 0.3, and the rest is news.
+// kappa 0.3, and the rest is news. The book then thins in turmoil
+// (Depth), which makes the bursts bigger, so news, noise and jumps are
+// 0.8647 of that walk (lab/market/depth.py calm_scale at min 0.67, the
+// factor that keeps the thinned walk's step sd at real ADA's): calm steps
+// are quieter than real ADA's, and the bursts make up the difference. The
+// gap's spread is 0.26 in calm.
 const (
 	defaultWalletDepth = 40
 	defaultS0          = 1.34
@@ -364,8 +410,11 @@ const (
 	defaultAverage     = 7200
 	defaultImpact      = 0.02
 	defaultKappa       = 0.3
-	defaultNewsVol     = 0.6953
-	defaultNoiseVol    = 0.2324
+	defaultNewsVol     = 0.6012
+	defaultNoiseVol    = 0.2009
+	defaultJumpSD      = 0.06918
+	defaultDepthMin    = 0.67
+	defaultDepthWindow = 10
 )
 
 func ptr(v float64) *float64 { return &v }
@@ -390,13 +439,14 @@ func DefaultMarkets() Markets {
 			NoiseVol:    defaultNoiseVol,
 			RegimeRate:  2,
 			JumpRate:    3,
-			JumpSD:      0.08,
+			JumpSD:      defaultJumpSD,
 			WalletDepth: defaultWalletDepth,
 			Average:     defaultAverage,
 			Smooth:      ptr(defaultSmooth),
 			Impact:      ptr(defaultImpact),
 			Kappa:       ptr(defaultKappa),
 			Supply:      Supply{S0: ptr(defaultS0), Eta: ptr(defaultEta), Rho: ptr(defaultRho), Every: defaultEvery},
+			Depth:       Depth{Min: ptr(defaultDepthMin), Window: defaultDepthWindow},
 		},
 		FX:         FXPath{Vol: 0.02, Reversion: 1, DriftScale: 0.2},
 		Currencies: cs,
@@ -468,6 +518,10 @@ func (m Markets) fill() Markets {
 		m.ADA.Supply.Rho = d.ADA.Supply.Rho
 	}
 	or(&m.ADA.Supply.Every, d.ADA.Supply.Every)
+	if m.ADA.Depth.Min == nil {
+		m.ADA.Depth.Min = d.ADA.Depth.Min
+	}
+	or(&m.ADA.Depth.Window, d.ADA.Depth.Window)
 	or(&m.FX.Vol, d.FX.Vol)
 	or(&m.FX.Reversion, d.FX.Reversion)
 	or(&m.FX.DriftScale, d.FX.DriftScale)
@@ -540,6 +594,9 @@ func (m Markets) validate() error {
 	if m.ADA.Supply.Every < m.Step {
 		return fieldErr("markets.ada.supply.every", "must be at least step (%s), got %s", ff(m.Step), ff(m.ADA.Supply.Every))
 	}
+	if dm := *m.ADA.Depth.Min; !(dm > 0 && dm <= 1) || !(m.ADA.Depth.Window > 0) || math.IsInf(m.ADA.Depth.Window, 0) {
+		return fieldErr("markets.ada.depth", "need 0 < min <= 1 and a finite window > 0, got min %s, window %s", ff(dm), ff(m.ADA.Depth.Window))
+	}
 	if err := m.ADA.stable(m.Step); err != nil {
 		return err
 	}
@@ -567,7 +624,12 @@ func (m Markets) validate() error {
 // stable refuses a filled ADA path whose price rule or float pull does
 // not settle. The profile does not know the flows, so the price map is
 // checked at a market resting at the start on fiat-sized buying alone,
-// q_fiat = s0 and q_forced = 0 (Settles), steps of step seconds apart. A
+// q_fiat = s0 and q_forced = 0 (Settles), steps of step seconds apart,
+// with the book whole and at its thinnest (Depth.Min): a thinner book
+// divides the excess by its share, so it raises a and the supply's part
+// of c by up to 1/Min. Jury's conditions hold at both ends if and only if
+// they hold for every share between, as each is linear or convex in the
+// gains. A
 // path with no feedback at all (no impact, or no supply, and no pull) is
 // the exogenous walk and has nothing to settle. A restock moves a float
 // rho times the interval of the way to its target, so past one it
@@ -579,10 +641,13 @@ func (a ADAPath) stable(step float64) error {
 	if *a.Smooth > 0 {
 		gamma = -math.Expm1(-step / *a.Smooth)
 	}
-	flow, now := impact*s0, impact*eta*s0+kappa*step/3600
-	if (flow != 0 || now != 0) && !Settles(flow, now, gamma) {
-		return fieldErr("markets.ada", "the price map does not settle at the start's rest: a = impact × s0 = %s, c = impact × eta × s0 + kappa × dt = %s, gamma = %s fail Jury's test (impact %s, supply.s0 %s, supply.eta %s, kappa %s, smooth %s s)",
-			ff(flow), ff(now), ff(gamma), ff(impact), ff(s0), ff(eta), ff(kappa), ff(*a.Smooth))
+	kdt := kappa * step / 3600
+	for _, d := range []float64{1, a.Depth.Share()} {
+		flow, now := impact*s0/d, impact*eta*s0/d+kdt
+		if (flow != 0 || now != 0) && !Settles(flow, now, gamma) {
+			return fieldErr("markets.ada", "the price map does not settle at the start's rest with the book at %s of its depth: a = impact × s0 / share = %s, c = impact × eta × s0 / share + kappa × dt = %s, gamma = %s fail Jury's test (impact %s, supply.s0 %s, supply.eta %s, kappa %s, smooth %s s)",
+				ff(d), ff(flow), ff(now), ff(gamma), ff(impact), ff(s0), ff(eta), ff(kappa), ff(*a.Smooth))
+		}
 	}
 	if pull := rho * a.Supply.Every / 3600; pull > 1 {
 		return fieldErr("markets.ada.supply", "rho × every (hours) must be at most 1, got %s (rho %s per hour, every %s s)", ff(pull), ff(rho), ff(a.Supply.Every))

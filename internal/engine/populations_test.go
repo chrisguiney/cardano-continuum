@@ -991,13 +991,17 @@ func loopGain(t *testing.T, kScale float64) float64 {
 // The chosen thresholds keep the panic loop's gain under one, so a
 // cascade's rounds shrink and it converges; a point mass of thresholds
 // (every trader at k_min) has infinite density and no bound: the
-// avalanche (lab/selling.ipynb section 4, L = 0.26).
+// avalanche (lab/selling.ipynb section 4, L = 0.26 on the vol-first
+// walk). The trigger's floor reads the calm walk's sd, 0.8647 of that
+// walk's (profile.Depth), so the gain is 0.26 / 0.8647, about 0.30; a
+// book thinned to its least share moves a panic's sale 1/dmin as far,
+// about 0.44, still under one.
 func TestPanicLoopGainIsUnderOne(t *testing.T) {
 	t.Parallel()
 	f, _ := profile.ParseFile(bytes.NewReader(profiles.M1))
 	l := loopGain(t, f.Markets.Panic.KScale)
-	if !(l < 1) || math.Abs(l-0.26) > 0.02 {
-		t.Fatalf("loop gain %v, want the lab's 0.26, under 1", l)
+	if thin := l / f.Markets.ADA.Depth.Share(); !(thin < 1) || math.Abs(l*0.8647-0.26) > 0.02 {
+		t.Fatalf("loop gain %v (%v at the thinnest book), want the lab's 0.26 over 0.8647, under 1 thinned", l, thin)
 	}
 	if !math.IsInf(loopGain(t, 0), 1) {
 		t.Fatal("a point mass of thresholds has a bounded loop gain")

@@ -335,11 +335,17 @@ func TestMarketsFeedbackDefaults(t *testing.T) {
 	}
 }
 
-// The default walk is fitted to real ADA's volatility first: the news,
-// the noise and the jumps add up to the snapshot's daily variance (one step
-// stands for a day), the noise is what gives the gap to the fundamental a
-// spread of 0.3 at the default kappa, and the regime is off, its variance
-// spent on the news (lab/noise.ipynb, option B).
+// calm is the factor on the vol-first walk that keeps the thinned walk's
+// step sd at real ADA's (lab/market/depth.py calm_scale at depth min 0.67).
+const calm = 0.8647
+
+// The default walk is fitted to real ADA's volatility first, then made
+// calm times as quiet for the book that thins in turmoil: the news, the
+// noise and the jumps add up to calm times the snapshot's daily sd (one
+// step stands for a day), the noise is what gives the gap to the
+// fundamental a spread of calm times 0.3 at the default kappa, and the
+// regime is off, its variance spent on the news (lab/noise.ipynb, option
+// B; lab/depth.ipynb section 7).
 func TestADADefaultsAreVolFirst(t *testing.T) {
 	m := DefaultMarkets()
 	a := m.ADA
@@ -347,11 +353,14 @@ func TestADADefaultsAreVolFirst(t *testing.T) {
 	day := LoadSnapshot().ADA.Vol / math.Sqrt(365)
 	jumps := a.JumpRate * (a.JumpSD*a.JumpSD + a.JumpMean*a.JumpMean)
 	total := math.Sqrt((a.NewsVol*a.NewsVol + a.NoiseVol*a.NoiseVol + jumps) * m.Step / 3600)
-	if math.Abs(total/day-1) > 0.005 {
-		t.Fatalf("step sd %.5f from news %v, noise %v and jumps, want real ADA's daily sd %.5f", total, a.NewsVol, a.NoiseVol, day)
+	if math.Abs(total/(calm*day)-1) > 0.005 {
+		t.Fatalf("step sd %.5f from news %v, noise %v and jumps, want %v times real ADA's daily sd %.5f", total, a.NewsVol, a.NoiseVol, calm, day)
 	}
-	if gap := a.NoiseVol / math.Sqrt(2*kappa); math.Abs(gap-0.3) > 0.001 {
-		t.Fatalf("gap sd %.4f, want 0.3", gap)
+	if gap := a.NoiseVol / math.Sqrt(2*kappa); math.Abs(gap-calm*0.3) > 0.001 {
+		t.Fatalf("gap sd %.4f, want %v", gap, calm*0.3)
+	}
+	if *a.Depth.Min != 0.67 || a.Depth.Window != m.Step {
+		t.Fatalf("depth %v over %v s, want min 0.67 over one step", *a.Depth.Min, a.Depth.Window)
 	}
 	if a.Drift != 0 {
 		t.Fatalf("regime drift %v, want 0", a.Drift)
@@ -363,7 +372,9 @@ func TestADADefaultsAreVolFirst(t *testing.T) {
 // settles while 0 < a + c < 2, a = impact s0 and c = impact eta s0 + kappa
 // dt, and averaged over smooth seconds the window lets a far larger flow
 // gain through, a < 4/gamma - 2 with eta and kappa 0 (24.05 at a minute).
-// The float pull overshoots its target once rho times the restock
+// Those cases keep the whole book (depth min 1); a book that thins to
+// half its depth doubles both gains, so the bound on impact halves. The
+// float pull overshoots its target once rho times the restock
 // interval passes one. Each guard refuses its terms just past the bound,
 // naming it, and takes them just inside; the default market, whose map
 // rings, is taken.
@@ -372,12 +383,14 @@ func TestMarketsStabilityBounds(t *testing.T) {
 		name, ada, bound string
 		ok               bool
 	}{
-		{"heard alone inside", "{impact: 0.9995, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}}", "", true},
-		{"heard alone at 2", "{impact: 1, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}}", "does not settle", false},
-		{"heard alone past 2", "{impact: 1.0005, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}}", "does not settle", false},
-		{"averaged at 2", "{impact: 1, kappa: 0, supply: {s0: 1, eta: 1}}", "", true},
-		{"averaged inside", "{impact: 24, kappa: 0, supply: {s0: 1, eta: 0}}", "", true},
-		{"averaged past the window's bound", "{impact: 24.1, kappa: 0, supply: {s0: 1, eta: 0}}", "does not settle", false},
+		{"heard alone inside", "{impact: 0.9995, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}, depth: {min: 1}}", "", true},
+		{"heard alone at 2", "{impact: 1, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}, depth: {min: 1}}", "does not settle", false},
+		{"heard alone past 2", "{impact: 1.0005, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}, depth: {min: 1}}", "does not settle", false},
+		{"averaged at 2", "{impact: 1, kappa: 0, supply: {s0: 1, eta: 1}, depth: {min: 1}}", "", true},
+		{"averaged inside", "{impact: 24, kappa: 0, supply: {s0: 1, eta: 0}, depth: {min: 1}}", "", true},
+		{"averaged past the window's bound", "{impact: 24.1, kappa: 0, supply: {s0: 1, eta: 0}, depth: {min: 1}}", "does not settle", false},
+		{"thin book inside", "{impact: 0.4995, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}, depth: {min: 0.5}}", "", true},
+		{"thin book at 2", "{impact: 0.5, kappa: 0, smooth: 0, supply: {s0: 1, eta: 1}, depth: {min: 0.5}}", "at 0.5 of its depth", false},
 		{"default", "{}", "", true},
 		{"pull inside", "{supply: {rho: 60, every: 60}}", "", true},
 		{"pull past one", "{supply: {rho: 60.06, every: 60}}", "rho × every", false},
@@ -390,5 +403,29 @@ func TestMarketsStabilityBounds(t *testing.T) {
 		if !c.ok && (err == nil || !strings.Contains(err.Error(), c.bound)) {
 			t.Errorf("%s: err %v, want one naming %q", c.name, err, c.bound)
 		}
+	}
+}
+
+// The book's least share is in (0, 1] and its window positive; a section
+// that leaves depth out takes min 0.67 over one step, and min 1 is kept.
+func TestMarketsDepth(t *testing.T) {
+	for _, c := range []struct {
+		depth string
+		ok    bool
+	}{
+		{"{min: 1}", true}, {"{min: 0.1, window: 5}", true}, {"{min: 0}", false}, {"{min: -0.5}", false},
+		{"{min: 1.01}", false}, {"{window: -10}", false}, {"{min: .nan}", false}, {"{window: .inf}", false},
+	} {
+		_, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {depth: " + c.depth + "}\n"))
+		if c.ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "markets.ada.depth") {
+			t.Errorf("depth %s: err %v, want ok %v", c.depth, err, c.ok)
+		}
+	}
+	f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {depth: {min: 1}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := f.Markets.ADA.Depth; *d.Min != 1 || d.Window != 10 {
+		t.Fatalf("depth %v over %v s, want min 1 kept and the window defaulted to 10", *d.Min, d.Window)
 	}
 }

@@ -86,12 +86,14 @@ markets:
   # wanders off the fundamental on noise trading (noise_vol), moved by the
   # wallets' own trades. start is ADA/USD in the snapshot dated 2026-11-27
   # and the fundamental's starting level. news_vol, noise_vol and the jumps
-  # add up to real ADA's daily variance (the snapshot's ada.vol, 0.75 a
-  # year; a step stands for a day), and noise_vol gives the gap to the
-  # fundamental a spread of noise_vol / sqrt(2 kappa) = 0.3, so the price
-  # wanders as far as real ADA's: about 89% of runs stay within 0.25x-4x
-  # of their start over one run hour, a third over four (lab/noise.ipynb,
-  # option B).
+  # are 0.8647 of the walk that adds up to real ADA's daily variance (the
+  # snapshot's ada.vol, 0.75 a year; a step stands for a day) with a gap
+  # to the fundamental of spread noise_vol / sqrt(2 kappa) = 0.3
+  # (lab/noise.ipynb, option B): the book thins in turmoil (depth), which
+  # makes bursts bigger, and 0.8647 is the factor that keeps the thinned
+  # walk's step sd at real ADA's (lab/depth.ipynb). Calm steps are quieter
+  # than real ADA's, the gap's calm spread is 0.26, and the bursts make up
+  # the difference.
   # Each step's excess demand, the ADA the wallets wanted to buy (filled or
   # not) less what they wanted to sell, averaged over smooth seconds, less
   # the supply, saturated at the book's depth (wallet_depth * active
@@ -112,9 +114,16 @@ markets:
   # eta/(1+eta) of its news; rho, the pull per hour of each float back to
   # target (0: each exchange's float); every, the seconds between one
   # exchange's restocks. lab/closed.ipynb derives each.
+  # depth thins the book when the step returns' moving sd over window
+  # seconds runs above the walk's own: the whole step, news, noise and the
+  # excess demand, trades through a book left with clamp(calm sd / recent
+  # sd, min, 1) of its depth, so a thin book overshoots the news and the
+  # pull brings the price back. min 0.67 puts the |r| autocorrelation at
+  # lag 1 at real ADA's 0.166, and a window of one step keeps its short
+  # memory (lab/depth.ipynb, variant iv; min 1 is no thinning).
   ada:
-    {start: 0.146596, news_vol: 0.6953, noise_vol: 0.2324, drift: 0, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.08, wallet_depth: 40, average: 7200, smooth: 60, impact: 0.02, kappa: 0.3, trend: 0,
-     supply: {s0: 1.34, eta: 4, rho: 8, target: 0, every: 60}}
+    {start: 0.146596, news_vol: 0.6012, noise_vol: 0.2009, drift: 0, regime_rate: 2, jump_rate: 3, jump_mean: 0, jump_sd: 0.06918, wallet_depth: 40, average: 7200, smooth: 60, impact: 0.02, kappa: 0.3, trend: 0,
+     supply: {s0: 1.34, eta: 4, rho: 8, target: 0, every: 60}, depth: {min: 0.67, window: 10}}
   # The fallback for a currency that sets no vol or reversion of its own;
   # drift_scale multiplies each currency's yearly drift down to a run's span.
   fx: {vol: 0.02, reversion: 1, drift_scale: 0.2}

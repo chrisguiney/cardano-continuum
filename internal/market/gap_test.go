@@ -13,10 +13,12 @@ import (
 // drawWalk is the default market's walk with its news, noise and pull
 // drawn: news 0-1.5 and noise 0.05-0.5 per root hour about the fitted
 // 0.70 and 0.23 (lab/noise.ipynb), kappa 0.5-3 an hour about the default
-// 0.3's tenfold range. Below 0.5 a run long enough to read the gap's
+// 0.3's tenfold range. The book keeps its depth: thinning (profile.Depth)
+// moves the price off the split walk on purpose, and depth_test.go has
+// its properties. Below 0.5 a run long enough to read the gap's
 // spread passes the test budget.
 func drawWalk(t *rapid.T) profile.Markets {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	m.ADA.NewsVol = rapid.Float64Range(0, 1.5).Draw(t, "news")
 	m.ADA.NoiseVol = rapid.Float64Range(0.05, 0.5).Draw(t, "noise")
 	m.ADA.Kappa = ptr(rapid.Float64Range(0.5, 3).Draw(t, "kappa"))

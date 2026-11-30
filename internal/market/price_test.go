@@ -140,7 +140,8 @@ func TestHistoryIsRealised(t *testing.T) {
 	}
 }
 
-// Saving and loading the price state continues the path exactly.
+// Saving and loading the price state continues the path exactly, the
+// book's thinning included (State.Swing).
 func TestSaveLoadContinues(t *testing.T) {
 	a := path(6)
 	fill := func(p *Path, k sched.Time) {
@@ -192,18 +193,36 @@ func TestLoadRefusesForeignState(t *testing.T) {
 		t.Fatal("loaded a negative variance")
 	}
 	s = path(1).Price().Save()
+	s.Swing = -1
+	if err := path(1).Price().Load(s); err == nil {
+		t.Fatal("loaded a negative depth variance")
+	}
+	s = path(1).Price().Save()
+	s.Swing = math.Inf(1)
+	if err := path(1).Price().Load(s); err == nil {
+		t.Fatal("loaded an infinite depth variance")
+	}
+	s = path(1).Price().Save()
 	s.WantBuy = math.NaN()
 	if err := path(1).Price().Load(s); err == nil {
 		t.Fatal("loaded a state with a wanted buy that is not a number")
 	}
 }
 
+// whole is m with a book that keeps all its depth: the price rule
+// without the thinning (profile.Depth), which the tests of the rest of the
+// rule hold apart.
+func whole(m profile.Markets) profile.Markets {
+	m.ADA.Depth.Min = ptr(1)
+	return m
+}
+
 // quiet is the default market without the walk's noise, regime or jumps,
-// without the supply stream, and with each step's wanted flow heard
+// without the supply stream or the thinning, and with each step's wanted flow heard
 // alone, unaveraged: only the flow a test makes and the pull move the
 // price.
 func quiet() profile.Markets {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	m.ADA.NewsVol, m.ADA.NoiseVol, m.ADA.Drift, m.ADA.JumpRate = 0, 0, 0, 0
 	m.ADA.Supply.S0 = new(float64)
 	m.ADA.Smooth = new(float64)

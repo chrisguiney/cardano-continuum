@@ -40,8 +40,11 @@ type crowd struct {
 // kappa 0-1 about the default 0.02 and 0.3; and a crash of 5% to 78% (log
 // 0.05-1.5) after the window has filled. The supply is off: it and the
 // pull only take a fall back, and the bound is on what the panics add.
+// The book keeps its depth: a thin one (profile.Depth) would also widen
+// the walk's own moves after the panics' fall, which the cap does not
+// count.
 func drawCrowd(t *rapid.T) crowd {
-	m := profile.DefaultMarkets()
+	m := whole(profile.DefaultMarkets())
 	m.ADA.Supply.S0 = new(float64)
 	m.ADA.Impact = ptr(rapid.Float64Range(0.005, 0.1).Draw(t, "impact"))
 	m.ADA.Kappa = ptr(rapid.Float64Range(0, 1).Draw(t, "kappa"))
