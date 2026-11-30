@@ -21,9 +21,11 @@ The noise has three parts, and each adds variance at its own rate:
                               drift^2 / regime_rate
     jump_rate (jump_sd^2 + jump_mean^2)   Poisson jumps
 
-The drift term is exact only while a regime is short against 1/kappa
-(here 0.25 h against 3.3 h); the exact stationary variance of that term is
-drift^2 / (kappa (kappa + 2 regime_rate)), 7% smaller at the defaults.
+The drift term is exact only while the drift's correlation time,
+1/(2 regime_rate), is short against 1/kappa (here 0.25 h against 3.3 h;
+a regime itself lasts 1/regime_rate on average); the exact stationary
+variance of that term is drift^2 / (kappa (kappa + 2 regime_rate)), 7%
+smaller at the defaults.
 
 Parameters are price_lib.Price values. Pure functions.
 """
