@@ -308,7 +308,7 @@ def test_go_closed_market_agrees_with_the_mean_field():
     a, s = fx["ada"], fx["supply"]
     walk = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
                        regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
-                       jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+                       jump_sd=a["jump_sd"], extras="news", step=fx["step"], activity=a["activity"])
     assert walk == split.from_markets(guide_lib.markets_params())
     m = closed.Market(walk=walk, flow=closed.Flow(fiat=fx["fiat"], sd=0.0), impact=fx["impact"],
                       wallet_depth=fx["wallet_depth"], wallets=float(fx["wallets"]), eta=s["eta"], s0=s["s0"],
@@ -337,3 +337,22 @@ def test_go_closed_market_agrees_with_the_mean_field():
     (bg, sg), (bl, sl) = slope(go["f4"], go["p4"]), slope(lab["f4"], lab["p4"])
     assert abs(bg - bl) <= 4 * math.sqrt(sg ** 2 + sl ** 2), (bg, bl)
     assert 0.6 < bl < 0.95
+
+
+def test_activity_makes_the_news_laplace_at_shape_one():
+    """closed.simulate walks split.simulate's trading clock: at shape 1 a
+    step of the fundamental is Laplace, its 99th over 75th percentile of
+    |r| ln 100 / ln 4, with its sd unchanged, and with activity off it is
+    the Gaussian walk, every draw where it was."""
+    from dataclasses import replace
+    from market import moments
+    s = split.Split(news=0.6, noise=0.2, kappa=0.0)
+    m = closed.Market(walk=s, flow=quiet(0.0), rule="open", floats=1e15)
+    plain = closed.simulate(m, 10.0, seed=12, paths=80)
+    busy = closed.simulate(replace(m, walk=replace(s, activity=1.0)), 10.0, seed=12, paths=80)
+    df = np.diff(busy.ln_f, axis=1).ravel()
+    assert moments.tail_ratio(np.diff(plain.ln_f, axis=1).ravel()) == pytest.approx(2.24, abs=0.05)
+    assert moments.tail_ratio(df) == pytest.approx(math.log(100) / math.log(4), abs=0.08)
+    assert np.std(df) == pytest.approx(0.6 * math.sqrt(s.dt), rel=0.03)
+    off = closed.simulate(replace(m, walk=replace(s, activity=0.0)), 10.0, seed=12, paths=80)
+    assert np.array_equal(off.ln_p, plain.ln_p)

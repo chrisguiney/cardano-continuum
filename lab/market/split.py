@@ -85,11 +85,12 @@ def from_price(p, news: float, noise: float, kappa: float | None = None, extras:
 def from_markets(m: dict) -> Split:
     """The split a profile's markets section walks: news_vol and noise_vol,
     the pull, trend, regime and jumps, the regime and jumps on the news, as
-    internal/market puts them."""
+    internal/market puts them, and the trading clock's shape (0 where the
+    section has none)."""
     a = m["ada"]
     return Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
                  regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
-                 jump_sd=a["jump_sd"], extras="news", step=m["step"])
+                 jump_sd=a["jump_sd"], extras="news", step=m["step"], activity=a.get("activity", 0.0))
 
 
 def current(p) -> Split:
@@ -150,6 +151,21 @@ def variance_ratio_model(s: Split, q: int) -> float:
     return (q * r * s.dt + gap) / (q * (r + n) * s.dt)
 
 
+def clock(seed: int) -> np.random.Generator:
+    """The trading clock's stream: its own, so the walk's draws are the same
+    with activity or without."""
+    return np.random.default_rng([seed, 1973])
+
+
+def busy(s: Split, clk: np.random.Generator, paths: int):
+    """sqrt(a), a ~ Gamma(activity, 1/activity) per path, the factor a step's
+    news and noise draws are scaled by; 1.0, and no draw, with activity
+    off."""
+    if s.activity > 0:
+        return np.sqrt(clk.gamma(s.activity, 1 / s.activity, paths))
+    return 1.0
+
+
 @dataclass
 class Paths:
     """Times in hours, and ln F and ln P relative to the start, one row per
@@ -170,7 +186,7 @@ def simulate(s: Split, hours: float, seed: int, paths: int = 1, shock: tuple[flo
     hour: a crash of the price, not news. The draws do not depend on the
     shock, so a shocked run and its plain twin share every draw."""
     rng = np.random.default_rng(seed)
-    clock = np.random.default_rng([seed, 1973])
+    clk = clock(seed)
     n = int(round(hours / s.dt)) + 1
     f = np.zeros((paths, n))
     p = np.zeros((paths, n))
@@ -185,11 +201,8 @@ def simulate(s: Split, hours: float, seed: int, paths: int = 1, shock: tuple[flo
         extra = (np.where(bull, s.drift, -s.drift) * s.dt
                  + jumps * s.jump_mean + s.jump_sd * np.sqrt(jumps) * rng.standard_normal(paths))
         bull ^= rng.random(paths) < flip
-        if s.activity > 0:
-            # A stream of its own, so the walk's draws are the same with
-            # activity or without.
-            a = np.sqrt(clock.gamma(s.activity, 1 / s.activity, paths))
-            z1, z2 = z1 * a, z2 * a
+        a = busy(s, clk, paths)
+        z1, z2 = z1 * a, z2 * a
         on_news = s.extras == "news"
         dn = s.trend * s.dt + s.news * root * z1 + (extra if on_news else 0.0)
         f[:, k] = f[:, k - 1] + dn

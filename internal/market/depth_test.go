@@ -134,8 +134,8 @@ func TestWholeBookIsTheUnthinnedRule(t *testing.T) {
 }
 
 // todaysPath is the FNV-64a hash of ln P's bits over 2000 steps of the
-// walk m1 had before the book thinned, with flow and a shock, as the
-// price rule before profile.Depth walked it.
+// walk m1 had before the book thinned, with no trading clock, flow and a
+// shock, as the price rule before profile.Depth walked it.
 const todaysPath = 0x8ca5bf8382303e72
 
 // A whole book reproduces the price rule from before the book could thin:
@@ -143,6 +143,7 @@ const todaysPath = 0x8ca5bf8382303e72
 func TestWholeBookReproducesTodaysPath(t *testing.T) {
 	m := thinned(1, 10)
 	m.ADA.NewsVol, m.ADA.NoiseVol, m.ADA.JumpSD = 0.6953, 0.2324, 0.08
+	m.ADA.Activity = ptr(0)
 	m.ADA.Shocks = []profile.Shock{{At: 600, Log: -0.5}}
 	px := New(seed(5), m).Price()
 	h := fnv.New64a()

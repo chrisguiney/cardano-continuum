@@ -176,15 +176,18 @@ type fixtureADA struct {
 	JumpRate   float64 `json:"jump_rate"`
 	JumpMean   float64 `json:"jump_mean"`
 	JumpSD     float64 `json:"jump_sd"`
+	Activity   float64 `json:"activity"`
 }
 
-// fixturePath is one seed's summary: the step sd of ln P and ln F, the gap
-// at one and four hours, ln F and ln P at four hours, all from the start,
-// and whether ln P stayed within ln 4 of its start for one and for four
-// hours.
+// fixturePath is one seed's summary: the step sd of ln P and ln F, the
+// tail ratio and kurtosis of ln P's steps, the gap at one and four hours,
+// ln F and ln P at four hours, all from the start, and whether ln P stayed
+// within ln 4 of its start for one and for four hours.
 type fixturePath struct {
 	StepSD float64 `json:"step_sd"`
 	NewsSD float64 `json:"news_sd"`
+	Tail   float64 `json:"tail"`
+	Kurt   float64 `json:"kurtosis"`
 	X1     float64 `json:"x1"`
 	X4     float64 `json:"x4"`
 	F4     float64 `json:"f4"`
@@ -204,7 +207,7 @@ func summarise(w walked, hour int) fixturePath {
 		return out
 	}
 	return fixturePath{
-		StepSD: r6(sd(diffs(w.p))), NewsSD: r6(sd(diffs(w.f))),
+		StepSD: r6(sd(diffs(w.p))), NewsSD: r6(sd(diffs(w.f))), Tail: r6(tailRatio(diffs(w.p))), Kurt: r6(kurtosis(diffs(w.p))),
 		X1: r6(w.p[hour] - w.f[hour]), X4: r6(w.p[end] - w.f[end]),
 		F4: r6(w.f[end] - w.f[0]), P4: r6(w.p[end] - w.p[0]),
 		In1: widest(hour) <= math.Log(4), In4: widest(end) <= math.Log(4),
@@ -220,7 +223,7 @@ func TestLabSplitFixture(t *testing.T) {
 	_, kappa := a.Feedback()
 	f := fixture{Step: m.Step, Hours: 4, ADA: fixtureADA{
 		NewsVol: a.NewsVol, NoiseVol: a.NoiseVol, Kappa: kappa, Trend: a.Trend, Drift: a.Drift,
-		RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD,
+		RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD, Activity: *a.Activity,
 	}}
 	for s := range uint64(200) {
 		f.Paths = append(f.Paths, summarise(walk(m, seed(s), stepsPer(f.Hours)), stepsPer(1)))

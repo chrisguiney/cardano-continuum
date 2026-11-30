@@ -111,7 +111,7 @@ func TestLabClosedFixture(t *testing.T) {
 	s0, eta, _ := a.Supply.Terms()
 	f := closedFixture{
 		ADA: fixtureADA{NewsVol: a.NewsVol, NoiseVol: a.NoiseVol, Kappa: kappa, Trend: a.Trend, Drift: a.Drift,
-			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD},
+			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD, Activity: *a.Activity},
 		Supply: closedSupply{S0: s0, Eta: eta}, Impact: impact, Smooth: *a.Smooth, Depth: a.WalletDepth, Wallets: closedWallets,
 		Fiat: s0, Step: m.Step, Hours: 4, ShockAt: 3600, Shock: -0.693,
 	}

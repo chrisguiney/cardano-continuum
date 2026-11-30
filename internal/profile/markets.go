@@ -86,14 +86,16 @@ func (p Panic) Threshold(e, impatience float64) float64 {
 // a pull back, and the excess demand of the wallets' own orders against a
 // supply of ADA from outside. Per step of dt hours,
 //
-//	ln F' = ln F + (Trend + Drift*regime) dt + NewsVol √dt z1 + jumps
-//	ln P' = ln P + ((ln F' - ln F) + NoiseVol √dt z2) / d
+//	ln F' = ln F + (Trend + Drift*regime) dt + NewsVol √(v dt) z1 + jumps
+//	ln P' = ln P + ((ln F' - ln F) + NoiseVol √(v dt) z2) / d
 //	        + Kappa*(ln F - ln P) dt + Impact*tanh(e / d)
 //	e     = avg((wanted buys - wanted sales) / depth) - S / depth
 //	S     = Supply.S0 * depth * exp(Supply.Eta (ln P - ln F))
 //
-// where regime is +1 (bull) or -1 (bear) and flips at RegimeRate per hour,
-// jumps of log size N(JumpMean, JumpSD) arrive at JumpRate per hour, the
+// where v is the step's trading clock, a variance multiplier of mean 1
+// (Activity; 1 with none), regime is +1 (bull) or -1 (bear) and flips at
+// RegimeRate per hour, jumps of log size N(JumpMean, JumpSD) arrive at
+// JumpRate per hour, the
 // wanted buys and sales are the ADA the wallets' orders wanted in the step
 // before, filled or not, avg is their moving average over Smooth seconds,
 // depth is WalletDepth times the active wallets, and S is the standing
@@ -134,6 +136,15 @@ type ADAPath struct {
 	JumpMean float64 `yaml:"jump_mean"`
 	// JumpSD is a jump's log size spread.
 	JumpSD float64 `yaml:"jump_sd"`
+	// Activity is the shape nu of the trading clock (Clark 1973): each
+	// step's news and noise draws are scaled by the root of a variance
+	// multiplier drawn from Gamma(nu, 1/nu), mean 1, so a step's variance
+	// is kept on average while quiet steps are quieter and busy ones
+	// wilder. A step is then a Gaussian of random variance, kurtosis
+	// 3 (1 + 1/nu); at nu 1 it is Laplace. The jumps are not scaled. 0 is
+	// no clock, every step's variance the same. Nil takes the default, so
+	// 0 can be set.
+	Activity *float64 `yaml:"activity"`
 	// WalletDepth is the ADA of one step's net flow per active wallet that
 	// moves log rate by about Impact: the book is WalletDepth times the
 	// active wallets deep, so a population ten times the size, trading ten
@@ -190,9 +201,9 @@ type ADAPath struct {
 // move thins its book to Min.
 type Depth struct {
 	// Min is the least share of its depth the book keeps; 1 is no
-	// thinning. 0.67 puts the |r| autocorrelation at lag 1 at real ADA's
-	// 0.166 in the lab model (lab/depth.ipynb section 5). Nil takes the
-	// default.
+	// thinning. 0.6 puts the |r| autocorrelation at lag 1 at real ADA's
+	// 0.166 in the lab model with the trading clock at 1.5 (0.67 without
+	// it: lab/depth.ipynb section 5). Nil takes the default.
 	Min *float64 `yaml:"min"`
 	// Window is the seconds of the moving variance of step returns the
 	// share reads: a step, since real ADA's clustering lasts a day or two
@@ -397,11 +408,12 @@ const ada = 1_000_000
 // variance of the year behind the snapshot's ada.vol (0.75 a year, a step
 // standing for a day), the noise is what gives the gap a spread of 0.3 at
 // kappa 0.3, and the rest is news. The book then thins in turmoil
-// (Depth), which makes the bursts bigger, so news, noise and jumps are
-// 0.8647 of that walk (lab/market/depth.py calm_scale at min 0.67, the
-// factor that keeps the thinned walk's step sd at real ADA's): calm steps
-// are quieter than real ADA's, and the bursts make up the difference. The
-// gap's spread is 0.26 in calm.
+// (Depth), which makes the bursts bigger, and the trading clock (Activity)
+// moves variance from quiet steps to busy ones, so news, noise and jumps
+// are 0.8491 of that walk (lab/market/depth.py calm_scale at min 0.6 with
+// the clock at 1.5, the factor that keeps the thinned, clocked walk's step
+// sd at real ADA's): calm steps are quieter than real ADA's, and the
+// bursts make up the difference. The gap's spread is 0.25 in calm.
 const (
 	defaultWalletDepth = 40
 	defaultS0          = 1.34
@@ -412,11 +424,12 @@ const (
 	defaultAverage     = 7200
 	defaultImpact      = 0.02
 	defaultKappa       = 0.3
-	defaultNewsVol     = 0.6012
-	defaultNoiseVol    = 0.2009
-	defaultJumpSD      = 0.06918
-	defaultDepthMin    = 0.67
+	defaultNewsVol     = 0.5904
+	defaultNoiseVol    = 0.1973
+	defaultJumpSD      = 0.06793
+	defaultDepthMin    = 0.6
 	defaultDepthWindow = 10
+	defaultActivity    = 1.5
 )
 
 // The excitation's defaults are lab/hawkes.ipynb's variant (c): a
@@ -463,6 +476,7 @@ func DefaultMarkets() Markets {
 			RegimeRate:  2,
 			JumpRate:    3,
 			JumpSD:      defaultJumpSD,
+			Activity:    ptr(defaultActivity),
 			WalletDepth: defaultWalletDepth,
 			Average:     defaultAverage,
 			Smooth:      ptr(defaultSmooth),
@@ -522,6 +536,11 @@ func (m Markets) fill() Markets {
 			*v = def
 		}
 	}
+	orNil := func(v **float64, def *float64) {
+		if *v == nil {
+			*v = def
+		}
+	}
 	or(&m.Step, d.Step)
 	or(&m.QuoteEvery, d.QuoteEvery)
 	or(&m.ADA.Start, d.ADA.Start)
@@ -534,28 +553,15 @@ func (m Markets) fill() Markets {
 	or(&m.ADA.JumpSD, d.ADA.JumpSD)
 	or(&m.ADA.WalletDepth, d.ADA.WalletDepth)
 	or(&m.ADA.Average, d.ADA.Average)
-	if m.ADA.Impact == nil {
-		m.ADA.Impact = d.ADA.Impact
-	}
-	if m.ADA.Kappa == nil {
-		m.ADA.Kappa = d.ADA.Kappa
-	}
-	if m.ADA.Smooth == nil {
-		m.ADA.Smooth = d.ADA.Smooth
-	}
-	if m.ADA.Supply.S0 == nil {
-		m.ADA.Supply.S0 = d.ADA.Supply.S0
-	}
-	if m.ADA.Supply.Eta == nil {
-		m.ADA.Supply.Eta = d.ADA.Supply.Eta
-	}
-	if m.ADA.Supply.Rho == nil {
-		m.ADA.Supply.Rho = d.ADA.Supply.Rho
-	}
+	orNil(&m.ADA.Impact, d.ADA.Impact)
+	orNil(&m.ADA.Kappa, d.ADA.Kappa)
+	orNil(&m.ADA.Smooth, d.ADA.Smooth)
+	orNil(&m.ADA.Supply.S0, d.ADA.Supply.S0)
+	orNil(&m.ADA.Supply.Eta, d.ADA.Supply.Eta)
+	orNil(&m.ADA.Supply.Rho, d.ADA.Supply.Rho)
 	or(&m.ADA.Supply.Every, d.ADA.Supply.Every)
-	if m.ADA.Depth.Min == nil {
-		m.ADA.Depth.Min = d.ADA.Depth.Min
-	}
+	orNil(&m.ADA.Activity, d.ADA.Activity)
+	orNil(&m.ADA.Depth.Min, d.ADA.Depth.Min)
 	or(&m.ADA.Depth.Window, d.ADA.Depth.Window)
 	m.ADA.Excite = m.ADA.Excite.fill(d.ADA.Excite)
 	or(&m.FX.Vol, d.FX.Vol)
@@ -601,7 +607,7 @@ func (m Markets) validate() error {
 		v    float64
 	}{
 		{"step", m.Step}, {"quote_every", m.QuoteEvery}, {"ada.start", m.ADA.Start}, {"ada.news_vol", m.ADA.NewsVol}, {"ada.noise_vol", m.ADA.NoiseVol},
-		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD},
+		{"ada.regime_rate", m.ADA.RegimeRate}, {"ada.jump_rate", m.ADA.JumpRate}, {"ada.jump_sd", m.ADA.JumpSD}, {"ada.activity", *m.ADA.Activity},
 		{"ada.wallet_depth", m.ADA.WalletDepth}, {"ada.average", m.ADA.Average}, {"ada.smooth", *m.ADA.Smooth}, {"ada.impact", *m.ADA.Impact}, {"ada.kappa", *m.ADA.Kappa},
 		{"ada.supply.s0", *m.ADA.Supply.S0}, {"ada.supply.eta", *m.ADA.Supply.Eta}, {"ada.supply.rho", *m.ADA.Supply.Rho}, {"ada.supply.every", m.ADA.Supply.Every},
 		{"fx.vol", m.FX.Vol}, {"fx.reversion", m.FX.Reversion}, {"fx.drift_scale", m.FX.DriftScale}, {"venue.conversion", m.Venue.Conversion},
@@ -633,7 +639,7 @@ func (m Markets) validate() error {
 	if dm := *m.ADA.Depth.Min; !(dm > 0 && dm <= 1) || !(m.ADA.Depth.Window > 0) || math.IsInf(m.ADA.Depth.Window, 0) {
 		return fieldErr("markets.ada.depth", "need 0 < min <= 1 and a finite window > 0, got min %s, window %s", ff(dm), ff(m.ADA.Depth.Window))
 	}
-	if err := m.ADA.stable(m.Step); err != nil {
+	if err := stable(m.ADA, m.Step); err != nil {
 		return err
 	}
 	if err := m.ADA.Excite.validate(); err != nil {
@@ -660,7 +666,7 @@ func (m Markets) validate() error {
 	return validateExchanges(m.Exchanges, m.Currencies)
 }
 
-// stable refuses a filled ADA path whose price rule or float pull does
+// stable refuses a filled ADA path a whose price rule or float pull does
 // not settle. The profile does not know the flows, so the price map is
 // checked at a market resting at the start on fiat-sized buying alone,
 // q_fiat = s0 and q_forced = 0 (Settles), steps of step seconds apart,
@@ -673,7 +679,7 @@ func (m Markets) validate() error {
 // the exogenous walk and has nothing to settle. A restock moves a float
 // rho times the interval of the way to its target, so past one it
 // overshoots.
-func (a ADAPath) stable(step float64) error {
+func stable(a ADAPath, step float64) error {
 	impact, kappa := a.Feedback()
 	s0, eta, rho := a.Supply.Terms()
 	gamma := 1.0

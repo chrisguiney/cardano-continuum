@@ -30,7 +30,10 @@ func (f Fall) Past(k float64) bool {
 // walkSD is one step's sd of the walk: news, noise and jumps over dt
 // hours, which add because they are independent. The regime's drift and
 // the pull move a step by far less than a shock of sqrt(dt) and are left
-// out, as lab/market/split.py step_sd does.
+// out, as lab/market/split.py step_sd does. The trading clock
+// (profile.ADAPath.Activity) leaves it alone: its variance multiplier has
+// mean 1, so the thinning's calm sd, the panic's floor and the attention's
+// unit read the clocked walk's unconditional sd, as the lab's do.
 func walkSD(a profile.ADAPath, dt float64) float64 {
 	jumps := a.JumpRate * (a.JumpSD*a.JumpSD + a.JumpMean*a.JumpMean)
 	return math.Sqrt((a.NewsVol*a.NewsVol + a.NoiseVol*a.NoiseVol + jumps) * dt)

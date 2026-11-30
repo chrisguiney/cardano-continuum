@@ -318,7 +318,9 @@ func corr(xs, ys []float64) float64 {
 
 // Same-step attention reads the move the step itself makes: its boost
 // follows the size of that step's return, and a shock draws a crowd in
-// the step that carries it, not before. Attention to earlier moves
+// the step that carries it, not before: three times the busiest calm
+// step's, which the trading clock makes about a quarter of a halving's.
+// Attention to earlier moves
 // follows the step before's instead, and not this one's. Either way the
 // mean boost is about 1: attention moves trading in time, not its level.
 func TestAttentionReadsItsStep(t *testing.T) {
@@ -364,7 +366,7 @@ func TestAttentionReadsItsStep(t *testing.T) {
 			calm = max(calm, b)
 			continue
 		}
-		if b < 4*calm {
+		if b < 3*calm {
 			t.Fatalf("the step that carries the shock boosts %v, the calm before it at most %v", b, calm)
 		}
 	}

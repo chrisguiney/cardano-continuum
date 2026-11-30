@@ -56,6 +56,9 @@ type curve struct {
 	// shocks is the scheduled log move of the exogenous walk at each step
 	// that has one (profile.Shock).
 	shocks map[int]float64
+	// activity is the trading clock's shape (profile.ADAPath.Activity); 0
+	// is no clock.
+	activity float64
 	// marks are the checkpoints: marks[i] is the state after i*block steps.
 	marks []point
 	// recent are whole blocks, most recently used last.
@@ -73,7 +76,7 @@ func newCurve(seed rng.Seed, m profile.Markets) *curve {
 	for _, s := range m.ADA.Shocks {
 		shocks[int(sched.Time(math.Round(s.At*1000))/stepMs)] += s.Log
 	}
-	return &curve{
+	c := &curve{
 		m:      m,
 		seed:   seed.Derive("market"),
 		dt:     m.Step / 3600,
@@ -81,6 +84,10 @@ func newCurve(seed rng.Seed, m profile.Markets) *curve {
 		shocks: shocks,
 		marks:  []point{start},
 	}
+	if m.ADA.Activity != nil {
+		c.activity = *m.ADA.Activity
+	}
+	return c
 }
 
 // at is the state at time t: after floor(t/step) steps.
@@ -127,8 +134,12 @@ func (c *curve) walk(i int, from point) []point {
 
 // step moves the state after k steps to the state after k+1. Its draws are
 // step k's own stream, in a fixed order: noise, regime, jumps, each
-// currency, each exchange, news. The news comes last so that adding it left
-// every earlier draw where it was. The regime, the jumps and the trend are
+// currency, each exchange, news, the trading clock. The news came last so
+// that adding it left every earlier draw where it was, and the clock comes
+// after it for the same reason: its Gamma draw takes a varying number of
+// uniforms. The clock scales the news's and the noise's draws by the root
+// of one variance multiplier of mean 1 (profile.ADAPath.Activity); with it
+// off it draws nothing. The regime, the jumps and the trend are
 // news: they move the fundamental, and the walk takes every move of the
 // fundamental at once. A shock moves the walk alone, so it opens a gap the
 // pull closes. Log ADA takes no -vol²/2 term: it is the exogenous part of
@@ -140,7 +151,7 @@ func (c *curve) step(k int, s point) point {
 	if !s.bull {
 		drift = -drift
 	}
-	noise := a.NoiseVol * math.Sqrt(c.dt) * r.NormFloat64()
+	z := r.NormFloat64()
 	news := (a.Trend + drift) * c.dt
 	next := point{
 		bull:  s.bull != (r.Float64() < 1-math.Exp(-a.RegimeRate*c.dt)),
@@ -158,7 +169,16 @@ func (c *curve) step(k int, s point) point {
 	for i, x := range c.m.Exchanges {
 		next.basis[i] = ou(r, s.basis[i], 0, x.BasisReversion, x.BasisVol, c.dt)
 	}
-	news += a.NewsVol * math.Sqrt(c.dt) * r.NormFloat64()
+	zn := r.NormFloat64()
+	if c.activity > 0 {
+		busy := math.Sqrt(profile.Gamma(r, c.activity) / c.activity)
+		z, zn = z*busy, zn*busy
+	}
+	// The draws are scaled, not the terms: news += vol*zn is one fused
+	// multiply-add on arm64, and scaling the product would round it
+	// twice and break the clock-off walk's bits.
+	noise := a.NoiseVol * math.Sqrt(c.dt) * z
+	news += a.NewsVol * math.Sqrt(c.dt) * zn
 	next.fund = s.fund + news
 	next.ada = s.ada + news + noise + c.shocks[k+1]
 	return next

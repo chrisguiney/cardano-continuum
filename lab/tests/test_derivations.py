@@ -29,6 +29,7 @@ def test_every_derivation_states_and_reaches_its_formula():
     """Each derivation with a stated formula reaches it; each renders."""
     fns = [dmk.regime_rate, dmk.regime_exact, dmk.noise_rate, dmk.spread,
            dn.gap_spread, dn.noise_for, dn.half_life, dn.step_variance, dn.variance_ratio, dn.news_passthrough,
+           dn.trading_clock, dn.laplace_tail,
            dc.standing, dc.rest_price, dc.gain, dc.halving, dc.stability, dc.level_frozen, dc.level_moving,
            dc.level_pull, dc.fund_passthrough, dc.growth, dc.forced_drag, dc.overdamping_window,
            ds.disposition, ds.threshold_density, ds.loop_gain,
@@ -103,6 +104,17 @@ def test_split_code_is_the_derived_gap_and_step():
         q = int(v["q"])
         assert split.variance_ratio_model(s, q) == pytest.approx(
             vr(q, split.news_rate(s), split.noise_rate(s), s.kappa, s.dt), rel=1e-10)
+
+
+def test_split_clock_is_the_derived_mixture():
+    """split.simulate's trading clock at shape 1.5: a news-only step keeps
+    the clock-free step's variance and has the kurtosis 3 (1 + 1/nu) the
+    mixture derives, 5, within the spread 4,000 steps on 30 paths leave."""
+    k = dn.trading_clock().numeric("nu")
+    s = split.Split(news=0.6, noise=0.0, kappa=0.0, activity=1.5)
+    r = np.diff(split.simulate(s, 12.0, seed=3, paths=30).ln_f, axis=1).ravel()
+    assert r.var() == pytest.approx(s.news ** 2 * s.dt, rel=0.03)
+    assert ((r - r.mean()) ** 4).mean() / r.var() ** 2 == pytest.approx(k(1.5), rel=0.1)
 
 
 def test_the_stepped_gap_is_a_hair_wider_than_the_ou_formula():
@@ -338,8 +350,8 @@ def test_disposition_code_is_the_derived_curve():
 def test_loop_gain_and_cap_are_the_derived_ones():
     """selling.loop_gain and cascade_bound against L and A, and the
     notebook's L = 0.26 and A = 0.042 at the defaults. The notebook's L is
-    on the vol-first walk; m1's is 0.8647 of it (the book thins in
-    turmoil), and the trigger's floor reads that sd, so L is 0.26 / 0.8647."""
+    on the vol-first walk; m1's is 0.8491 of it (the book thins in
+    turmoil), and the trigger's floor reads that sd, so L is 0.26 / 0.8491."""
     W = selling.from_m1()
     S = split.from_markets(guide_lib.markets_params())
     L = ds.loop_gain().numeric("impact", "phi", "s", "hbar", "rho_max", "wallet_depth", "sigma_floor", "w")
@@ -355,7 +367,7 @@ def test_loop_gain_and_cap_are_the_derived_ones():
             L(fb.impact, p.phi, share, held, imp / p.k_scale, fb.wallet_depth, sig, p.window), rel=1e-12)
         assert selling.cascade_bound(p, W, S) == pytest.approx(A(fb.impact, p.phi, share, held, fb.wallet_depth), rel=1e-12)
     prop = selling.Proposed()
-    assert selling.loop_gain(prop, W, S) * 0.8647 == pytest.approx(0.26, abs=5e-3)
+    assert selling.loop_gain(prop, W, S) * 0.8491 == pytest.approx(0.26, abs=5e-3)
     assert selling.cascade_bound(prop, W, S) == pytest.approx(0.042, abs=5e-4)
     assert selling.loop_gain(selling.Proposed(k_scale=0.0), W, S) == math.inf
 

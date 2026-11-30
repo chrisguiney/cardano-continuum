@@ -190,7 +190,7 @@ def _driven_walk(fx, paths, seed):
     a = fx["ada"]
     walk = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
                        regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
-                       jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+                       jump_sd=a["jump_sd"], extras="news", step=fx["step"], activity=a["activity"])
     assert split.step_sd(walk) == pytest.approx(fx["sigma_bar"], rel=1e-12)
     m = closed.Market(walk=walk, flow=closed.Flow(fiat=0.0, sd=0.0), rule="closed", impact=0.0, s0=0.0, anchor="fund",
                       floats=1e15)

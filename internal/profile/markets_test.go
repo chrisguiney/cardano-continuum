@@ -336,8 +336,9 @@ func TestMarketsFeedbackDefaults(t *testing.T) {
 }
 
 // calm is the factor on the vol-first walk that keeps the thinned walk's
-// step sd at real ADA's (lab/market/depth.py calm_scale at depth min 0.67).
-const calm = 0.8647
+// step sd at real ADA's (lab/market/depth.py calm_scale at depth min 0.6
+// with the trading clock at shape 1.5).
+const calm = 0.8491
 
 // The default walk is fitted to real ADA's volatility first, then made
 // calm times as quiet for the book that thins in turmoil: the news, the
@@ -359,8 +360,11 @@ func TestADADefaultsAreVolFirst(t *testing.T) {
 	if gap := a.NoiseVol / math.Sqrt(2*kappa); math.Abs(gap-calm*0.3) > 0.001 {
 		t.Fatalf("gap sd %.4f, want %v", gap, calm*0.3)
 	}
-	if *a.Depth.Min != 0.67 || a.Depth.Window != m.Step {
-		t.Fatalf("depth %v over %v s, want min 0.67 over one step", *a.Depth.Min, a.Depth.Window)
+	if *a.Depth.Min != 0.6 || a.Depth.Window != m.Step {
+		t.Fatalf("depth %v over %v s, want min 0.6 over one step", *a.Depth.Min, a.Depth.Window)
+	}
+	if *a.Activity != 1.5 {
+		t.Fatalf("activity %v, want the trading clock at shape 1.5", *a.Activity)
 	}
 	if a.Drift != 0 {
 		t.Fatalf("regime drift %v, want 0", a.Drift)
@@ -407,7 +411,7 @@ func TestMarketsStabilityBounds(t *testing.T) {
 }
 
 // The book's least share is in (0, 1] and its window positive; a section
-// that leaves depth out takes min 0.67 over one step, and min 1 is kept.
+// that leaves depth out takes min 0.6 over one step, and min 1 is kept.
 func TestMarketsDepth(t *testing.T) {
 	for _, c := range []struct {
 		depth string
@@ -427,5 +431,33 @@ func TestMarketsDepth(t *testing.T) {
 	}
 	if d := f.Markets.ADA.Depth; *d.Min != 1 || d.Window != 10 {
 		t.Fatalf("depth %v over %v s, want min 1 kept and the window defaulted to 10", *d.Min, d.Window)
+	}
+}
+
+// The trading clock's shape is finite and not negative; a section that
+// leaves it out takes 1.5, and 0, the clock off, is kept.
+func TestMarketsActivity(t *testing.T) {
+	for _, c := range []struct {
+		activity string
+		ok       bool
+	}{
+		{"0", true}, {"1", true}, {"0.05", true}, {"40", true}, {"-0.5", false}, {".nan", false}, {".inf", false},
+	} {
+		_, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: {activity: " + c.activity + "}\n"))
+		if c.ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "markets.ada.activity") {
+			t.Errorf("activity %s: err %v, want ok %v", c.activity, err, c.ok)
+		}
+	}
+	for _, c := range []struct {
+		ada  string
+		want float64
+	}{{"{}", 1.5}, {"{activity: 0}", 0}, {"{activity: 2}", 2}} {
+		f, err := ParseFile(strings.NewReader(marketsHead + "markets:\n  ada: " + c.ada + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := *f.Markets.ADA.Activity; got != c.want {
+			t.Errorf("ada %s: activity %v, want %v", c.ada, got, c.want)
+		}
 	}
 }

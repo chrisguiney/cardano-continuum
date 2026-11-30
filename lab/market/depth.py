@@ -40,7 +40,8 @@ floats' running dry is closed.py's business and does not depend on depth.
 Pure but for the seeded generator; vectorised over paths. The draws are
 closed.simulate's, in its order, so at dmin 1 with one component the model
 is closed.simulate's open rule (with floats that never run dry) and its
-closed rule, draw for draw.
+closed rule, draw for draw, the trading clock (split.Split.activity)
+included.
 """
 
 from __future__ import annotations
@@ -242,6 +243,7 @@ def simulate(model: Model, hours: float, seed: int, paths: int = 1, shock: tuple
         raise ValueError("rule is open or closed")
     w, f, V = m.walk, m.flow, m.venues
     rng = np.random.default_rng(seed)
+    clk = sp.clock(seed)
     n = int(round(hours / w.dt)) + 1
     rec = {key: np.zeros((paths, n)) for key in ("ln_f", "ln_p", "impact", "pull", "share", "sig", "volume", "flow")}
     lf, lp = np.zeros(paths), np.zeros(paths)
@@ -274,6 +276,8 @@ def simulate(model: Model, hours: float, seed: int, paths: int = 1, shock: tuple
         jumps = rng.poisson(w.jump_rate * w.dt, paths)
         jz = rng.standard_normal(paths)
         zb, zs = rng.standard_normal((paths, V)), rng.standard_normal((paths, V))
+        busy = sp.busy(w, clk, paths)
+        z1, z2 = z1 * busy, z2 * busy
 
         sig = np.sqrt(sig2)
         d = share(sig, sig_bar, th.dmin)

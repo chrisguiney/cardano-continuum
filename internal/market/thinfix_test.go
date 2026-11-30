@@ -25,13 +25,14 @@ type depthFixture struct {
 }
 
 // depthPath is one seed's step returns from Burn on: their sd, the
-// autocorrelation of their size at lags 1 and 5, their kurtosis, and the
-// book's mean share.
+// autocorrelation of their size at lags 1 and 5, their kurtosis and tail
+// ratio, and the book's mean share.
 type depthPath struct {
 	SD    float64 `json:"sd"`
 	Acf1  float64 `json:"acf_abs1"`
 	Acf5  float64 `json:"acf_abs5"`
 	Kurt  float64 `json:"kurtosis"`
+	Tail  float64 `json:"tail"`
 	Share float64 `json:"share"`
 }
 
@@ -60,7 +61,7 @@ func moments(r closedRun, burn int) depthPath {
 		abs = append(abs, math.Abs(x))
 		share += r.share[burn+i+1]
 	}
-	return depthPath{SD: r6(sd(rs)), Acf1: r6(acf(abs, 1)), Acf5: r6(acf(abs, 5)), Kurt: r6(kurtosis(rs)), Share: r6(share / float64(len(rs)))}
+	return depthPath{SD: r6(sd(rs)), Acf1: r6(acf(abs, 1)), Acf5: r6(acf(abs, 5)), Kurt: r6(kurtosis(rs)), Tail: r6(tailRatio(rs)), Share: r6(share / float64(len(rs)))}
 }
 
 // The committed fixture is what the code walks: regenerate it deliberately
@@ -73,7 +74,7 @@ func TestLabDepthFixture(t *testing.T) {
 	s0, eta, _ := a.Supply.Terms()
 	f := depthFixture{closedFixture: closedFixture{
 		ADA: fixtureADA{NewsVol: a.NewsVol, NoiseVol: a.NoiseVol, Kappa: kappa, Trend: a.Trend, Drift: a.Drift,
-			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD},
+			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD, Activity: *a.Activity},
 		Supply: closedSupply{S0: s0, Eta: eta}, Impact: impact, Smooth: *a.Smooth, Depth: a.WalletDepth, Wallets: closedWallets,
 		Fiat: s0, Step: m.Step, Hours: 4, ShockAt: 3600, Shock: -0.693,
 	}, Min: a.Depth.Share(), Window: a.Depth.Window, Calm: walkSD(a, m.Step/3600), Burn: stepsPer(1)}

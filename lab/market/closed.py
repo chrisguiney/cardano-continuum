@@ -266,12 +266,14 @@ def _lumps(sd: float, mean_b, mean_s, venues: int, depth, z_b, z_s):
 def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[float, float] | None = None,
              fiat_step: tuple[float, float] | None = None, x0: float = 0.0) -> Paths:
     """Paths of the market from the start (the price x0 off the
-    fundamental), stepped as split.simulate steps the walk. shock (hour,
+    fundamental), stepped as split.simulate steps the walk, its trading
+    clock from split.clock's stream. shock (hour,
     log) moves ln P alone at the first step at or after hour; fiat_step
     (hour, g) multiplies fiat buying by g from hour on. Every draw is made
     whatever the rule, the shock or the step, so twins share them."""
     w, f, V = m.walk, m.flow, m.venues
     rng = np.random.default_rng(seed)
+    clk = sp.clock(seed)
     n = int(round(hours / w.dt)) + 1
     rec = {k: np.zeros((paths, n)) for k in ("ln_f", "ln_p", "ln_mean", "impact", "pull", "excess", "want_buy",
                                             "sold", "filled", "refused", "restock", "inv", "inv_min")}
@@ -306,6 +308,8 @@ def simulate(m: Market, hours: float, seed: int, paths: int = 1, shock: tuple[fl
         jumps = rng.poisson(w.jump_rate * w.dt, paths)
         jz = rng.standard_normal(paths)
         zb, zs = rng.standard_normal((paths, V)), rng.standard_normal((paths, V))
+        busy = sp.busy(w, clk, paths)
+        z1, z2 = z1 * busy, z2 * busy
 
         wallets = m.wallets * math.exp(m.growth * min(t0, m.grow_for))
         depth = m.wallet_depth * wallets

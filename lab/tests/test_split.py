@@ -140,10 +140,10 @@ def test_step_sd_leaves_the_regime_drift_out():
 
 
 # The calm walk's scale: depth.calm_scale for the whole step thinning at
-# dmin 0.67 with a one-step window (depth.ipynb section 7), the factor on
-# news, noise and jumps that keeps the thinned walk's step sd at real
-# ADA's.
-CALM = 0.8647
+# dmin 0.6 with a one-step window and the trading clock at shape 1.5
+# (depth.ipynb section 7's method), the factor on news, noise and jumps
+# that keeps the thinned, clocked walk's step sd at real ADA's.
+CALM = 0.8491
 B_JUMP_SD = 0.08
 
 
@@ -164,13 +164,15 @@ def b_split():
 def test_shipped_profile_is_option_b():
     """profiles/m1.yaml walks noise.ipynb's option B scaled by CALM, to the
     four places the profile keeps: the book thins in turmoil (its depth
-    section), and the scaled walk keeps real ADA's step sd with it."""
+    section) and steps take a trading clock (activity), and the scaled walk
+    keeps real ADA's step sd with them."""
     s, b = split.from_markets(guide_lib.markets_params()), b_split()
     assert (s.news, s.noise, s.jump_sd) == (pytest.approx(CALM * b.news, abs=5e-5), pytest.approx(CALM * b.noise, abs=5e-5),
                                             pytest.approx(CALM * b.jump_sd, abs=5e-6))
     assert (s.kappa, s.trend, s.drift, s.jump_rate, s.jump_mean, s.extras, s.step) == \
         (b.kappa, b.trend, b.drift, b.jump_rate, b.jump_mean, b.extras, b.step)
-    assert guide_lib.markets_params()["ada"]["depth"] == {"min": 0.67, "window": 10}
+    assert guide_lib.markets_params()["ada"]["depth"] == {"min": 0.6, "window": 10}
+    assert s.activity == 1.5
 
 
 def go_fixture():
@@ -183,22 +185,25 @@ def go_fixture():
 def summaries(ps, hour):
     """The Go fixture's per-path summaries of split paths ps."""
     widest = lambda k: np.abs(ps.ln_p[:, :k + 1] - ps.ln_p[:, :1]).max(axis=1)
-    return {"step_sd": np.diff(ps.ln_p, axis=1).std(axis=1), "news_sd": np.diff(ps.ln_f, axis=1).std(axis=1),
+    r = np.diff(ps.ln_p, axis=1)
+    return {"step_sd": r.std(axis=1), "news_sd": np.diff(ps.ln_f, axis=1).std(axis=1),
+            "tail": np.array([moments.tail_ratio(x) for x in r]), "kurtosis": np.array([moments.kurtosis(x) for x in r]),
             "x1": ps.x[:, hour], "x4": ps.x[:, -1], "f4": ps.ln_f[:, -1], "p4": ps.ln_p[:, -1],
             "in1": widest(hour) <= math.log(4), "in4": widest(ps.ln_p.shape[1] - 1) <= math.log(4)}
 
 
 def test_go_walk_agrees_with_the_split():
     """internal/market walks the same process as split.simulate: on the
-    fixture TestLabSplitFixture writes (200 seeds of the default market, no
-    trades), every summary's mean, the gap's and the four-hour moves'
+    fixture TestLabSplitFixture writes (200 seeds of the default market, its
+    trading clock on, no trades), every summary's mean, the step's tail
+    ratio and kurtosis among them, the gap's and the four-hour moves'
     spread, and the band shares agree with 4,000 split paths within four
     standard errors of their difference."""
     fx = go_fixture()
     a = fx["ada"]
     s = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
                     regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
-                    jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+                    jump_sd=a["jump_sd"], extras="news", step=fx["step"], activity=a["activity"])
     assert s == split.from_markets(guide_lib.markets_params())
     hour = int(round(1 / s.dt))
     lab = summaries(split.simulate(s, fx["hours"], seed=11, paths=4000), hour)

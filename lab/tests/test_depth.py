@@ -242,8 +242,8 @@ def test_go_thinned_market_agrees_with_the_model():
     market, its wanted flow averaged over smooth seconds, a population
     wanting fiat-sized buys of s0 depths a wallet at the start price, no
     flow noise, each seed's twin crashed by half at the first hour), the
-    step returns' sd, |r| autocorrelation at lags 1 and 5, kurtosis and
-    the book's mean share after the first hour, the four-hour moves, the
+    step returns' sd, |r| autocorrelation at lags 1 and 5, kurtosis, tail
+    ratio and the book's mean share after the first hour, the four-hour moves, the
     crash's half-life and the flow's share of its healing agree with 1,000
     model paths within four standard errors of their difference. The calm
     sd the share reads is the walk's own in both."""
@@ -254,7 +254,7 @@ def test_go_thinned_market_agrees_with_the_model():
     a, s = fx["ada"], fx["supply"]
     walk = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
                        regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
-                       jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+                       jump_sd=a["jump_sd"], extras="news", step=fx["step"], activity=a["activity"])
     assert split.step_sd(walk) == pytest.approx(fx["sigma_bar"], rel=1e-12)
     m = closed.Market(walk=walk, flow=closed.Flow(fiat=fx["fiat"], sd=0.0), rule="closed", impact=fx["impact"],
                       wallet_depth=fx["wallet_depth"], wallets=float(fx["wallets"]), eta=s["eta"], s0=s["s0"],
@@ -272,12 +272,27 @@ def test_go_thinned_market_agrees_with_the_model():
     pull = (hit.pull - plain.pull)[:, k0 + 1:].sum(axis=1)
     lab = {"sd": r.std(axis=1), "acf_abs1": np.array([mo.acf(np.abs(x), 1) for x in r]),
            "acf_abs5": np.array([mo.acf(np.abs(x), 5) for x in r]), "kurtosis": np.array([mo.kurtosis(x) for x in r]),
+           "tail": np.array([mo.tail_ratio(x) for x in r]),
            "share": plain.share[:, burn + 1:].mean(axis=1), "p4": plain.ln_p[:, -1], "f4": plain.ln_f[:, -1],
            "half_life": np.where(np.isinf(hl), -1.0, hl), "flow_share": imp / (imp + pull)}
-    go = {k: np.array([q[k] for q in fx["thin"]], dtype=float) for k in ("sd", "acf_abs1", "acf_abs5", "kurtosis", "share")}
+    go = {k: np.array([q[k] for q in fx["thin"]], dtype=float) for k in ("sd", "acf_abs1", "acf_abs5", "kurtosis", "tail", "share")}
     go.update({k: np.array([q[k] for q in fx["paths"]], dtype=float) for k in ("p4", "f4", "half_life", "flow_share")})
     for k, l in lab.items():
         g = go[k]
         se = math.sqrt(g.var() / len(g) + l.var() / len(l))
         assert abs(g.mean() - l.mean()) <= 4 * se, (k, g.mean(), l.mean(), se)
     assert 0.12 < go["acf_abs1"].mean() < 0.21
+
+
+def test_thinned_fundamental_takes_closed_simulates_clock():
+    """depth.simulate draws closed.simulate's trading clock from the same
+    stream: the book that thins moves the price, not the fundamental, so
+    at dmin 0.6 with the clock on the fundamental is closed.simulate's
+    draw for draw, and the clock moved it."""
+    walk = replace(split.from_markets(__import__("guide_lib").markets_params()), activity=1.5)
+    m = market(walk, rule="closed", eta=4.0, anchor="fund", smooth=60.0)
+    want = closed.simulate(m, 1.0, seed=8, paths=5)
+    got = depth.simulate(depth.Model(m, thin=depth.Thin(dmin=0.6, window=1.0), scope="step"), 1.0, seed=8, paths=5)
+    assert np.allclose(got.ln_f, want.ln_f, atol=1e-12)
+    off = closed.simulate(replace(m, walk=replace(walk, activity=0.0)), 1.0, seed=8, paths=5)
+    assert not np.allclose(off.ln_f, want.ln_f)

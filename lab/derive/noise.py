@@ -113,3 +113,42 @@ def news_passthrough() -> Derivation:
            sp.Eq(sp.Symbol("slope"), (sp.Symbol("Var(\\Delta\\ln F)") + 0) / sp.Symbol("Var(\\Delta\\ln F)")))
     return d.conclude("So", sp.Integer(1), name=sp.Symbol("slope"), stated=sp.Integer(1),
                       conditions=["no impact term and no supply leaning on the price (closed.ipynb's anchor changes it)"])
+
+
+def trading_clock() -> Derivation:
+    """A step of variance s^2 v, v ~ Gamma(nu, 1/nu) (split.Split.activity):
+    its variance stays s^2, and its kurtosis is 3 (1 + 1/nu)."""
+    nu, v, s = pos("nu v s")
+    d = Derivation("The trading clock keeps a step's variance: kurtosis 3 (1 + 1/nu)")
+    pdf = d.step("The clock's variance multiplier $v$ is Gamma of shape $\\nu$ and scale $1/\\nu$:",
+                 sp.Eq(sp.Symbol("f(v)"), nu ** nu * v ** (nu - 1) * sp.exp(-nu * v) / sp.gamma(nu))).rhs
+    m1 = d.step("Its mean is one:", sp.Eq(sp.Symbol("E[v]"), sp.simplify(sp.integrate(v * pdf, (v, 0, sp.oo), conds="none")))).rhs
+    m2 = d.step("and its second moment", sp.Eq(sp.Symbol("E[v^2]"),
+                                               sp.simplify(sp.integrate(v ** 2 * pdf, (v, 0, sp.oo), conds="none")))).rhs
+    var = d.step("Given $v$ the step is Gaussian of variance $s^2 v$, so its variance is $s^2 E[v]$, the clock-free "
+                 "step's:", sp.Eq(sp.Symbol("E[r^2]"), s ** 2 * m1)).rhs
+    fourth = d.step("and its fourth moment a Gaussian's $3\\sigma^4$ averaged over $v$:",
+                    sp.Eq(sp.Symbol("E[r^4]"), 3 * s ** 4 * m2)).rhs
+    return d.conclude("The kurtosis is the fourth moment over the variance squared:", sp.simplify(fourth / var ** 2),
+                      name=sp.Symbol("K"), stated=3 * (1 + 1 / nu),
+                      conditions=["the jumps are not on the clock; they add tails of their own"])
+
+
+def laplace_tail() -> Derivation:
+    """At shape 1 the clocked step is Laplace, so the 99th over the 75th
+    percentile of |r| is ln 100 / ln 4."""
+    v, s, t, b, p = pos("v s t b p")
+    d = Derivation("At shape 1 a clocked step is Laplace: tail ratio ln 100 / ln 4")
+    cf = d.step("At $\\nu = 1$ the multiplier is a standard exponential. A Gaussian of variance $s^2 v$ has "
+                "characteristic function $e^{-s^2 v t^2/2}$; averaged over $v$:",
+                sp.Eq(sp.Symbol("phi(t)"), sp.simplify(sp.integrate(sp.exp(-s ** 2 * v * t ** 2 / 2 - v), (v, 0, sp.oo),
+                                                                  conds="none")))).rhs
+    lap = (1 / (1 + b ** 2 * t ** 2)).subs(b, s / sp.sqrt(2))
+    assert sp.simplify(cf - lap) == 0
+    d.step("That is a Laplace's, $1/(1 + b^2 t^2)$, of scale $b = s/\\sqrt{2}$:",
+           sp.Eq(sp.Symbol("phi(t)"), lap, evaluate=False))
+    q = d.step("$|r|$ is then exponential of mean $b$, $P(|r| > x) = e^{-x/b}$, so its $p$-th quantile is",
+               sp.Eq(sp.Symbol("q(p)"), -b * sp.log(1 - p))).rhs
+    return d.conclude("The 99th over the 75th:", sp.simplify(q.subs(p, sp.Rational(99, 100)) / q.subs(p, sp.Rational(3, 4))),
+                      name=sp.Symbol("tail"), stated=sp.log(100) / sp.log(4),
+                      conditions=["a Gaussian step's is 2.24; jumps and the thinning book move it"])

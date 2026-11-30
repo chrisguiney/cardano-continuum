@@ -93,7 +93,7 @@ func TestLabExciteFixture(t *testing.T) {
 	e := a.Excite
 	f := exciteFixture{
 		ADA: fixtureADA{NewsVol: a.NewsVol, NoiseVol: a.NoiseVol, Kappa: kappa, Trend: a.Trend, Drift: a.Drift,
-			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD},
+			RegimeRate: a.RegimeRate, JumpRate: a.JumpRate, JumpMean: a.JumpMean, JumpSD: a.JumpSD, Activity: *a.Activity},
 		Min: a.Depth.Share(), Window: a.Depth.Window, Calm: walkSD(a, m.Step/3600), Step: m.Step, Hours: 4,
 		Burn: stepsPer(1), Wakes: 200, Chance: [2]float64{0.01, 0.025}, Lags: []int{1, 2, 3, 5, 10, 20, 30, 40, 50, 60},
 	}

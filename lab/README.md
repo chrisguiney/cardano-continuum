@@ -75,6 +75,14 @@ ADA's volatility and the band, and ends with the options for a decision and
 a plan for the Go change. No engine runs; `make lab-test` runs it top to
 bottom.
 
+`split.Split.activity` puts the walk on a trading clock (Clark 1973): each
+step's news and noise draws are scaled by the root of a Gamma(activity,
+1/activity) variance multiplier of mean 1, its own random stream, so a
+step keeps its variance but is heavy-tailed (kurtosis 3 (1 + 1/activity),
+Laplace at 1; `derive/noise.py` `trading_clock`, `laplace_tail`).
+`closed.py` and `depth.py` take the same clock from the same stream, and
+profiles/m1.yaml walks it at 1.5 (internal/market/curve.go `step`).
+
 The [closed-market notebook](closed.ipynb) tests a proposal to close the
 market: count the order flow that was wanted, filled or not; restock the
 exchanges' floats from a supply stream (standing supply S0 per wallet,

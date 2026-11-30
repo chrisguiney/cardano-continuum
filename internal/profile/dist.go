@@ -48,11 +48,13 @@ func normal(src Source) float64 {
 	return math.Sqrt(-2*math.Log(u1)) * math.Cos(2*math.Pi*u2)
 }
 
-// gamma draws Gamma(shape, 1) by Marsaglia-Tsang. For shape < 1 it samples
-// shape+1 and rescales by u^(1/shape).
-func gamma(src Source, shape float64) float64 {
+// Gamma draws Gamma(shape, 1), shape > 0, by Marsaglia-Tsang. For shape < 1
+// it samples shape+1 and rescales by u^(1/shape). It takes a varying number
+// of draws from src, so a stream that must keep its later draws in place
+// draws it last.
+func Gamma(src Source, shape float64) float64 {
 	if shape < 1 {
-		return gamma(src, shape+1) * math.Pow(open01(src), 1/shape)
+		return Gamma(src, shape+1) * math.Pow(open01(src), 1/shape)
 	}
 	d := shape - 1.0/3
 	c := 1 / math.Sqrt(9*d)
@@ -72,7 +74,7 @@ func gamma(src Source, shape float64) float64 {
 
 // Sample implements Dist.
 func (b Beta) Sample(src Source) float64 {
-	x, y := gamma(src, b.A), gamma(src, b.B)
+	x, y := Gamma(src, b.A), Gamma(src, b.B)
 	if s := x + y; s > 0 {
 		return x / s
 	}
