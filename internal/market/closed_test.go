@@ -56,13 +56,14 @@ type closedPath struct {
 }
 
 // closedRun is one path of the fixture's market: ln P after each step and
-// the impact and pull of each step's move, index k the move to step k.
-type closedRun struct{ p, f, impact, pull []float64 }
+// the impact, pull and book's share of each step's move, index k the move
+// to step k.
+type closedRun struct{ p, f, impact, pull, share []float64 }
 
 func runClosed(m profile.Markets, s rng.Seed, fiat float64, steps int) closedRun {
 	px := New(s, m).Price()
 	book := m.ADA.WalletDepth * closedWallets
-	r := closedRun{p: make([]float64, steps+1), f: make([]float64, steps+1), impact: make([]float64, steps+1), pull: make([]float64, steps+1)}
+	r := closedRun{p: make([]float64, steps+1), f: make([]float64, steps+1), impact: make([]float64, steps+1), pull: make([]float64, steps+1), share: make([]float64, steps+1)}
 	start := math.Log(m.ADA.Start)
 	r.p[0], r.f[0] = 0, 0
 	for k := range steps {
@@ -71,7 +72,7 @@ func runClosed(m profile.Markets, s rng.Seed, fiat float64, steps int) closedRun
 		px.Want(at, Buy, fiat*book*math.Exp(start-px.s.Log))
 		mv := px.Advance(at+px.c.stepMs, closedWallets)
 		r.p[k+1], r.f[k+1] = px.s.Log-start, px.c.point(k+1).fund-start
-		r.impact[k+1], r.pull[k+1] = mv[0].Impact, mv[0].Pull
+		r.impact[k+1], r.pull[k+1], r.share[k+1] = mv[0].Impact, mv[0].Pull, mv[0].Share
 	}
 	return r
 }

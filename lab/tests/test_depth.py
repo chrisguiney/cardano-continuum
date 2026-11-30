@@ -154,9 +154,11 @@ def test_gain_is_at_most_one_over_dmin():
 
 def test_unthinned_model_is_closed_simulate():
     """At dmin 1 with one component the model is closed.simulate's open
-    rule (every buy filling) and its closed rule, draw for draw."""
+    rule (every buy filling) and its closed rule, heard a step at a time or
+    averaged over smooth seconds as the engine does, draw for draw."""
     walk = split.from_markets(__import__("guide_lib").markets_params())
-    for rule, kw in (("open", {}), ("closed", {"eta": 4.0, "anchor": "fund"})):
+    for rule, kw in (("open", {}), ("closed", {"eta": 4.0, "anchor": "fund"}),
+                     ("closed", {"eta": 4.0, "anchor": "fund", "smooth": 60.0})):
         m = market(walk, rule=rule, sd=0.158, fiat=0.02, sell=0.01, **kw)
         want = closed.simulate(m, 1.0, seed=7, paths=5, shock=(0.5, -0.3))
         got = depth.simulate(depth.Model(m), 1.0, seed=7, paths=5, shock=(0.5, -0.3))
@@ -231,3 +233,51 @@ def test_thinning_the_agents_scales_their_impact():
     assert (hit.share[:, after] == 0.3).all()
     ratio = np.abs(hit.impact[:, after]).mean() / np.abs(plain.impact[:, after]).mean()
     assert 2.0 < ratio <= 1 / 0.3 + 1e-9
+
+
+def test_go_thinned_market_agrees_with_the_model():
+    """internal/market's book that thins (profile.Depth, the whole step
+    through the book) is this model's closed rule with scope "step": on
+    the fixture TestLabDepthFixture writes (200 seeds of the default
+    market, its wanted flow averaged over smooth seconds, a population
+    wanting fiat-sized buys of s0 depths a wallet at the start price, no
+    flow noise, each seed's twin crashed by half at the first hour), the
+    step returns' sd, |r| autocorrelation at lags 1 and 5, kurtosis and
+    the book's mean share after the first hour, the four-hour moves, the
+    crash's half-life and the flow's share of its healing agree with 1,000
+    model paths within four standard errors of their difference. The calm
+    sd the share reads is the walk's own in both."""
+    import json
+    import os
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "price", "depth.json")) as f:
+        fx = json.load(f)
+    a, s = fx["ada"], fx["supply"]
+    walk = split.Split(news=a["news_vol"], noise=a["noise_vol"], kappa=a["kappa"], trend=a["trend"], drift=a["drift"],
+                       regime_rate=a["regime_rate"], jump_rate=a["jump_rate"], jump_mean=a["jump_mean"],
+                       jump_sd=a["jump_sd"], extras="news", step=fx["step"])
+    assert split.step_sd(walk) == pytest.approx(fx["sigma_bar"], rel=1e-12)
+    m = closed.Market(walk=walk, flow=closed.Flow(fiat=fx["fiat"], sd=0.0), rule="closed", impact=fx["impact"],
+                      wallet_depth=fx["wallet_depth"], wallets=float(fx["wallets"]), eta=s["eta"], s0=s["s0"],
+                      anchor="fund", smooth=fx["smooth"], floats=1e15)
+    model = depth.Model(m, thin=depth.Thin(dmin=fx["depth_min"], window=fx["depth_window"] / fx["step"]), scope="step")
+    hours, at, burn = fx["hours"], fx["shock_at"] / 3600, fx["burn"]
+    plain = depth.simulate(model, hours, seed=5, paths=1000)
+    hit = depth.simulate(model, hours, seed=5, paths=1000, shock=(at, fx["shock"]))
+    from market import moments as mo
+    r = np.diff(plain.ln_p, axis=1)[:, burn:]
+    k0 = int(round(at / walk.dt))
+    gap = (hit.ln_p - plain.ln_p)[:, k0:]
+    hl = closed.half_lives(plain.t[k0:] - plain.t[k0], gap)
+    imp = (hit.impact - plain.impact)[:, k0 + 1:].sum(axis=1)
+    pull = (hit.pull - plain.pull)[:, k0 + 1:].sum(axis=1)
+    lab = {"sd": r.std(axis=1), "acf_abs1": np.array([mo.acf(np.abs(x), 1) for x in r]),
+           "acf_abs5": np.array([mo.acf(np.abs(x), 5) for x in r]), "kurtosis": np.array([mo.kurtosis(x) for x in r]),
+           "share": plain.share[:, burn + 1:].mean(axis=1), "p4": plain.ln_p[:, -1], "f4": plain.ln_f[:, -1],
+           "half_life": np.where(np.isinf(hl), -1.0, hl), "flow_share": imp / (imp + pull)}
+    go = {k: np.array([q[k] for q in fx["thin"]], dtype=float) for k in ("sd", "acf_abs1", "acf_abs5", "kurtosis", "share")}
+    go.update({k: np.array([q[k] for q in fx["paths"]], dtype=float) for k in ("p4", "f4", "half_life", "flow_share")})
+    for k, l in lab.items():
+        g = go[k]
+        se = math.sqrt(g.var() / len(g) + l.var() / len(l))
+        assert abs(g.mean() - l.mean()) <= 4 * se, (k, g.mean(), l.mean(), se)
+    assert 0.12 < go["acf_abs1"].mean() < 0.21

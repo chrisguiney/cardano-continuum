@@ -31,7 +31,9 @@ What thins (scope) is the question the notebook puts:
               a thin book overshoots it and the pull brings it back
 
 and rule "closed" puts closed.py's excess demand, impact tanh(e / d), in
-place of the baseline (variant iii; the kernel has no baseline to replace
+place of the baseline, e its wanted net flow averaged over the market's
+smooth seconds (in depths of the whole book, as internal/market/price.go
+keeps it) less the supply (variant iii; the kernel has no baseline to replace
 there, so it is not used). The open rule here lets every buy fill: the
 floats' running dry is closed.py's business and does not depend on depth.
 
@@ -257,6 +259,8 @@ def simulate(model: Model, hours: float, seed: int, paths: int = 1, shock: tuple
     bases = np.zeros((paths, len(a)))
     if settled and not closed:
         bases[:] = math.tanh(f.fiat + f.buy - f.sell - f.forced)
+    gam = -math.expm1(-w.step / m.smooth) if m.smooth > 0 else 1.0
+    nbar = np.zeros(paths)
     sig_bar = model.sig_bar
     sig2 = np.full(paths, sig_bar ** 2)
     lam = -math.expm1(-1.0 / th.window)
@@ -285,7 +289,10 @@ def simulate(model: Model, hours: float, seed: int, paths: int = 1, shock: tuple
             ref = lf if m.anchor == "fund" else lm
             total = s0 * m.wallet_depth * (wallets if m.supply == "wallet" else m.wallets)
             supply = total * np.exp(m.eta * (lp - ref))
-            imp = m.impact * np.tanh((wb - ws - supply) / (book * d))
+            if k == 1:
+                nbar = supply / book
+            nbar = nbar + gam * ((wb - ws) / book - nbar)
+            imp = m.impact * np.tanh((nbar - supply / book) / d)
         else:
             q = np.tanh((wb - ws) / (book * d))
             bases = bases + a * (q[:, None] - bases)
