@@ -123,6 +123,35 @@ def test_the_discrete_map_is_stable_below_a_gain_of_two():
         assert (abs(paths.ln_p[0, -1]) > 1e-3) == grows
 
 
+def test_a_negative_gain_is_not_stable():
+    """Forced sales sized in fiat past q_fiat + eta s0 make the gain
+    negative: each step multiplies the gap by 1 - a > 1, so a small gap
+    grows. stable must say so; a + kappa dt < 2 alone does not."""
+    m = closed.Market(walk=calm(), flow=quiet(0.1, forced=0.2), impact=0.5)
+    assert closed.gain(m) == pytest.approx(-0.05)
+    assert not closed.stable(m)
+    paths = closed.simulate(m, 200 * m.walk.dt, seed=1, x0=1e-4)
+    assert abs(paths.ln_p[0, -1]) > 1e-3
+
+
+def test_stable_reads_the_averaging_window():
+    """With the wanted flow averaged (smooth > 0) the flow's gain a acts
+    through a lag of weight gamma a step: the map is stable while gamma a
+    < (2 - gamma)(2 - c), c the part that acts at once (supply lean and
+    pull), so a lagged gain past two can still shrink a gap. ADA-sized
+    sales balance the fiat buying, so the standing supply is zero and the
+    average starts at its resting value: the start is a fixed point."""
+    flow = quiet(5.0, sell=5.0)
+    m = closed.Market(walk=calm(), flow=flow, impact=0.5, smooth=10.0 / math.log(2))
+    assert closed.standing(m) == 0.0
+    assert closed.gain(m) == pytest.approx(2.5)
+    assert closed.stable(m)
+    assert abs(closed.simulate(m, 400 * m.walk.dt, seed=1, x0=1e-4).ln_p[0, -1]) < 1e-6
+    hot = closed.with_(m, flow=quiet(13.0, sell=13.0))
+    assert not closed.stable(hot)
+    assert abs(closed.simulate(hot, 400 * m.walk.dt, seed=1, x0=1e-4).ln_p[0, -1]) > 1e-3
+
+
 def test_supply_per_wallet_does_not_ratchet_as_the_population_grows():
     """TestGrowthDoesNotRatchet's intent in the closed market: fiat buying
     and the standing supply both scale with the active wallets, so a

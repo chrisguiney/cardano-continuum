@@ -159,8 +159,9 @@ def excess(m: Market, u, ref=None, g: float = 1.0, wallets: float | None = None)
 
 
 def gain(m: Market) -> float:
-    """The per-step gain a: near the start the flow moves the gap u to
-    u (1 - a), a = impact (fiat - forced + eta s0)."""
+    """The per-step gain a: near the start, with no averaging window
+    (smooth 0), the flow moves the gap u to u (1 - a), a = impact (fiat -
+    forced + eta s0). With a window the fiat part acts through it (stable)."""
     f = m.flow
     return m.impact * (f.fiat - f.forced + m.eta * standing(m))
 
@@ -172,9 +173,21 @@ def rate(m: Market) -> float:
 
 
 def stable(m: Market) -> bool:
-    """Whether the discrete map shrinks a small gap: the flow's gain plus
-    the pull's kappa dt under two."""
-    return gain(m) + m.walk.kappa * m.walk.dt < 2
+    """Whether the discrete map shrinks a small gap, the reference held.
+    The flow's part of the gain, a = impact (fiat - forced), acts through
+    the average of weight gamma a step; c = impact eta s0 + kappa dt acts
+    at once. The map on (gap, averaged flow) has trace T = 2 - gamma - c -
+    gamma a and determinant D = (1 - gamma)(1 - c), and its eigenvalues lie
+    inside the unit circle iff |D| < 1, 1 - T + D = gamma (a + c) > 0 and
+    1 + T + D = (2 - gamma)(2 - c) - gamma a > 0 (derive.closed.smoothed_map).
+    With no average (gamma 1) that is 0 < a + c < 2: a gain at or below
+    zero, as forced sales past fiat buying give, does not shrink the gap."""
+    f, w = m.flow, m.walk
+    gam = -math.expm1(-w.step / m.smooth) if m.smooth > 0 else 1.0
+    a = m.impact * (f.fiat - f.forced)
+    c = m.impact * m.eta * standing(m) + w.kappa * w.dt
+    d = (1 - gam) * (1 - c)
+    return abs(d) < 1 and gam * (a + c) > 0 and (2 - gam) * (2 - c) - gam * a > 0
 
 
 def level(m: Market, g: float, wallets: float | None = None) -> float:
