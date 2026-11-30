@@ -7,6 +7,13 @@
 // target, is the exchange paying ADA back to the source. The amounts are
 // Due's.
 //
+// The supply follows demand: what accrued over an interval is shared by
+// the ADA each exchange's wallets wanted to buy over that same interval,
+// filled or not (Want, Shares), so a venue the buyers favour is not
+// drained while one they pass over swells. The tally spans the restock
+// interval rather than the price's smoothing window because it splits
+// exactly the supply that interval accrued, and it resets when shared.
+//
 // The source pays every exchange owed in one fan-out a round, and each
 // exchange owing a return pays it in a transaction of its own. A round
 // runs only when no restock is in flight: the source's change is not
@@ -30,6 +37,7 @@ import (
 	"github.com/blinklabs-io/gouroboros/ledger/common"
 
 	"github.com/chrisguiney/cardano-continuum/internal/build"
+	"github.com/chrisguiney/cardano-continuum/internal/check"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/keys"
 	"github.com/chrisguiney/cardano-continuum/internal/plan"
@@ -156,7 +164,7 @@ type Restock struct {
 
 // New returns a restock that does nothing until Start or Load.
 func New(sp Spec, env Env) *Restock {
-	return &Restock{spec: sp, env: env, s: wire.Stock{Delivered: make([]float64, sp.Exchanges)}}
+	return &Restock{spec: sp, env: env, s: wire.Stock{Owed: make([]float64, sp.Exchanges), Wanted: make([]float64, sp.Exchanges)}}
 }
 
 // Start queues the first round one interval in.
@@ -168,21 +176,24 @@ func (r *Restock) Start() {
 // Save is a copy of the state, the restock's snapshot section.
 func (r *Restock) Save() wire.Stock {
 	s := r.s
-	s.Delivered = slices.Clone(s.Delivered)
+	s.Owed, s.Wanted = slices.Clone(s.Owed), slices.Clone(s.Wanted)
 	return s
 }
 
 // Load queues the round a snapshot saved.
 func (r *Restock) Load(s wire.Stock) error {
-	if len(s.Delivered) != r.spec.Exchanges {
-		return fmt.Errorf("restock: snapshot has %d venues, run has %d", len(s.Delivered), r.spec.Exchanges)
+	if len(s.Owed) != r.spec.Exchanges || len(s.Wanted) != r.spec.Exchanges {
+		return fmt.Errorf("restock: snapshot has %d and %d venues, run has %d", len(s.Owed), len(s.Wanted), r.spec.Exchanges)
 	}
-	for i, d := range s.Delivered {
-		if math.IsNaN(d) || math.IsInf(d, 0) || d < 0 {
-			return fmt.Errorf("restock: snapshot delivered %v to venue %d, want a finite amount", d, i)
+	if !finite(s.Split) {
+		return fmt.Errorf("restock: snapshot split %v, want a finite amount", s.Split)
+	}
+	for i := range s.Owed {
+		if !finite(s.Owed[i]) || !finite(s.Wanted[i]) {
+			return fmt.Errorf("restock: snapshot owes %v and heard %v at venue %d, want finite amounts", s.Owed[i], s.Wanted[i], i)
 		}
 	}
-	r.s = wire.Stock{At: s.At, Delivered: slices.Clone(s.Delivered)}
+	r.s = wire.Stock{At: s.At, Split: s.Split, Owed: slices.Clone(s.Owed), Wanted: slices.Clone(s.Wanted)}
 	r.env.Clock.Restock(r.s.At)
 	return nil
 }
@@ -196,17 +207,16 @@ func (r *Restock) Round(ctx context.Context, at sched.Time) error {
 	if r.inFlight() {
 		return nil
 	}
+	r.share()
 	venues := r.env.Venues.Venues()
-	share := r.env.Supply.Supplied() * lovelace / float64(len(venues))
 	hours := float64(r.spec.Every) / hourMs
 	var outs []build.Output
 	var to []population.ActorID
 	var idx []int
 	var floats []uint64
 	for i, v := range venues {
-		owed := share - r.s.Delivered[i]
 		held := r.env.Book.Held(v.Actor)
-		amount := Due(owed, float64(held), float64(v.Target), r.spec.Rho, hours)
+		amount := Due(r.s.Owed[i], float64(held), float64(v.Target), r.spec.Rho, hours)
 		switch {
 		case amount >= float64(r.spec.Min):
 			outs = append(outs, build.Output{To: v.Wallet.Address(), Amount: uint64(amount)})
@@ -221,7 +231,7 @@ func (r *Restock) Round(ctx context.Context, at sched.Time) error {
 				return err
 			}
 			if ok {
-				r.s.Delivered[i] = share
+				r.s.Owed[i] = 0
 			}
 		}
 	}
@@ -233,10 +243,50 @@ func (r *Restock) Round(ctx context.Context, at sched.Time) error {
 		return err
 	}
 	for _, i := range idx {
-		r.s.Delivered[i] = share
+		r.s.Owed[i] = 0
 	}
 	return nil
 }
+
+// Want adds a buy's wanted lovelace, filled or not, to the tally of
+// exchange x, the order's venue.
+func (r *Restock) Want(x int, amount uint64) {
+	check.Pre(x >= 0 && x < len(r.s.Wanted), "restock.Restock.Want: the venue is an exchange")
+	r.s.Wanted[x] += float64(amount)
+}
+
+// share adds to each venue's owed its share of the supply accrued since
+// the last, and starts the next interval's tally.
+func (r *Restock) share() {
+	supplied := r.env.Supply.Supplied()
+	for i, part := range Shares((supplied-r.s.Split)*lovelace, r.s.Wanted) {
+		r.s.Owed[i] += part
+	}
+	r.s.Split = supplied
+	clear(r.s.Wanted)
+}
+
+// Shares splits supply among the venues in proportion to wanted, each
+// one's wanted buying, or equally when none wanted any. The parts sum to
+// supply.
+func Shares(supply float64, wanted []float64) []float64 {
+	var sum float64
+	for _, w := range wanted {
+		sum += w
+	}
+	out := make([]float64, len(wanted))
+	for i, w := range wanted {
+		if sum > 0 {
+			out[i] = supply * w / sum
+		} else {
+			out[i] = supply / float64(len(wanted))
+		}
+	}
+	return out
+}
+
+// finite reports whether v is a finite, non-negative amount.
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
 
 // Due is one exchange's restock in lovelace: what its share of the supply
 // stream owes it, plus rho's pull of its float held toward target over

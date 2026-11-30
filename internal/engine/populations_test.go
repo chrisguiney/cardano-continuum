@@ -11,6 +11,7 @@ import (
 
 	"github.com/chrisguiney/cardano-continuum/internal/build"
 	"github.com/chrisguiney/cardano-continuum/internal/contract"
+	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
 	"github.com/chrisguiney/cardano-continuum/internal/fakechain"
 	"github.com/chrisguiney/cardano-continuum/internal/market"
@@ -446,6 +447,34 @@ func TestMarketsRestockHoldsTheFloats(t *testing.T) {
 		held := e.pay.Spendable(uint64(e.co.Market.Venue(i)))
 		if held < x.Float/2 || held > x.Float*3/2 {
 			t.Fatalf("exchange %s holds %d, want within half of its %d target", x.Name, held, x.Float)
+		}
+	}
+}
+
+// A buy's wanted lovelace reaches the restock's tally for the exchange
+// the order names, the share of the supply that exchange is owed next; an
+// order with no venue reaches none.
+func TestMarketsBuyIsHeardByItsVenue(t *testing.T) {
+	t.Parallel()
+	cfg := marketsConfig(t, 25, 40)
+	w := newWorld(t, cfg)
+	p, err := w.start(nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.stop(t)
+	e := p.r.Engine()
+	before := e.fc.SaveStock().Wanted
+	stockWant(e, &wire.Pending{Order: &wire.Order{Exchange: cfg.Markets.Exchanges[2].Name}}, 7_000_000)
+	stockWant(e, &wire.Pending{}, 9_000_000)
+	stockWant(e, &wire.Pending{Order: &wire.Order{Exchange: "nowhere"}}, 9_000_000)
+	for i, got := range e.fc.SaveStock().Wanted {
+		want := before[i]
+		if i == 2 {
+			want += 7_000_000
+		}
+		if got != want {
+			t.Fatalf("exchange %d heard %v, want %v", i, got, want)
 		}
 	}
 }

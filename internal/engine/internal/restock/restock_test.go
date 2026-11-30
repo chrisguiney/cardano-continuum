@@ -5,6 +5,7 @@ import (
 	"iter"
 	"maps"
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/blinklabs-io/gouroboros/ledger/common"
@@ -222,25 +223,133 @@ func TestRoundWaitsForOneInFlight(t *testing.T) {
 	}
 }
 
-// A snapshot round-trips, and one for another number of venues or with an
-// amount that is not a number is refused.
-func TestSaveLoad(t *testing.T) {
+// Shares splits the supply by each venue's wanted buying, conserving the
+// total, gives a venue that drew all the demand all of it, and splits
+// equally when no venue saw any.
+func TestShares(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		wanted []float64
+		want   []float64
+	}{
+		{"proportional", []float64{300, 100, 0, 600}, []float64{300, 100, 0, 600}},
+		{"all to one", []float64{0, 0, 7, 0}, []float64{0, 0, 1000, 0}},
+		{"none heard", []float64{0, 0, 0, 0}, []float64{250, 250, 250, 250}},
+	} {
+		got := Shares(1000, c.wanted)
+		var sum float64
+		for i := range got {
+			sum += got[i]
+		}
+		for i := range got {
+			if math.Abs(got[i]-c.want[i]) > 1e-9 {
+				t.Errorf("%s: Shares = %v, want %v", c.name, got, c.want)
+				break
+			}
+		}
+		if math.Abs(sum-1000) > 1e-9 {
+			t.Errorf("%s: shares sum to %v, want the supply's 1000", c.name, sum)
+		}
+	}
+}
+
+// A round shares the supply accrued since the last by the wanted buying
+// each venue heard over the interval, and the next interval's tally starts
+// empty: a venue that drew all the demand is paid all the supply part.
+func TestRoundSharesSupplyByWantedBuying(t *testing.T) {
 	g := newRig(t)
 	g.s.ada = 400
+	g.r.Want(1, 30*ada)
+	g.r.Want(3, 10*ada)
 	if err := g.r.Round(context.Background(), minute); err != nil {
 		t.Fatal(err)
 	}
-	h := newRig(t)
+	got := g.restocks()
+	if len(got) != 1 || len(got[0].To) != 2 || got[0].To[0] != 2 || got[0].To[1] != 4 || got[0].Amounts[0] != 300*ada || got[0].Amounts[1] != 100*ada {
+		t.Fatalf("restocks %+v, want 300 ADA to venue 2 and 100 to venue 4", got)
+	}
+	g.settle()
+	g.s.ada = 800
+	g.r.Want(0, ada)
+	if err := g.r.Round(context.Background(), 2*minute); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.restocks(); len(got) != 2 || len(got[1].To) != 1 || got[1].To[0] != 1 || got[1].Amounts[0] != 400*ada {
+		t.Fatalf("restocks %+v, want the second round's 400 ADA all to venue 1", got)
+	}
+}
+
+// A round that waits for one in flight keeps the tally, so the next
+// shares both intervals' supply by both intervals' wanted buying.
+func TestRoundKeepsTheTallyWhileWaiting(t *testing.T) {
+	g := newRig(t)
+	g.b.pending[99] = &wire.Pending{ID: 99, Actor: uint64(source), Refill: true, Restock: true}
+	g.s.ada = 400
+	g.r.Want(0, 10*ada)
+	if err := g.r.Round(context.Background(), minute); err != nil {
+		t.Fatal(err)
+	}
+	g.settle()
+	g.s.ada = 800
+	g.r.Want(1, 30*ada)
+	if err := g.r.Round(context.Background(), 2*minute); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.restocks(); len(got) != 1 || len(got[0].To) != 2 || got[0].Amounts[0] != 200*ada || got[0].Amounts[1] != 600*ada {
+		t.Fatalf("restocks %+v, want 200 ADA to venue 1 and 600 to venue 2", got)
+	}
+}
+
+// Saving and loading mid-interval continues the rounds exactly: the
+// supply owed and the wanted buying heard so far survive.
+func TestSaveLoadContinues(t *testing.T) {
+	g, h := newRig(t), newRig(t)
+	g.s.ada, h.s.ada = 400, 400
+	g.b.held[2] = target + 5_000*ada
+	h.b.held[2] = g.b.held[2]
+	g.r.Want(0, 10*ada)
+	if err := g.r.Round(context.Background(), minute); err != nil {
+		t.Fatal(err)
+	}
+	g.settle()
+	g.r.Want(1, 20*ada)
+	g.r.Want(2, 5*ada)
 	if err := h.r.Load(g.r.Save()); err != nil {
 		t.Fatal(err)
 	}
-	if h.r.Save().At != 2*minute || h.r.Save().Delivered[3] != 100*ada {
-		t.Fatalf("loaded %+v", h.r.Save())
+	g.s.ada, h.s.ada = 900, 900
+	h.b.next = g.b.next
+	for _, x := range []rig{g, h} {
+		if err := x.r.Round(context.Background(), 2*minute); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := h.r.Load(wire.Stock{Delivered: make([]float64, 3)}); err == nil {
-		t.Fatal("loaded three venues into four")
+	a, b := g.restocks(), h.restocks()
+	if len(b) == 0 || !reflect.DeepEqual(a[len(a)-len(b):], b) {
+		t.Fatalf("loaded restocks %+v, original %+v", b, a)
 	}
-	if err := h.r.Load(wire.Stock{Delivered: []float64{0, 0, math.NaN(), 0}}); err == nil {
-		t.Fatal("loaded a delivered amount that is not a number")
+	if !reflect.DeepEqual(g.r.Save(), h.r.Save()) {
+		t.Fatalf("loaded state %+v, original %+v", h.r.Save(), g.r.Save())
+	}
+}
+
+// A snapshot for another number of venues, or with an amount that is not
+// a finite, non-negative number, is refused.
+func TestLoadRefusesForeignState(t *testing.T) {
+	h := newRig(t)
+	good := func() wire.Stock { return wire.Stock{Owed: make([]float64, 4), Wanted: make([]float64, 4)} }
+	if err := h.r.Load(good()); err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string]wire.Stock{
+		"three owed":     {Owed: make([]float64, 3), Wanted: make([]float64, 4)},
+		"three wanted":   {Owed: make([]float64, 4), Wanted: make([]float64, 3)},
+		"owed NaN":       {Owed: []float64{0, 0, math.NaN(), 0}, Wanted: make([]float64, 4)},
+		"wanted below 0": {Owed: make([]float64, 4), Wanted: []float64{0, -1, 0, 0}},
+		"split infinite": {Split: math.Inf(1), Owed: make([]float64, 4), Wanted: make([]float64, 4)},
+	} {
+		if err := h.r.Load(s); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
 	}
 }

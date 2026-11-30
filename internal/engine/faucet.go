@@ -99,6 +99,20 @@ func (r faucetRoster) Venues() []restock.Venue {
 	return out
 }
 
+// stockWant adds a buy's wanted lovelace to the restock's tally for the
+// exchange its order names; an order with no venue names none.
+func stockWant(e *Engine, p *wire.Pending, amount uint64) {
+	if p.Order == nil {
+		return
+	}
+	for i, x := range e.co.Market.Path().Params().Exchanges {
+		if x.Name == p.Order.Exchange {
+			e.fc.WantStock(i, amount)
+			return
+		}
+	}
+}
+
 // newFaucetFor builds the engine's faucet and its restock and, when the run
 // has the faucet's wallet, seats it in the cohort.
 func newFaucetFor(e *Engine) (*faucet.Faucet, error) {

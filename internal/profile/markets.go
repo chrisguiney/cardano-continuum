@@ -162,7 +162,9 @@ type Supply struct {
 	// takes the exchange's own Float.
 	Target uint64 `yaml:"target"`
 	// Every is the seconds between restocks of each exchange: the supply
-	// accrues every step and is delivered in one transaction an interval.
+	// accrues every step and is delivered in one transaction an interval,
+	// shared among the exchanges by the ADA each one's wallets wanted to
+	// buy over that interval (equally when none wanted any).
 	Every float64 `yaml:"every"`
 }
 

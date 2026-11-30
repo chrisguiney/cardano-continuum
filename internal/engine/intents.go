@@ -59,11 +59,13 @@ func (s starter) intend(ctx context.Context, at sched.Time, a population.Actor, 
 }
 
 // want lets the price hear an agenda's trade, filled or not: a buy what it
-// drew, before a venue's free ADA cut it, a sale what it sells.
+// drew, before a venue's free ADA cut it, a sale what it sells. The buy's
+// venue hears it too, for its share of the supply.
 func (s starter) want(at sched.Time, p *wire.Pending) {
 	switch p.Kind {
 	case string(profile.IntentBuyADA):
 		s.e.co.Price.Want(at, market.Buy, p.Wanted)
+		stockWant(s.e, p, p.Wanted)
 	case string(profile.IntentSellADA):
 		s.e.co.Price.Want(at, market.Sell, p.Amount)
 	}
@@ -197,7 +199,9 @@ func (s starter) trade(ctx context.Context, at sched.Time, h population.HumanID,
 	}
 	switch {
 	case buy && p != nil:
-		e.co.Price.Want(at, market.Buy, tranche(e, p, id, at, cents))
+		wanted := tranche(e, p, id, at, cents)
+		e.co.Price.Want(at, market.Buy, wanted)
+		stockWant(e, p, wanted)
 	case !buy && why == "":
 		e.co.Price.Want(at, market.Forced, p.Amount)
 	}

@@ -122,6 +122,9 @@ type Stock interface {
 	Start()
 	// Round runs one round at at.
 	Round(ctx context.Context, at sched.Time) error
+	// Want adds a buy's wanted lovelace to exchange x's tally, which
+	// shares the supply among the exchanges.
+	Want(x int, amount uint64)
 	// Save is the restock's snapshot section; Load queues the round a
 	// snapshot saved.
 	Save() wire.Stock
@@ -159,6 +162,14 @@ func (f *Faucet) Restock(ctx context.Context, at sched.Time) error {
 func (f *Faucet) StartStock() {
 	if f.spec.Stock != nil {
 		f.spec.Stock.Start()
+	}
+}
+
+// WantStock adds a buy's wanted lovelace to exchange x's tally, when the
+// run restocks.
+func (f *Faucet) WantStock(x int, amount uint64) {
+	if f.spec.Stock != nil {
+		f.spec.Stock.Want(x, amount)
 	}
 }
 

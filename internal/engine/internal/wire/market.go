@@ -45,9 +45,14 @@ type Price struct {
 type Stock struct {
 	// At is the next round's time.
 	At sched.Time `json:"at"`
-	// Delivered is, per exchange, the lovelace of the supply stream
-	// already paid to it.
-	Delivered []float64 `json:"delivered"`
+	// Split is the supply stream's ADA already shared out among the
+	// exchanges.
+	Split float64 `json:"split"`
+	// Owed is, per exchange, the lovelace of its share not yet paid.
+	Owed []float64 `json:"owed"`
+	// Wanted is, per exchange, the lovelace its wallets wanted to buy
+	// since the supply was last shared out.
+	Wanted []float64 `json:"wanted"`
 }
 
 // Mid is one currency's mid rate.
