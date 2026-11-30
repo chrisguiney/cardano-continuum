@@ -153,6 +153,14 @@ markets:
   # return over window), clamped; a hodl wallet takes that to the power
   # hodl, so it holds on. An abandoning wallet sells its ADA first.
   deaths: {beta: 3, window: 1800, min: 0.5, max: 4, hodl: 0.5}
+  # A market trader panics when ADA/USD's log return over window seconds
+  # falls below -k sigma sqrt(window steps): sigma is the step returns'
+  # moving sd over span seconds as of the step before the window, floored
+  # at floor times the walk's step sd, and k = k_min + k_scale E /
+  # impatience, E a standard exponential drawn once per wallet. It panics
+  # once, and re-arms refractory seconds later once the fall has cleared
+  # its threshold. Chosen, not fitted: lab/selling.ipynb section 5.
+  panic: {window: 30, span: 300, floor: 0.5, refractory: 600, k_min: 2, k_scale: 3}
 # The people who own the wallets (profile.Humans). A wallet profile above
 # supplies a wallet's mechanics; a human is the person behind one or more
 # wallets: its motivation (the agenda of the wallet that founded it), wealth

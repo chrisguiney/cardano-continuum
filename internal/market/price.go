@@ -41,6 +41,12 @@ type State struct {
 	// Recent is ln ADA/USD at the steps before Step, oldest first, as far
 	// back as the longest window reads.
 	Recent []float64 `json:"recent"`
+	// Var is the moving variance of the step returns up to Step, over the
+	// panic's span; the walk's step variance before any move.
+	Var float64 `json:"var"`
+	// Vars is Var at the steps before Step, oldest first, as far back as
+	// the panic's window: the panic reads the variance before its window.
+	Vars []float64 `json:"vars,omitempty"`
 }
 
 // Side is the kind of an order the price hears: a wanted buy, a wanted
@@ -175,6 +181,13 @@ type terms struct {
 	// beta is the moving average's weight on a step's log price:
 	// 1 - exp(-dt/average).
 	beta float64
+	// window is the panic's window in steps (profile.Panic).
+	window int
+	// lambda is the moving variance's weight on a step's squared return:
+	// 1 - exp(-dt/span).
+	lambda float64
+	// floor is the least sd a Fall reads.
+	floor float64
 }
 
 func newPrice(c *curve) *Price {
@@ -182,6 +195,8 @@ func newPrice(c *curve) *Price {
 	impact, kappa := a.Feedback()
 	s0, eta, _ := a.Supply.Terms()
 	window := max(c.m.Births.Window, c.m.Deaths.Window)
+	panicWindow, _ := c.m.Panic.Steps(c.m.Step)
+	sd := walkSD(a, c.dt)
 	return &Price{
 		c: c,
 		t: terms{
@@ -192,9 +207,12 @@ func newPrice(c *curve) *Price {
 			eta:         eta,
 			gamma:       -math.Expm1(-c.m.Step / *a.Smooth),
 			beta:        -math.Expm1(-c.m.Step / a.Average),
+			window:      panicWindow,
+			lambda:      -math.Expm1(-c.m.Step / c.m.Panic.Span),
+			floor:       c.m.Panic.Floor * sd,
 		},
 		keep: int(math.Ceil(window/c.m.Step)) + 1,
-		s:    State{Log: math.Log(a.Start), Mean: math.Log(a.Start)},
+		s:    State{Log: math.Log(a.Start), Mean: math.Log(a.Start), Var: sd * sd},
 	}
 }
 
@@ -263,6 +281,12 @@ func (p *Price) next(wallets int) (Move, bool) {
 	if len(s.Recent) > p.keep {
 		s.Recent = slices.Delete(s.Recent, 0, len(s.Recent)-p.keep)
 	}
+	s.Vars = append(s.Vars, s.Var)
+	if len(s.Vars) > p.t.window {
+		s.Vars = slices.Delete(s.Vars, 0, len(s.Vars)-p.t.window)
+	}
+	r := next - s.Log
+	s.Var += p.t.lambda * (r*r - s.Var)
 	s.Step, s.Log, s.Net, s.Supplied = k+1, next, net, s.Supplied+supply
 	s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced = 0, 0, 0, 0, 0
 	s.Mean += p.t.beta * (next - s.Mean)
@@ -276,6 +300,19 @@ func (p *Price) next(wallets int) (Move, bool) {
 // until the average has caught up with it, unlike a trend over a window,
 // which forgets the crash once the window has passed.
 func (p *Price) Dip(t sched.Time) float64 { return p.log(p.c.step0(t)) - p.s.Mean }
+
+// Fall is ADA/USD's fall over the panic window to the step t falls in,
+// against the step returns' sd as of the step before the window, as the
+// engine has reached it; ok is false until the price has moved a
+// window's steps.
+func (p *Price) Fall(t sched.Time) (f Fall, ok bool) {
+	k, w := p.c.step0(t), p.t.window
+	if k < w || len(p.s.Vars) < w {
+		return Fall{}, false
+	}
+	sd := math.Sqrt(p.s.Vars[len(p.s.Vars)-w])
+	return Fall{Step: k, Short: p.log(k) - p.log(k-w), Sigma: max(sd, p.t.floor), Window: w}, true
+}
 
 // Want adds an order of ada at t, which the engine has advanced to, to
 // the step's wanted flow: what the price hears, whether or not an
@@ -313,20 +350,25 @@ func (p *Price) Supplied() float64 { return p.s.Supplied }
 func (p *Price) Save() State {
 	s := p.s
 	s.Recent = slices.Clone(s.Recent)
+	s.Vars = slices.Clone(s.Vars)
 	return s
 }
 
 // Load sets the state to a snapshot's.
 func (p *Price) Load(s State) error {
-	if len(s.Recent) > p.keep || len(s.Recent) > s.Step || s.Step < 0 {
-		return fmt.Errorf("market: price state at step %d holds %d past steps, want at most %d", s.Step, len(s.Recent), min(p.keep, max(s.Step, 0)))
+	if len(s.Recent) > p.keep || len(s.Recent) > s.Step || s.Step < 0 || len(s.Vars) > min(p.t.window, s.Step) {
+		return fmt.Errorf("market: price state at step %d holds %d past steps and %d past variances, want at most %d and %d", s.Step, len(s.Recent), len(s.Vars), min(p.keep, max(s.Step, 0)), min(p.t.window, max(s.Step, 0)))
 	}
-	for _, v := range []float64{s.Log, s.Mean, s.Net, s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced, s.Supplied} {
+	for _, v := range append([]float64{s.Log, s.Mean, s.Net, s.Buy, s.Sell, s.WantBuy, s.WantSell, s.Forced, s.Supplied, s.Var}, s.Vars...) {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return fmt.Errorf("market: price state at step %d holds %v, want finite numbers", s.Step, v)
 		}
 	}
+	if s.Var < 0 || slices.ContainsFunc(s.Vars, func(v float64) bool { return v < 0 }) {
+		return fmt.Errorf("market: price state at step %d holds a negative variance", s.Step)
+	}
 	s.Recent = slices.Clone(s.Recent)
+	s.Vars = slices.Clone(s.Vars)
 	p.s = s
 	return nil
 }

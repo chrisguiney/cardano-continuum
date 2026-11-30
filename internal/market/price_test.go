@@ -162,8 +162,14 @@ func TestSaveLoadContinues(t *testing.T) {
 	for k := sched.Time(300); k < 600; k++ {
 		fill(a, k)
 		fill(b, k)
-		if at := k * stepMs; a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) || a.Price().Dip(at) != b.Price().Dip(at) {
+		at := k * stepMs
+		if a.ADA(at) != b.ADA(at) || a.Trend(0, at) != b.Trend(0, at) || a.Price().Dip(at) != b.Price().Dip(at) {
 			t.Fatalf("step %d: loaded path %v, original %v", k, b.ADA(at), a.ADA(at))
+		}
+		fa, oka := a.Price().Fall(at)
+		fb, okb := b.Price().Fall(at)
+		if fa != fb || oka != okb || !oka {
+			t.Fatalf("step %d: loaded fall %+v %v, original %+v %v", k, fb, okb, fa, oka)
 		}
 	}
 }
@@ -174,6 +180,16 @@ func TestLoadRefusesForeignState(t *testing.T) {
 	s.Recent = append(s.Recent, make([]float64, 1000)...)
 	if err := path(1).Price().Load(s); err == nil {
 		t.Fatal("loaded a state with more history than the windows keep")
+	}
+	s = path(1).Price().Save()
+	s.Vars = make([]float64, 10)
+	if err := path(1).Price().Load(s); err == nil {
+		t.Fatal("loaded a state with more past variances than the panic window reads")
+	}
+	s = path(1).Price().Save()
+	s.Var = -1
+	if err := path(1).Price().Load(s); err == nil {
+		t.Fatal("loaded a negative variance")
 	}
 	s = path(1).Price().Save()
 	s.WantBuy = math.NaN()
@@ -599,5 +615,62 @@ func TestWhaleIsCapped(t *testing.T) {
 	p.Price().Advance(end, wallets)
 	if d := math.Log(p.ADA(end) / m.ADA.Start); d != moved {
 		t.Fatalf("a whale's sale left log price %+.4f ten hours later, %+.4f after its step", d, moved)
+	}
+}
+
+// The panic reads the log return over its window against the step
+// returns' moving sd as of the step before the window, floored: a crash
+// is measured against the volatility before it, and a calm spell cannot
+// make every wallet hair-trigger (lab/selling.ipynb section 4). Before a
+// window's steps have passed there is nothing to read.
+func TestFallReadsTheWindowAgainstTheRecentSD(t *testing.T) {
+	m := profile.DefaultMarkets()
+	at := 40 * stepMs
+	m.ADA.Shocks = []profile.Shock{{At: float64(at) / 1000, Log: -0.693}}
+	p := New(seed(7), m)
+	w, _ := m.Panic.Steps(m.Step)
+	dt := m.Step / 3600
+	a := m.ADA
+	sd0 := math.Sqrt((a.NewsVol*a.NewsVol + a.NoiseVol*a.NoiseVol + a.JumpRate*(a.JumpSD*a.JumpSD+a.JumpMean*a.JumpMean)) * dt)
+	lambda := -math.Expm1(-m.Step / m.Panic.Span)
+	vars := []float64{sd0 * sd0}
+	logs := []float64{math.Log(a.Start)}
+	for k := 1; k <= 60; k++ {
+		at := sched.Time(k) * stepMs
+		p.Price().Advance(at, wallets)
+		l := math.Log(p.ADA(at))
+		r := l - logs[k-1]
+		logs = append(logs, l)
+		vars = append(vars, vars[k-1]+lambda*(r*r-vars[k-1]))
+	}
+	if _, ok := New(seed(7), m).Price().Fall(sched.Time(w-1) * stepMs); ok {
+		t.Fatalf("a fall read before %d steps", w)
+	}
+	f, ok := p.Price().Fall(60 * stepMs)
+	want := Fall{Step: 60, Short: logs[60] - logs[60-w], Sigma: max(math.Sqrt(vars[60-w]), m.Panic.Floor*sd0), Window: w}
+	if !ok || !near(f.Short, want.Short) || !near(f.Sigma, want.Sigma) || f.Step != 60 || f.Window != w {
+		t.Fatalf("fall at step 60 %+v, want %+v", f, want)
+	}
+
+	calm := p.Price().Save()
+	for i := range calm.Vars {
+		calm.Vars[i] = 0
+	}
+	if err := p.Price().Load(calm); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := p.Price().Fall(60 * stepMs); !near(f.Sigma, m.Panic.Floor*sd0) {
+		t.Fatalf("a calm spell reads sd %v, want the floor %v", f.Sigma, m.Panic.Floor*sd0)
+	}
+
+	q := New(seed(7), m)
+	q.Price().Advance(at, wallets)
+	crash, ok := q.Price().Fall(at)
+	if !ok || !(crash.Short < -0.6) || !crash.Past(8) || crash.Past(-crash.Short/(crash.Sigma*math.Sqrt(float64(w)))+0.01) {
+		t.Fatalf("the crash's fall %+v does not read past 8 sd", crash)
+	}
+	q.Price().Advance(at+sched.Time(w)*stepMs, wallets)
+	if after, _ := q.Price().Fall(at + sched.Time(w)*stepMs); after.Past(2) {
+		t.Fatalf("the window has passed the crash and still reads %+v", after)
 	}
 }

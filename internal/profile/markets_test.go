@@ -120,6 +120,12 @@ func TestMarketsRejects(t *testing.T) {
 		"trend":            "  ada: {trend: .nan}\n",
 		"shock at":         "  ada: {shocks: [{at: -1, log: -0.5}]}\n",
 		"shock log":        "  ada: {shocks: [{at: 60, log: .nan}]}\n",
+		"panic window":     "  panic: {window: 5}\n",
+		"panic span":       "  panic: {span: -1}\n",
+		"panic floor":      "  panic: {floor: -0.5}\n",
+		"panic refractory": "  panic: {refractory: -1}\n",
+		"panic k_min":      "  panic: {k_min: .nan}\n",
+		"panic k_scale":    "  panic: {k_scale: -3}\n",
 	} {
 		if _, err := ParseFile(strings.NewReader(marketsHead + "markets:\n" + body)); err == nil {
 			t.Errorf("%s: parsed", name)
@@ -136,6 +142,25 @@ func TestM1MarketsAreTheDefaults(t *testing.T) {
 	}
 	if f.Markets == nil || !reflect.DeepEqual(*f.Markets, DefaultMarkets()) {
 		t.Fatalf("m1 markets %+v, want DefaultMarkets", f.Markets)
+	}
+}
+
+// The panic's defaults are lab/selling.ipynb's (section 5): a 3-step
+// window against the step returns' sd over 30 steps, floored at half the
+// walk's step sd; thresholds 2 + 3 E / impatience; re-armed 60 steps on.
+func TestMarketsPanicDefaults(t *testing.T) {
+	p := DefaultMarkets().Panic
+	if p != (Panic{Window: 30, Span: 300, Floor: 0.5, Refractory: 600, KMin: 2, KScale: 3}) {
+		t.Fatalf("panic defaults %+v", p)
+	}
+	if w, r := p.Steps(10); w != 3 || r != 60 {
+		t.Fatalf("steps of 10 s: window %d refractory %d, want 3 and 60", w, r)
+	}
+	if k := p.Threshold(1, 0.5); k != 8 {
+		t.Fatalf("threshold at E 1, impatience 0.5: %v, want 2 + 3/0.5", k)
+	}
+	if k := p.Threshold(0, 0.01); k != 2 {
+		t.Fatalf("threshold at E 0: %v, want k_min", k)
 	}
 }
 

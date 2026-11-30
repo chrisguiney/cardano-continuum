@@ -39,6 +39,46 @@ type Markets struct {
 	// Deaths is how a prolonged fall moves the dormancy and abandonment of
 	// the wallets whose profiles opt in (Hazards.Market).
 	Deaths DeathResponse `yaml:"deaths"`
+	// Panic is when a market wallet panics and sells.
+	Panic Panic `yaml:"panic"`
+}
+
+// Panic is a threshold rule on how fast ADA/USD falls (Granovetter 1978;
+// lab/selling.ipynb section 4). Wallet i is triggered while the log
+// return over the last Window seconds is below -k_i sigma sqrt(w), w the
+// window in steps and sigma the step returns' moving sd over Span seconds
+// as of the step before the window, floored at Floor times the walk's step
+// sd, with k_i = KMin + KScale E_i / impatience_i and E_i a standard
+// exponential drawn once per wallet. A triggered wallet panics once, then
+// re-arms Refractory seconds later once its trigger has cleared, so it
+// panics at most once per episode. The thresholds' density is largest at
+// KMin, E[impatience] / KScale there, which keeps the panic loop's gain
+// under one (0.26 at m1's numbers); a point mass of thresholds is the
+// avalanche the spread exists to prevent.
+type Panic struct {
+	// Window is the seconds the fall is measured over.
+	Window float64 `yaml:"window"`
+	// Span is the seconds of the moving variance of step returns.
+	Span float64 `yaml:"span"`
+	// Floor is the least sd the trigger reads, in step sds of the walk.
+	Floor float64 `yaml:"floor"`
+	// Refractory is the seconds after a panic before the wallet can re-arm.
+	Refractory float64 `yaml:"refractory"`
+	// KMin is the least threshold, in sds of the window's return.
+	KMin float64 `yaml:"k_min"`
+	// KScale spreads the thresholds above KMin.
+	KScale float64 `yaml:"k_scale"`
+}
+
+// Steps are the window and the refractory time in steps of step seconds.
+func (p Panic) Steps(step float64) (window, refractory int) {
+	return max(1, int(math.Round(p.Window/step))), int(math.Round(p.Refractory / step))
+}
+
+// Threshold is a wallet's threshold k = KMin + KScale e / impatience,
+// from its standard exponential draw e and its impatience in (0, 1].
+func (p Panic) Threshold(e, impatience float64) float64 {
+	return p.KMin + p.KScale*e/impatience
 }
 
 // ADAPath is ADA/USD: a log fundamental that news moves, a price that
@@ -370,6 +410,7 @@ func DefaultMarkets() Markets {
 		Venue:  Venue{Conversion: 0.01, Loyalty: 0.003, Noise: 0.002},
 		Births: BirthResponse{Beta: 4, Window: 300, Min: 0.25, Max: 4},
 		Deaths: DeathResponse{Beta: 3, Window: 1800, Min: 0.5, Max: 4, Hodl: 0.5},
+		Panic:  Panic{Window: 30, Span: 300, Floor: 0.5, Refractory: 600, KMin: 2, KScale: 3},
 	}
 }
 
@@ -443,6 +484,12 @@ func (m Markets) fill() Markets {
 	or(&m.Deaths.Min, d.Deaths.Min)
 	or(&m.Deaths.Max, d.Deaths.Max)
 	or(&m.Deaths.Hodl, d.Deaths.Hodl)
+	or(&m.Panic.Window, d.Panic.Window)
+	or(&m.Panic.Span, d.Panic.Span)
+	or(&m.Panic.Floor, d.Panic.Floor)
+	or(&m.Panic.Refractory, d.Panic.Refractory)
+	or(&m.Panic.KMin, d.Panic.KMin)
+	or(&m.Panic.KScale, d.Panic.KScale)
 	if len(m.Currencies) == 0 {
 		m.Currencies = d.Currencies
 	}
@@ -505,10 +552,31 @@ func (m Markets) validate() error {
 	if !(m.Deaths.Hodl > 0 && m.Deaths.Hodl <= 1) {
 		return fieldErr("markets.deaths.hodl", "must be in (0, 1], got %s", ff(m.Deaths.Hodl))
 	}
+	if err := m.Panic.validate(m.Step); err != nil {
+		return err
+	}
 	if err := validateCurrencies(m.Currencies); err != nil {
 		return err
 	}
 	return validateExchanges(m.Exchanges, m.Currencies)
+}
+
+// validate checks a filled panic section against the step.
+func (p Panic) validate(step float64) error {
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{
+		{"window", p.Window}, {"span", p.Span}, {"floor", p.Floor}, {"refractory", p.Refractory}, {"k_min", p.KMin}, {"k_scale", p.KScale},
+	} {
+		if err := finiteNonNeg("markets.panic."+f.name, f.v); err != nil {
+			return err
+		}
+	}
+	if p.Window < step || p.Span < step || !(p.Floor > 0) {
+		return fieldErr("markets.panic", "need window and span of at least step (%s) and floor > 0, got %+v", ff(step), p)
+	}
+	return nil
 }
 
 func validateCurrencies(cs []Currency) error {
