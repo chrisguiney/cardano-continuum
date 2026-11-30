@@ -4,6 +4,7 @@ the notebook leans on: the gap's spread, the fundamental's drift and
 spread, news priced at once, and a crash's half-life."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -213,3 +214,26 @@ def test_go_walk_agrees_with_the_split():
         assert abs(g.std() - l.std()) <= 4 * se, (k, g.std(), l.std(), se)
     assert go["step_sd"].mean() == pytest.approx(split.step_sd(s), rel=0.01)
     assert go["x4"].std() == pytest.approx(split.gap_sd(s), rel=0.15)
+
+
+def test_activity_makes_a_step_laplace_at_shape_one():
+    """A Gamma(1) variance per step makes a Gaussian step Laplace: the
+    99th over 75th percentile of |r| is ln 100 / ln 4, not the Gaussian's
+    2.24, and the step sd is unchanged because the variance's mean is 1."""
+    s = split.Split(news=0.6, noise=0.2, kappa=0.0)
+    plain = np.diff(split.simulate(s, 40.0, seed=12, paths=20).ln_p, axis=1).ravel()
+    busy = np.diff(split.simulate(replace(s, activity=1.0), 40.0, seed=12, paths=20).ln_p, axis=1).ravel()
+    assert moments.tail_ratio(plain) == pytest.approx(2.24, abs=0.05)
+    assert moments.tail_ratio(busy) == pytest.approx(math.log(100) / math.log(4), abs=0.08)
+    assert np.std(busy) == pytest.approx(split.step_sd(s), rel=0.03)
+
+
+def test_activity_leaves_the_walk_draws_alone():
+    """Activity draws from a stream of its own, so turning it on leaves
+    the jumps where they were: a fundamental that only jumps follows the
+    same path with and without it, and only the scaled noise differs."""
+    s = split.Split(news=0.0, noise=0.2, kappa=0.0, jump_rate=30.0, jump_sd=0.1)
+    a = split.simulate(s, 2.0, seed=13, paths=4)
+    b = split.simulate(replace(s, activity=1.5), 2.0, seed=13, paths=4)
+    assert np.array_equal(a.ln_f, b.ln_f)
+    assert not np.array_equal(a.ln_p, b.ln_p)

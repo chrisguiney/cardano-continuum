@@ -20,7 +20,17 @@ step of dt hours,
 so the gap x[k+1] = (1 - kappa dt) x[k] + sN sqrt(dt) z2 is OU with
 spread sN / sqrt(2 kappa), and F carries the long-run wander. The extras
 are the engine's regime drift (+-drift flipping at regime_rate) and jumps;
-`extras` says which side they act on. With sF = 0 and the extras on the
+`extras` says which side they act on.
+
+activity, when set, is the shape nu of a step's trading clock (Clark
+1973): each step draws a ~ Gamma(nu, 1/nu), mean 1, and both z1 and z2
+are scaled by sqrt(a), so a step is a Gaussian whose variance is itself
+random. The step sd is unchanged, but quiet steps are quieter and busy
+ones wilder: at nu = 1 a step is Laplace, whose 99th over 75th percentile
+of |r| is ln 100 / ln 4 = 3.32 against a Gaussian's 2.24, which is real
+ADA's daily shape (tail 3.35). Jumps add too little for that: they are
+too rare to reach the 99th percentile unless they carry a large share of
+the variance. With sF = 0 and the extras on the
 noise side this is the engine before the split (`current`). The engine
 now walks option B of noise.ipynb, which `from_markets` reads from
 profiles/m1.yaml (internal/market/curve.go `step`, price.go `next`).
@@ -43,7 +53,8 @@ class Split:
     """News and noise volatility per sqrt(hour), the pull per hour, the
     fundamental's log trend per hour, the regime and jump parameters as
     profile.ADAPath names them, the side ("news" or "noise") they act on,
-    and the market's step in seconds."""
+    the market's step in seconds, and the activity's Gamma shape (0: off,
+    every step's variance the same)."""
     news: float
     noise: float
     kappa: float
@@ -55,6 +66,7 @@ class Split:
     jump_sd: float = 0.0
     extras: str = "news"
     step: float = 10.0
+    activity: float = 0.0
 
     @property
     def dt(self) -> float:
@@ -158,6 +170,7 @@ def simulate(s: Split, hours: float, seed: int, paths: int = 1, shock: tuple[flo
     hour: a crash of the price, not news. The draws do not depend on the
     shock, so a shocked run and its plain twin share every draw."""
     rng = np.random.default_rng(seed)
+    clock = np.random.default_rng([seed, 1973])
     n = int(round(hours / s.dt)) + 1
     f = np.zeros((paths, n))
     p = np.zeros((paths, n))
@@ -172,6 +185,11 @@ def simulate(s: Split, hours: float, seed: int, paths: int = 1, shock: tuple[flo
         extra = (np.where(bull, s.drift, -s.drift) * s.dt
                  + jumps * s.jump_mean + s.jump_sd * np.sqrt(jumps) * rng.standard_normal(paths))
         bull ^= rng.random(paths) < flip
+        if s.activity > 0:
+            # A stream of its own, so the walk's draws are the same with
+            # activity or without.
+            a = np.sqrt(clock.gamma(s.activity, 1 / s.activity, paths))
+            z1, z2 = z1 * a, z2 * a
         on_news = s.extras == "news"
         dn = s.trend * s.dt + s.news * root * z1 + (extra if on_news else 0.0)
         f[:, k] = f[:, k - 1] + dn
