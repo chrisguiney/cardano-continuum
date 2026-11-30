@@ -422,8 +422,13 @@ func TestMarketsRestockHoldsTheFloats(t *testing.T) {
 		t.Fatalf("engine accounts for %d of %d lovelace", e.Summary().Supply, total)
 	}
 
-	restocks, confirmed := map[uint64]Restocked{}, 0
+	// A restock settles a block or two after it is sent, so the last
+	// round's may still be in flight when the run ends: every restock sent
+	// a round before the end must have settled.
+	restocks, unsettled := map[uint64]sched.Time{}, map[uint64]bool{}
+	var end sched.Time
 	for _, rec := range logRecords(t, w.log) {
+		end = max(end, rec.At)
 		switch rec.Kind {
 		case KindRestocked:
 			var r Restocked
@@ -433,19 +438,23 @@ func TestMarketsRestockHoldsTheFloats(t *testing.T) {
 			if len(r.To) != len(r.Amounts) || len(r.Floats) == 0 {
 				t.Fatalf("restock %+v", r)
 			}
-			restocks[r.Intent] = r
+			restocks[r.Intent], unsettled[r.Intent] = rec.At, true
 		case KindConfirmed:
 			var c Confirmed
 			if err := eventlog.Decode(rec.Body, &c); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := restocks[c.Intent]; ok {
-				confirmed++
-			}
+			delete(unsettled, c.Intent)
 		}
 	}
-	if len(restocks) < 10 || confirmed < len(restocks)-2 {
-		t.Fatalf("%d restocks, %d confirmed: want one a minute, settled", len(restocks), confirmed)
+	round := sched.Time(cfg.Markets.ADA.Supply.Every * 1000)
+	for id := range unsettled {
+		if restocks[id] < end-round {
+			t.Fatalf("restock %d sent at %d of a run to %d never settled", id, restocks[id], end)
+		}
+	}
+	if len(restocks) < 10 {
+		t.Fatalf("%d restocks: want one a minute", len(restocks))
 	}
 	// The float the restock pulls toward its target counts the change of
 	// the exchange's unfinished payments: its spendable balance dips
