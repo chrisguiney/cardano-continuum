@@ -5,6 +5,7 @@ import (
 
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/market"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
 )
 
@@ -50,6 +51,8 @@ type Holding struct {
 	Basis float64 `json:"basis,omitzero"`
 	Units uint64  `json:"units,omitzero"`
 	Venue string  `json:"venue,omitempty"`
+	// Panic is the wallet's panic alarm, armed when zero.
+	Panic market.Alarm `json:"panic,omitzero"`
 }
 
 // IdleRec is one actor's idle wakes not yet logged.

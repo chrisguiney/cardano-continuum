@@ -22,19 +22,45 @@ type Desk struct {
 	money *Money
 }
 
-// Position is the wallet's market position at t.
+// Position is the wallet's market position at t. It reads the panic
+// trigger, the price's fall past the wallet's threshold, and re-arms a
+// fired alarm whose refractory time has passed while the trigger is
+// clear; a second read at the same step changes nothing.
 func (d *Desk) Position(id population.ActorID, t sched.Time) (agenda.Position, bool) {
 	st := d.m.r.Rec(id)
 	if !d.m.On() || st == nil || st.Trader == nil {
 		return agenda.Position{}, false
 	}
 	tr := st.Trader
-	return agenda.Position{
+	pos := agenda.Position{
 		Currency: d.m.Code(tr.Primary),
 		Gain:     d.m.path.Mid(tr.Primary, t)/tr.Basis - 1,
 		Trend:    d.m.path.Trend(tr.Primary, t),
 		Dip:      d.m.path.Price().Dip(t),
-	}, true
+	}
+	f, ok := d.m.path.Price().Fall(t)
+	if !ok {
+		return pos, true
+	}
+	a, _ := d.m.r.Get(id)
+	p := d.m.path.Params()
+	_, refractory := p.Panic.Steps(p.Step)
+	triggered := f.Past(p.Panic.Threshold(tr.Nerve, agenda.Impatience(a.Traits.Patience)))
+	tr.Alarm.Rearm(f.Step, triggered, refractory)
+	pos.Short, pos.Sigma, pos.Panic = f.Short, f.Sigma, triggered && tr.Alarm.Armed()
+	return pos, true
+}
+
+// Panicked fires the wallet's alarm: it decided a panic sale at t, filled
+// or not, and does not panic again until the alarm re-arms.
+func (d *Desk) Panicked(id population.ActorID, t sched.Time) {
+	st := d.m.r.Rec(id)
+	if !d.m.On() || st == nil || st.Trader == nil {
+		return
+	}
+	if f, ok := d.m.path.Price().Fall(t); ok {
+		st.Trader.Alarm.Fire(f.Step)
+	}
 }
 
 // Mid is ADA's mid rate at t in the wallet's primary currency: what a
@@ -123,12 +149,13 @@ func (d *Desk) Settled(at sched.Time, p *wire.Pending) {
 	d.m.r.env.Emit.Emit(at, wire.KindTraded, population.ActorID(o.Wallet), t)
 }
 
-// restore sets a wallet's basis, units and venue to a snapshot's.
+// restore sets a wallet's basis, units, venue and alarm to a snapshot's.
 func (d *Desk) restore(st *Actor, r wire.ActorRec) {
 	if st.Trader == nil {
 		return
 	}
 	st.Trader.Basis, st.Trader.Units, st.Trader.Venue = r.Basis, r.Units, venueOf(d.m.path.Params(), r.Venue)
+	st.Trader.Alarm = r.Panic
 }
 
 // holding is a market wallet's identity row part, nil for other actors.

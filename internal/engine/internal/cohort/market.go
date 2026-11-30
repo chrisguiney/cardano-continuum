@@ -27,6 +27,12 @@ type Trader struct {
 	Units uint64
 	// Venue is the exchange it last traded on, or -1.
 	Venue int
+	// Nerve is the standard exponential draw that spreads the wallet's
+	// panic threshold (profile.Panic Threshold), drawn once from its own
+	// stream, and so drawn again alike on a restore.
+	Nerve float64
+	// Alarm is its panic state.
+	Alarm market.Alarm
 }
 
 // Market is the cohort's ADA market: the price paths (internal/market),
@@ -170,6 +176,7 @@ func (m *Market) Join(a population.Actor, st *Actor, primary int) {
 		Basis:   m.path.Mid(primary, a.Born),
 		Units:   uint64(st.Prof.Budget),
 		Venue:   -1,
+		Nerve:   a.Stream("panic").ExpFloat64(),
 	}
 	if h != nil && m.people.On() {
 		h.Trader, h.Currency = st.Trader, primary

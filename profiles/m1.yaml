@@ -44,9 +44,10 @@ profiles:
       dormancy: lognormal(4, 0.8)
       abandon: 0.0001
       market: true
-  # A market trader: buys ADA on rallies and takes profit, and in a
-  # drawdown sells or holds by its loss aversion and patience, where the
-  # hodl profiles above always hold.
+  # A market trader: buys ADA on rallies, realises gains more readily than
+  # losses by its loss aversion (internal/agenda trade.go), and panics in a
+  # fast fall by its patience (markets.panic); the hodl profiles above take
+  # the same disposition curve but never panic.
   - name: trader
     kind: wallet
     agenda: profit

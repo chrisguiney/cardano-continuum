@@ -3,7 +3,6 @@ package agenda
 import (
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/chrisguiney/cardano-continuum/internal/population"
@@ -77,37 +76,8 @@ func trader(patience, aversion float64) population.Actor {
 	return a
 }
 
-// Under water a loss-averse, impatient wallet sells, more the deeper the
-// loss; a patient or calm one sells less; a hodl wallet holds for the
-// recovery whatever its traits.
-func TestDrawdownSellVsHodl(t *testing.T) {
-	down := market(Position{Currency: "USD", Gain: -0.3})
-	deeper := market(Position{Currency: "USD", Gain: -0.5})
-	flat := market(Position{Currency: "USD"})
-	sell := func(name profile.AgendaName, a population.Actor, v View) float64 {
-		return value(mustFor(t, name).Score(a, v), profile.IntentSellADA)
-	}
-	panicky := trader(0.5, 0.9)
-	if !(sell("profit", panicky, down) > 5*sell("profit", panicky, flat)) {
-		t.Fatalf("panic sale %v against a standing %v", sell("profit", panicky, down), sell("profit", panicky, flat))
-	}
-	if !(sell("profit", panicky, deeper) > sell("profit", panicky, down)) {
-		t.Fatal("a deeper loss does not sell more")
-	}
-	if !(sell("profit", trader(20, 0.9), down) < sell("profit", panicky, down)) {
-		t.Fatal("patience does not hold a sale back")
-	}
-	if !(sell("profit", trader(0.5, 0.1), down) < sell("profit", panicky, down)) {
-		t.Fatal("a calm wallet sells as much as a loss-averse one")
-	}
-	ss := mustFor(t, "hodl").Score(panicky, down)
-	if value(ss, profile.IntentSellADA) != 0 || !strings.Contains(why(ss, profile.IntentSellADA), "hodl") {
-		t.Fatalf("hodl under water: sell %v (%q)", value(ss, profile.IntentSellADA), why(ss, profile.IntentSellADA))
-	}
-}
-
-// On a gain past the take-profit line a wallet takes profit; in a rally a
-// trader buys more, in a slide less.
+// A gain draws profit taking; in a rally a trader buys more, in a slide
+// less.
 func TestRallyBuysAndProfitTaking(t *testing.T) {
 	a := trader(1, 0.5)
 	sellAt := func(g float64) float64 {

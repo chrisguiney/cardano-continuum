@@ -32,9 +32,13 @@ type starter struct{ e *Engine }
 // intend turns the chosen intent into a pending record and starts it. A
 // kind with no transaction (idle, go_dark, go_live) never reaches it. A
 // trade is heard by the price once its owner can fund it, and a buy no
-// venue can pay is heard though it is refused.
+// venue can pay is heard though it is refused. A panic fires the wallet's
+// alarm once decided, whatever becomes of the sale.
 func (s starter) intend(ctx context.Context, at sched.Time, a population.Actor, st *cohort.Actor, in agenda.Intent, gov build.ActionType, r *rand.Rand) error {
 	e := s.e
+	if in.Panic {
+		e.co.Desk.Panicked(a.ID, at)
+	}
 	p, why := e.in.Prepare(at, a, in, r)
 	refused := p != nil && why != ""
 	if p != nil {

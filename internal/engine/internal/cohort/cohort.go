@@ -173,7 +173,7 @@ func (c *Cohort) Save() ([]wire.ActorRec, []wire.BirthRec) {
 		}
 		var h wire.Holding
 		if tr := st.Trader; tr != nil {
-			h = wire.Holding{Currency: c.Market.Code(tr.Primary), Venue: venueName(c.Market.path.Params(), tr.Venue), Basis: tr.Basis, Units: tr.Units}
+			h = wire.Holding{Currency: c.Market.Code(tr.Primary), Venue: venueName(c.Market.path.Params(), tr.Venue), Basis: tr.Basis, Units: tr.Units, Panic: tr.Alarm}
 		}
 		actors = append(actors, wire.ActorRec{
 			ID: uint64(id), Profile: a.Profile, State: string(a.State), Born: a.Born, Changed: a.Changed,

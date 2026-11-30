@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/chrisguiney/cardano-continuum/internal/agenda"
+	"github.com/chrisguiney/cardano-continuum/internal/build"
 	"github.com/chrisguiney/cardano-continuum/internal/chain"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
@@ -166,4 +167,44 @@ func TestBuyWantsWhatItDrew(t *testing.T) {
 			t.Fatalf("%s: pays %d of %d wanted with %d free", tc.name, paid, p.Wanted, tc.free)
 		}
 	}
+}
+
+// A sale sells 5-30% of the spendable balance whatever its gain: the old
+// switch to 50-100% under water is gone. A panic sale sells PanicShare of
+// what is spendable above the fee headroom.
+func TestSaleSizeIgnoresTheGainAndPanicSellsHalf(t *testing.T) {
+	t.Parallel()
+	store, err := keys.New(rng.Seed{9}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bal = 1_000_000_000
+	for _, gain := range []float64{0.3, -0.05, -0.5} {
+		ch := New(Spec{Builder: build.New(build.Params{CoinsPerUtxoByte: 4310})}, Env{
+			Flight: floats{free: bal},
+			Roster: budgeted{wallets: wallets{store: store}, budget: bal},
+			Market: sale{gain: gain},
+		}).Chooser
+		for i := range uint64(200) {
+			in := agenda.Intent{Kind: profile.IntentSellADA, Actor: 1}
+			p, why := ch.Prepare(0, population.Actor{ID: 1}, in, rand.New(rand.NewPCG(i, 3)))
+			if why != "" || p.Amount < bal*minFraction || p.Amount > bal*(minFraction+fracSpread) {
+				t.Fatalf("gain %v: sells %d of %d (%q), want 5-30%%", gain, p.Amount, bal, why)
+			}
+			in.Panic = true
+			p, why = ch.Prepare(0, population.Actor{ID: 1}, in, rand.New(rand.NewPCG(i, 3)))
+			if want := uint64(float64(bal-FeeHeadroom) * PanicShare); why != "" || p.Amount != want {
+				t.Fatalf("gain %v: a panic sells %d (%q), want %d", gain, p.Amount, why, want)
+			}
+		}
+	}
+}
+
+// sale is venue quoting every order at a wallet gain.
+type sale struct{ gain float64 }
+
+func (s sale) Order(at sched.Time, w population.ActorID, buy bool, able func(population.ActorID) bool, r *rand.Rand) (wire.Order, population.ActorID, bool) {
+	o, x, ok := venue{}.Order(at, w, buy, able, r)
+	o.Gain = s.gain
+	return o, x, ok
 }

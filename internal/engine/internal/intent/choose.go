@@ -57,7 +57,7 @@ func (ch *Chooser) Prepare(at sched.Time, a population.Actor, in agenda.Intent, 
 	p := &wire.Pending{Actor: uint64(a.ID), Args: wire.Args{Kind: string(in.Kind), To: uint64(in.Target)}}
 	switch in.Kind {
 	case profile.IntentSend, profile.IntentBuyADA, profile.IntentSellADA, profile.IntentTransfer:
-		return ch.preparePayment(at, a, p, r)
+		return ch.preparePayment(at, a, p, in.Panic, r)
 	case profile.IntentRegisterStake:
 		// The view shows only registrations in blocks: a second one sent
 		// beside one in flight fails StakeKeyRegisteredDELEG.
@@ -208,32 +208,34 @@ func prepareTransfer(c *core, a population.Actor, p *wire.Pending) (*wire.Pendin
 }
 
 // preparePayment prepares the kinds that are plain payments: a send, a
-// transfer between one owner's wallets, or a trade on an exchange.
-func (ch *Chooser) preparePayment(at sched.Time, a population.Actor, p *wire.Pending, r *rand.Rand) (*wire.Pending, string) {
+// transfer between one owner's wallets, or a trade on an exchange; a
+// panic sale is sized as one.
+func (ch *Chooser) preparePayment(at sched.Time, a population.Actor, p *wire.Pending, panic bool, r *rand.Rand) (*wire.Pending, string) {
 	switch p.Kind {
 	case string(profile.IntentSend):
 		return ch.prepareSend(a, p, r)
 	case string(profile.IntentTransfer):
 		return prepareTransfer(&ch.core, a, p)
 	}
-	return ch.prepareTrade(at, a, p, r)
+	return ch.prepareTrade(at, a, p, panic, r)
 }
 
 // Trade sizing. A buy spends a drawn share of the wallet's budget in fiat,
-// at least MinTrade; a sale sells a drawn share of the spendable balance,
-// and a sale under water (Order.Gain below -panicGain) a far larger one.
+// at least MinTrade; a sale sells a drawn share of the spendable balance
+// whatever its gain, and a panic sale (agenda.Intent.Panic) PanicShare of
+// it: a panic sells half, so the wallet keeps something to recover with
+// (lab/selling.ipynb section 5).
 const (
 	MinTrade   = 5_000_000
 	buyShare   = 0.02
 	buySpread  = 0.08
-	panicGain  = 0.1
-	panicShare = 0.5
+	PanicShare = 0.5
 )
 
 // prepareTrade quotes a buy or sale on the wallet's venue. A buy is the
 // exchange's payment of what the wallet bought, less the withdrawal fee;
 // a sale is the wallet's payment to the exchange.
-func (ch *Chooser) prepareTrade(at sched.Time, a population.Actor, p *wire.Pending, r *rand.Rand) (*wire.Pending, string) {
+func (ch *Chooser) prepareTrade(at sched.Time, a population.Actor, p *wire.Pending, panic bool, r *rand.Rand) (*wire.Pending, string) {
 	if ch.env.Market == nil {
 		return nil, "no market"
 	}
@@ -271,8 +273,8 @@ func (ch *Chooser) prepareTrade(at sched.Time, a population.Actor, p *wire.Pendi
 	floor := ch.spec.Builder.MinPayment(ch.env.Roster.Wallet(venue).Address())
 	p.To = uint64(venue)
 	p.Amount = paymentSize(nil, bal, floor, r)
-	if o.Gain < -panicGain && bal > FeeHeadroom {
-		p.Amount = max(floor, uint64(float64(bal-FeeHeadroom)*(panicShare+(1-panicShare)*r.Float64())))
+	if panic && bal > FeeHeadroom {
+		p.Amount = max(floor, uint64(float64(bal-FeeHeadroom)*PanicShare))
 	}
 	return p, ""
 }

@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"encoding/hex"
 	"math"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
 	"github.com/blinklabs-io/plutigo/data"
 
+	"github.com/chrisguiney/cardano-continuum/internal/agenda"
 	"github.com/chrisguiney/cardano-continuum/internal/build"
 	"github.com/chrisguiney/cardano-continuum/internal/contract"
+	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/intent"
 	"github.com/chrisguiney/cardano-continuum/internal/engine/internal/wire"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
 	"github.com/chrisguiney/cardano-continuum/internal/fakechain"
@@ -18,6 +21,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/population"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
+	"github.com/chrisguiney/cardano-continuum/profiles"
 )
 
 // populationYAML is a fitted file in miniature: stakers, citizens and
@@ -803,5 +807,199 @@ func TestMarketContention(t *testing.T) {
 	}
 	if fs := findings(t, p.log); len(fs) > 0 {
 		t.Errorf("%d oracle findings, the first %+v", len(fs), fs[0])
+	}
+}
+
+// panickyYAML is m1's trader and holder, impatient so that a crash
+// triggers most of them, waking often enough to decide within a few steps.
+const panickyYAML = `version: 1
+profiles:
+  - name: trader
+    kind: wallet
+    agenda: profit
+    traits: {competence: "beta(9, 1)", patience: "const(0)", learning_rate: "const(0)", care: "const(1)", loss_aversion: "const(0.5)"}
+    budget: 500000000
+    rates: {base: {send: 0.5}}
+    weights: {send: 0.4, buy_ada: 0.3, sell_ada: 0.3, register_stake: 0, delegate: 0, withdraw_rewards: 0}
+  - name: holder
+    kind: wallet
+    agenda: hodl
+    traits: {competence: "beta(9, 1)", patience: "const(0)", learning_rate: "const(0)", care: "const(1)", loss_aversion: "const(0.5)"}
+    budget: 500000000
+    rates: {base: {send: 0.5}}
+`
+
+// panicConfig is traders and holders in the default market with no pull,
+// a halving at shockAt and a second fall aftershock later.
+func panicConfig(t *testing.T, seed uint64) (Config, profile.Markets) {
+	t.Helper()
+	ps, err := profile.Parse(strings.NewReader(panickyYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := profile.NewRegistry(ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(t, seed, 0)
+	cfg.Profiles, cfg.Cohorts = reg, []Cohort{{Profile: "trader", Count: 20}, {Profile: "holder", Count: 20}}
+	m := profile.DefaultMarkets()
+	m.ADA.Kappa = new(float64)
+	m.ADA.Shocks = []profile.Shock{{At: float64(shockAt) / 1000, Log: -0.693}, {At: float64(shockAt+aftershock) / 1000, Log: -0.4}}
+	if err := Populate(&cfg, profile.File{Markets: &m}); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, m
+}
+
+// shockAt is the halving; aftershock later, within the refractory time,
+// a second fall triggers the traders again, and those that panicked at the
+// first are still fired.
+const (
+	shockAt    sched.Time = 200_000
+	aftershock sched.Time = 300_000
+)
+
+// A crash at kappa 0 sets off a burst of panic sales that ends: the
+// traders panic within ten steps of it, each at most once per refractory
+// time and only while its position says it is triggered and armed, so the
+// second fall finds those that panicked still fired; no holder panics.
+// The alarms cross a crash and restore between the falls unchanged: the
+// log is the one an uninterrupted run writes (lab/selling.ipynb sections
+// 4 and 6).
+func TestMarketsPanicIsABurstThatEnds(t *testing.T) {
+	t.Parallel()
+	const until sched.Time = 1_000_000
+	cfg, m := panicConfig(t, 41)
+	ref := newWorld(t, cfg)
+	ref.mem = &memStore{log: ref.log}
+	// crash is the first hook between the falls, when the traders'
+	// alarms are fired and must cross the restore.
+	crash := 0
+	ref.run(until, 15, func(n int) bool {
+		if crash == 0 && ref.clock.Now() >= shockAt+aftershock/2 {
+			crash = n
+		}
+		return false
+	})
+	want := ref.logBytes()
+
+	step := sched.Time(m.Step * 1000)
+	_, refractory := m.Panic.Steps(m.Step)
+	shock := int(shockAt / step)
+	last := map[eventlog.ActorID]int{}
+	early, late := 0, 0
+	for _, rec := range logRecords(t, ref.log) {
+		if rec.Kind != KindIntentChosen {
+			continue
+		}
+		var d agenda.Decision
+		if err := eventlog.Decode(rec.Body, &d); err != nil {
+			t.Fatal(err)
+		}
+		hodl := strings.Contains(score(d.Scores, agenda.Idle).Why, "holder")
+		if hodl && (d.Intent.Panic || score(d.Scores, profile.IntentSellADA).Panic != 0) {
+			t.Fatalf("seq %d: a holder panics: %+v", rec.Seq, d)
+		}
+		if !d.Intent.Panic {
+			continue
+		}
+		k := int(rec.At / step)
+		if d.Intent.Kind != profile.IntentSellADA || d.Position == nil || !d.Position.Panic {
+			t.Fatalf("seq %d: a panic %+v from position %+v", rec.Seq, d.Intent, d.Position)
+		}
+		if prev, ok := last[rec.Actor]; ok && k-prev < refractory {
+			t.Fatalf("actor %d panics at steps %d and %d, under the refractory %d apart", rec.Actor, prev, k, refractory)
+		}
+		last[rec.Actor] = k
+		switch {
+		case k < shock:
+		case k <= shock+10:
+			early++
+		case k <= shock+refractory:
+			late++
+		}
+	}
+	if early < 5 || late*10 > early {
+		t.Fatalf("%d panics within ten steps of the crash, %d later in the refractory time", early, late)
+	}
+
+	w := newWorld(t, cfg)
+	w.mem = &memStore{log: w.log}
+	if c := w.run(until, 15, func(n int) bool { return n == crash }); crash == 0 || c != 1 {
+		t.Fatalf("%d crashes", c)
+	}
+	if !bytes.Equal(w.logBytes(), want) {
+		t.Fatal("a crash mid-run changes a panicking run's log")
+	}
+	t.Logf("%d panics within ten steps of the crash, %d after", early, late)
+}
+
+func score(ss []agenda.Score, k profile.IntentKind) agenda.Score {
+	for _, s := range ss {
+		if s.Kind == k {
+			return s
+		}
+	}
+	return agenda.Score{}
+}
+
+// loopGain bounds the panic loop's gain at m1's numbers, as
+// lab/market/selling.py loop_gain does: a fall that deepens the window's
+// return by delta pushes a share rho delta / (sigma sqrt(w)) of the
+// traders past their thresholds, rho_max = E[impatience] / k_scale the
+// thresholds' largest density; each sells PanicShare of its budget, which
+// moves log price by at most impact times the sale over the depth. kScale
+// overrides m1's.
+func loopGain(t *testing.T, kScale float64) float64 {
+	t.Helper()
+	f, err := profile.ParseFile(bytes.NewReader(profiles.M1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := *f.Markets
+	var share, held, imp float64
+	r := rand.New(rand.NewPCG(1, 2))
+	wallets := 0
+	for _, p := range f.Profiles {
+		if p.Kind != profile.Wallet {
+			continue
+		}
+		wallets++
+		if p.Agenda == "hodl" {
+			continue
+		}
+		share++
+		held += float64(p.Budget) / 1e6
+		const n = 200_000
+		for range n {
+			imp += agenda.Impatience(p.Traits.Patience.Sample(r)) / n
+		}
+	}
+	held, imp, share = held/share, imp/share, share/float64(wallets)
+	if kScale <= 0 {
+		return math.Inf(1)
+	}
+	a := m.ADA
+	impact, _ := a.Feedback()
+	sd := math.Sqrt((a.NewsVol*a.NewsVol + a.NoiseVol*a.NoiseVol + a.JumpRate*(a.JumpSD*a.JumpSD+a.JumpMean*a.JumpMean)) * m.Step / 3600)
+	w, _ := m.Panic.Steps(m.Step)
+	sigma := m.Panic.Floor * sd * math.Sqrt(float64(w))
+	return impact * intent.PanicShare * share * held * (imp / kScale) / (a.WalletDepth * sigma)
+}
+
+// The chosen thresholds keep the panic loop's gain under one, so a
+// cascade's rounds shrink and it converges; a point mass of thresholds
+// (every trader at k_min) has infinite density and no bound: the
+// avalanche (lab/selling.ipynb section 4, L = 0.26).
+func TestPanicLoopGainIsUnderOne(t *testing.T) {
+	t.Parallel()
+	f, _ := profile.ParseFile(bytes.NewReader(profiles.M1))
+	l := loopGain(t, f.Markets.Panic.KScale)
+	if !(l < 1) || math.Abs(l-0.26) > 0.02 {
+		t.Fatalf("loop gain %v, want the lab's 0.26, under 1", l)
+	}
+	if !math.IsInf(loopGain(t, 0), 1) {
+		t.Fatal("a point mass of thresholds has a bounded loop gain")
 	}
 }

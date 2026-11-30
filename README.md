@@ -199,8 +199,12 @@ which spells out every default) give the wallets an ADA market:
 - New wallets arrive faster in a currency against which ADA is rising. In a
   long fall, wallets go dormant and leave faster, selling their ADA first.
   These rates are synthetic, not fitted from chain data.
-- In a loss, a "hodl" wallet holds on; others sell according to their loss
-  aversion and impatience.
+- Wallets realise gains more readily than losses (the disposition effect):
+  a sale is likelier the higher the gain, and under water it settles at a
+  level set by the wallet's loss aversion, however deep the loss. In a fast
+  fall a trader panics and sells half its ADA, once per fall, at a
+  threshold its patience spreads (`markets.panic`); a "hodl" wallet never
+  panics. `lab/selling.ipynb` derives the rule.
 
 The Markets page shows the prices, the trades by exchange, new wallets by
 currency, and who sold or held in the largest drawdown. With humans it also

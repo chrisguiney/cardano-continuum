@@ -15,7 +15,9 @@
 // event's time (Advance), snapshots it (Save, Load) and logs each move;
 // models/specs/price-feedback checks the loop and lab/closed.ipynb derives
 // its dynamics. A read past the step the engine has reached is a forecast
-// that moves nothing.
+// that moves nothing. Fall is the price's recent fall a wallet's panic
+// reads, and Alarm the wallet's once-per-episode panic state
+// (profile.Panic).
 //
 // A Path is not safe for concurrent use.
 //

@@ -93,14 +93,19 @@ type Score struct {
 	// that was not drawn from; a pointer so an explicit zero is recorded.
 	// The draw is proportional to Value times Weight.
 	Weight *float64 `json:"weight,omitempty"`
+	// Panic is the part of Value a panic adds, at most Value: when the
+	// draw lands in it the intent is a panic (Intent.Panic).
+	Panic float64 `json:"panic,omitzero"`
 }
 
-// Intent is the chosen action.
+// Intent is the chosen action. Panic marks a sale drawn from its score's
+// panic part, which sells a panic's share of the balance.
 type Intent struct {
 	Kind     profile.IntentKind `json:"kind"`
 	Actor    population.ActorID `json:"actor"`
 	Target   population.ActorID `json:"target,omitempty"`
 	Proposal ProposalID         `json:"proposal,omitempty"`
+	Panic    bool               `json:"panic,omitempty"`
 }
 
 // Decision is an intent with the scores it was drawn from.
@@ -209,7 +214,9 @@ func Decide(a population.Actor, r *rand.Rand, v View, p Policy, w map[profile.In
 // weight in w (missing means 1). Scores and weights that are negative, NaN or
 // infinite count as zero. When nothing is positive the intent is Idle. The
 // returned scores are a copy sorted by kind, target and proposal, so the draw does not
-// depend on the order the policy produced them in.
+// depend on the order the policy produced them in. The intent is a panic
+// when the draw lands in the chosen score's panic part, the first
+// Panic * weight of its share, so the split takes no draw of its own.
 func Choose(actor population.ActorID, r *rand.Rand, scores []Score, w map[profile.IntentKind]float64) (Intent, []Score) {
 	out := append([]Score(nil), scores...)
 	sort.SliceStable(out, func(i, j int) bool {
@@ -250,7 +257,9 @@ func Choose(actor population.ActorID, r *rand.Rand, scores []Score, w map[profil
 		}
 		u -= e
 	}
-	return Intent{Kind: out[last].Kind, Actor: actor, Target: out[last].Target, Proposal: out[last].Proposal}, out
+	chosen := out[last]
+	scared := u < min(finite(chosen.Panic), finite(chosen.Value))**chosen.Weight
+	return Intent{Kind: chosen.Kind, Actor: actor, Target: chosen.Target, Proposal: chosen.Proposal, Panic: scared}, out
 }
 
 func finite(x float64) float64 {
