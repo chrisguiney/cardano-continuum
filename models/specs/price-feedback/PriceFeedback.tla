@@ -42,6 +42,13 @@
 (* code), over the depth WalletDepth * w, truncated toward zero and        *)
 (* clamped at MaxImpact.                                                   *)
 (*                                                                         *)
+(* The book thins in turmoil (profile.Depth): a move of more than ThinAt   *)
+(* ticks leaves the next step's book thin, which moves that step's noise   *)
+(* and the excess demand over the depth ThinNum/ThinDen times as far (the  *)
+(* code's 1/d, never past 1/dmin), the saturation still capping the        *)
+(* impact; a jump meets no book. A quiet move refills it: the code's       *)
+(* recent sd remembers about a step.                                       *)
+(*                                                                         *)
 (* The flow rules, per wallet per step, in ADA, times the w wallets:       *)
 (*   DCA       +Dca                                                        *)
 (*   dip       +Dip per tick under Fund (holders, the Dip style)           *)
@@ -65,7 +72,9 @@
 (*   4. the snapshot keeps the step's pending flow ("lossy_snapshot"       *)
 (*      drops it, so a restart loses flow the chain already moved);        *)
 (*   5. a class of traders panics once per episode ("no_refractory" lets   *)
-(*      it panic every step its trigger holds).                            *)
+(*      it panic every step its trigger holds);                            *)
+(*   6. a thin book has a floor, dmin ("no_floor" thins it again by        *)
+(*      ThinNum/ThinDen every turbulent step, to a share near zero).       *)
 (* A market with no supply stream (S0 = 0) is a constant, not a mutation:  *)
 (* the standing DCA buy then ratchets the price out of the band            *)
 (* (PriceFeedbackRawFlowBug).                                              *)
@@ -104,13 +113,16 @@ CONSTANTS
     Thresholds, \* the falls, in ticks over Window steps, the traders panic at: one class each
     Window,     \* the steps the panic measures a fall over
     Panic,      \* ADA per wallet a class of traders sells when it panics
+    ThinAt,     \* a move of more ticks than this thins the next step's book
+    ThinNum, ThinDen, \* a thin book moves a step ThinNum/ThinDen as far: 1/dmin
     Mutation    \* "none" or one rule broken (see the header)
 
 ASSUME Starts \subseteq Lo..Hi /\ Jumps \subseteq Lo..Hi /\ MaxJumps \in Nat /\ Tol \in Nat /\ Fund \in Lo..Hi
 ASSUME Shock \in Nat /\ MaxNoise \in Nat /\ Kappa \in Nat /\ Within \in Nat /\ WalletDepth > 0 /\ MaxImpact >= 0 /\ Sat > 0 /\ MaxCrashes \in Nat
 ASSUME Wallets \subseteq Nat \ {0} /\ S0 \in Nat /\ Eta \in Nat /\ Target \in Nat /\ RhoLag \in Nat \ {0}
 ASSUME Thresholds \subseteq Nat \ {0} /\ Panic \in Nat /\ Window \in Nat \ {0}
-ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first", "lossy_snapshot", "no_refractory"}
+ASSUME ThinAt \in Nat /\ ThinNum \in Nat \ {0} /\ ThinDen \in Nat \ {0} /\ ThinNum >= ThinDen
+ASSUME Mutation \in {"none", "exogenous", "no_flow", "momentum_only", "move_first", "lossy_snapshot", "no_refractory", "no_floor"}
 
 VARIABLES
     w,        \* the active wallets: the population, fixed in a behaviour
@@ -134,9 +146,10 @@ VARIABLES
     moves,    \* engine state: the last Window moves, oldest first (market State.Recent)
     fall,     \* engine state: the ticks the price fell over them, 0 for a rise
     fired,    \* engine state: the threshold classes that panicked and have not re-armed
-    sold      \* the panics of each class since it last re-armed
+    sold,     \* the panics of each class since it last re-armed
+    thin      \* engine state: how many times the book is thinned (market State.Swing)
 
-vars == <<w, phase, lp, last, quote, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold>>
+vars == <<w, phase, lp, last, quote, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
 
 Sign(n) == IF n > 0 THEN 1 ELSE IF n < 0 THEN -1 ELSE 0
 Clamp(n, b) == IF n > b THEN b ELSE IF n < -b THEN -b ELSE n
@@ -144,6 +157,14 @@ Max(a, b) == IF a > b THEN a ELSE b
 Min(a, b) == IF a < b THEN a ELSE b
 \* Integer division truncated toward zero, so buys and sales are symmetric.
 Div(n, d) == IF n >= 0 THEN n \div d ELSE -((-n) \div d)
+Abs(n) == IF n < 0 THEN -n ELSE n
+
+\* The book thins once, to its floor; with "no_floor" it thins again every
+\* turbulent step, MaxThin times standing for a share near zero.
+MaxThin == IF Mutation = "no_floor" THEN 8 ELSE 1
+
+\* n moved through a book thinned thin times: ThinNum/ThinDen as far each.
+Thinned(n) == Div(n * ThinNum ^ thin, ThinDen ^ thin)
 
 RECURSIVE SumSeq(_)
 SumSeq(ms) == IF ms = <<>> THEN 0 ELSE Head(ms) + SumSeq(Tail(ms))
@@ -171,7 +192,7 @@ Q(e) == Clamp(e, Sat * w)
 \* The impact of the excess demand at price p, at most MaxImpact.
 Impact(p) ==
     IF Mutation \in {"exogenous", "no_flow"} THEN 0
-    ELSE Clamp(Div(Q(buy - sell - Supply(p)), Depth), MaxImpact)
+    ELSE Clamp(Div(Thinned(Q(buy - sell - Supply(p))), Depth), MaxImpact)
 
 \* The shocks are adversarial in any MaxNoise steps and absent in the rest:
 \* a step's noise, and a forced sale, each spend one. The walk's noise has
@@ -221,6 +242,7 @@ Init ==
     /\ fall = 0
     /\ fired = {}
     /\ sold = [k \in Thresholds |-> 0]
+    /\ thin = 0
 
 \* Market.Advance has run: reads at this step read lp. Under "move_first"
 \* the quote is taken, then the price moves before the orders.
@@ -228,7 +250,7 @@ Quote ==
     /\ phase = "quote"
     /\ quote' = lp
     /\ phase' = IF Mutation = "move_first" THEN "move" ELSE "orders"
-    /\ UNCHANGED <<w, lp, last, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold>>
+    /\ UNCHANGED <<w, lp, last, buy, sell, paid, floats, float, stocked, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
 
 \* Every order of the step is quoted the current price and heard; the
 \* floats take the sales and pay what they can of the buys, and a buy they
@@ -250,7 +272,7 @@ Orders ==
            /\ fills' = fills \cup (IF b + s > 0 THEN {lp} ELSE {})
            /\ noise' = IF f = 0 THEN noise ELSE noise + 1
     /\ phase' = "restock"
-    /\ UNCHANGED <<w, lp, last, quote, stocked, crashes, jumps, pre, since, back, moves, fall>>
+    /\ UNCHANGED <<w, lp, last, quote, stocked, crashes, jumps, pre, since, back, moves, fall, thin>>
 
 \* restock Round: the supply into the floats, and 1/RhoLag of the floats'
 \* gap to their target, either way, never below empty. The pull only moves
@@ -262,12 +284,13 @@ Restock ==
           /\ float' = float + r
           /\ stocked' = stocked + r
     /\ phase' = AfterRestock
-    /\ UNCHANGED <<w, lp, last, quote, buy, sell, paid, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold>>
+    /\ UNCHANGED <<w, lp, last, quote, buy, sell, paid, fills, crashes, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
 
 \* market price.next: the walk's tick, the pull and the step's excess
 \* demand make the next step's price, and the flow starts again. The move
 \* joins the window the panic reads next, and a fired class whose trigger
-\* the new fall clears re-arms.
+\* the new fall clears re-arms. A move past ThinAt thins the next step's
+\* book, a quiet one refills it.
 Window1(d) == IF Len(moves) < Window THEN Append(moves, d) ELSE Append(Tail(moves), d)
 Fall(ms) == Max(0, -SumSeq(ms))
 Step(d) ==
@@ -277,6 +300,7 @@ Step(d) ==
     /\ fall' = Fall(Window1(d))
     /\ fired' = {k \in fired : k <= Fall(Window1(d))}
     /\ sold' = [k \in Thresholds |-> IF k <= Fall(Window1(d)) THEN sold[k] ELSE 0]
+    /\ thin' = IF Abs(d) > ThinAt THEN Min(thin + 1, MaxThin) ELSE 0
     /\ buy' = 0 /\ sell' = 0 /\ paid' = 0 /\ float' = 0 /\ stocked' = 0 /\ fills' = {}
     /\ phase' = IF Mutation = "move_first" THEN "orders" ELSE "quote"
     /\ UNCHANGED <<w, quote, floats, crashes>>
@@ -284,7 +308,7 @@ Step(d) ==
 Move ==
     /\ phase = "move"
     /\ \E n \in Noise :
-        /\ Step(n + Pull(lp) + Impact(lp))
+        /\ Step(Thinned(n) + Pull(lp) + Impact(lp))
         /\ noise' = IF n = 0 THEN noise ELSE noise + 1
     /\ since' = IF since > Within THEN since ELSE since + 1
     /\ back' = (back \/ lp' >= pre - Tol)
@@ -314,7 +338,7 @@ Crash ==
     /\ IF Mutation = "lossy_snapshot"
        THEN buy' = 0 /\ sell' = 0 /\ paid' = 0
        ELSE UNCHANGED <<buy, sell, paid>>
-    /\ UNCHANGED <<w, phase, lp, last, quote, floats, float, stocked, fills, jumps, noise, pre, since, back, moves, fall, fired, sold>>
+    /\ UNCHANGED <<w, phase, lp, last, quote, floats, float, stocked, fills, jumps, noise, pre, since, back, moves, fall, fired, sold, thin>>
 
 Engine == Quote \/ Orders \/ Restock \/ Move \/ Jump
 
@@ -344,6 +368,7 @@ TypeOK ==
     /\ fall \in Nat
     /\ fired \subseteq Thresholds
     /\ sold \in [Thresholds -> Nat]
+    /\ thin \in 0..MaxThin
 
 \* The price stays in the band: it is never absorbed at zero (Lo) nor runs
 \* away (Hi), with no floor or cap in the rules.
