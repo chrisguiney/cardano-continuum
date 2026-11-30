@@ -31,7 +31,7 @@ type IdleWakes struct {
 const MaxIdleWakes = 256
 
 // Mark is one idle wake's market position, a byte of IdleWakes.Marks:
-// MarkNone for a wake that read none, else '0' plus MarkDry and MarkUnder.
+// MarkNone for a wake that read none, else '0' plus its flags.
 type Mark byte
 
 // The marks' base, none, and flags.
@@ -45,6 +45,11 @@ const (
 	// MarkUnder is set when the wallet was under water by at least
 	// agenda.LossGain.
 	MarkUnder Mark = 2
+	// MarkGain is set when the wallet's gain on its basis was above zero
+	// and MarkLoss when it was below: what a paper gain or loss is
+	// counted from.
+	MarkGain Mark = 4
+	MarkLoss Mark = 8
 )
 
 // MarkOf is the mark of a wake that read p, nil for none.
@@ -59,6 +64,12 @@ func MarkOf(p *agenda.Position) Mark {
 	if p.Gain <= -agenda.LossGain {
 		m |= MarkUnder
 	}
+	switch {
+	case p.Gain > 0:
+		m |= MarkGain
+	case p.Gain < 0:
+		m |= MarkLoss
+	}
 	return m
 }
 
@@ -70,3 +81,9 @@ func (m Mark) Dry() bool { return m.Positioned() && m&MarkDry != 0 }
 
 // Under reports whether the wake found the wallet under water.
 func (m Mark) Under() bool { return m.Positioned() && m&MarkUnder != 0 }
+
+// Gain reports whether the wake found the wallet above its basis.
+func (m Mark) Gain() bool { return m.Positioned() && m&MarkGain != 0 }
+
+// Loss reports whether the wake found the wallet below its basis.
+func (m Mark) Loss() bool { return m.Positioned() && m&MarkLoss != 0 }

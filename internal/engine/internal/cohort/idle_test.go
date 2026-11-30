@@ -36,7 +36,7 @@ func TestIdleRunRecordsEachWake(t *testing.T) {
 	want := wire.IdleWakes{
 		Count: 6, From: 100, To: 1001,
 		Gaps:  []sched.Time{150, 10, 740, 1, 0},
-		Marks: "-01230",
+		Marks: "-01:;8",
 		Last:  idleAt("f", wakes[5].pos),
 	}
 	if got := r.Wakes(); !reflect.DeepEqual(got, want) {
@@ -48,7 +48,7 @@ func TestIdleRunRecordsEachWake(t *testing.T) {
 	back := ResumeIdle(want)
 	back.Add(1500, idleAt("g", nil))
 	got := back.Wakes()
-	if got.Count != 7 || got.Marks != "-01230-" || got.Gaps[5] != 499 || got.To != 1500 || got.From != 100 {
+	if got.Count != 7 || got.Marks != "-01:;8-" || got.Gaps[5] != 499 || got.To != 1500 || got.From != 100 {
 		t.Fatalf("resumed run grew to %+v", got)
 	}
 }
@@ -73,17 +73,40 @@ func TestIdleRunWithoutPositionsHasNoMarks(t *testing.T) {
 func TestMarkFlags(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		m                      wire.Mark
-		positioned, dry, under bool
+		m                                  wire.Mark
+		positioned, dry, under, gain, loss bool
 	}{
-		{wire.MarkNone, false, false, false},
-		{'0', true, false, false},
-		{'1', true, true, false},
-		{'2', true, false, true},
-		{'3', true, true, true},
+		{wire.MarkNone, false, false, false, false, false},
+		{'0', true, false, false, false, false},
+		{'1', true, true, false, false, false},
+		{'2', true, false, true, false, false},
+		{'3', true, true, true, false, false},
+		{'4', true, false, false, true, false},
+		{'5', true, true, false, true, false},
+		{':', true, false, true, false, true},
+		{';', true, true, true, false, true},
 	} {
-		if c.m.Positioned() != c.positioned || c.m.Dry() != c.dry || c.m.Under() != c.under {
-			t.Errorf("mark %q: positioned %v dry %v under %v", c.m, c.m.Positioned(), c.m.Dry(), c.m.Under())
+		if c.m.Positioned() != c.positioned || c.m.Dry() != c.dry || c.m.Under() != c.under || c.m.Gain() != c.gain || c.m.Loss() != c.loss {
+			t.Errorf("mark %q: positioned %v dry %v under %v gain %v loss %v", c.m, c.m.Positioned(), c.m.Dry(), c.m.Under(), c.m.Gain(), c.m.Loss())
+		}
+	}
+}
+
+// A wake's mark carries the sign of the wallet's gain on its basis, so a
+// reader can count paper gains and losses (Odean's PGR and PLR) over the
+// idle wakes as it does over the logged decisions; a gain of exactly zero
+// is neither.
+func TestMarkOfGainSign(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		g          float64
+		gain, loss bool
+	}{
+		{0.2, true, false}, {0, false, false}, {-0.05, false, true}, {-0.3, false, true},
+	} {
+		m := wire.MarkOf(&agenda.Position{Gain: c.g})
+		if m.Gain() != c.gain || m.Loss() != c.loss {
+			t.Errorf("gain %v: mark %q gain %v loss %v", c.g, m, m.Gain(), m.Loss())
 		}
 	}
 }
