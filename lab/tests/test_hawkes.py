@@ -155,6 +155,10 @@ def test_excitation_raises_clustering_of_counts_but_keeps_the_rate():
     acf = lambda x: np.mean([np.corrcoef(y[:-1], y[1:])[0, 1] for y in x])
     assert acf(sb) > acf(sa) + 0.1
     assert np.all(b.mult_s >= 0) and b.mult_s.max() > 1.5
+    # Each side keeps 1 - its row of n, 0.2, whatever the sides' rates: the
+    # heat only adds to it.
+    assert b.mult_s.min() >= 0.2 - 1e-12 and b.mult_b.min() >= 0.2 - 1e-12
+    assert b.n_buy[:, 90:].mean() > 1.5 * b.n_sell[:, 90:].mean()
 
 
 def test_same_step_attention_reads_the_step_it_moves():
@@ -226,7 +230,8 @@ def test_go_excitation_agrees_with_the_model():
     """internal/market's excitation (profile.Excite, the default market's
     variant (c) and its trade excitation alone) is this module's driven
     rule: on the fixture TestLabExciteFixture writes (200 seeds of Poisson
-    agenda trades at a background of 3 a step per side, boosted by the
+    agenda trades at backgrounds of 2 sales and 5 buys a step, where (I - n) mu
+    would leave the sales a negative background, boosted by the
     market's multiplier, on the default market's thinned walk with no
     impact), the mean sales and buys a step and the autocorrelation of the
     signed flow and of the volume at lags 1 to 60, after the first hour,
@@ -235,7 +240,7 @@ def test_go_excitation_agrees_with_the_model():
     paths, in groups of five. With trade excitation alone keep_rate holds
     the rate at the background's and the estimate reads the branching
     ratio set; attention, its gain divided by its average, lifts the rate
-    by a fifth and the estimate to 0.89."""
+    by about 6% and the estimate to about 0.85."""
     fx = _excite_fixture()
     lags, burn = fx["lags"], fx["burn"]
     mu = fx["wakes"] * fx["chance"][0]  # the sales' background
@@ -261,7 +266,7 @@ def test_go_excitation_agrees_with_the_model():
             assert abs(bg.mean() - hawkes.spectral_radius(cfg["n"])) < 0.1
         else:
             # Attention-drawn trades come in the turbulent stretches whose
-            # gain stays high, and they excite trades there: a fifth more.
+            # gain stays high, and they excite trades there: about 6% more.
             assert mu < go["sell"].mean() < 1.3 * mu
 
 
@@ -292,3 +297,19 @@ def test_driven_trade_excitation_is_the_hawkes_process():
     for k in got:
         se = math.sqrt(got[k].var() / len(got[k]) + want[k].var() / len(want[k]))
         assert abs(got[k].mean() - want[k].mean()) <= 4 * se, (k, got[k].mean(), want[k].mean(), se)
+
+
+def test_keep_rate_holds_each_side_at_unequal_rates():
+    """At five buys a sale, where (I - n) mu would leave the sales a
+    negative background, the engine's rule with trade excitation alone
+    holds each side's mean count at its background, over 200 paths."""
+    fx = _excite_fixture()
+    cfg = next(c for c in fx["configs"] if c["name"] == "trade")
+    walk = _driven_walk(fx, 200, seed=12)
+    chance = (0.005, 0.025)
+    c = hawkes.driven(walk, _excite_of(fx, cfg), fx["wakes"], chance, fx["sigma_bar"], cfg["background"] / fx["step"],
+                      cfg["gain_average"] / fx["step"], seed=13)[:, fx["burn"]:]
+    for side in range(2):
+        per = c[:, :, side].mean(axis=1)
+        mu = fx["wakes"] * chance[side]
+        assert abs(per.mean() - mu) <= 4 * per.std(ddof=1) / math.sqrt(len(per)), (side, per.mean(), mu)

@@ -154,10 +154,10 @@ func TestBoostIsOneWithoutExcitation(t *testing.T) {
 	}
 }
 
-// With keep_rate the background is scaled to (I - n) mu, so trade
-// excitation leaves the long-run rate of each side at its background
-// mu; without it the rate is (I - n)^-1 mu (lab/derive/hawkes.py
-// symmetric). Drawn over non-negative matrices of branching ratio up to
+// With keep_rate each side's background is scaled to 1 - its row of n,
+// so trade excitation leaves the long-run rate of each side at its
+// background mu; without it the rate is mu times (I - n)^-1 1
+// (lab/derive/hawkes.py relative). Drawn over non-negative matrices of branching ratio up to
 // 0.85 and backgrounds of half a trade to six a step, the mean count over
 // 6,000 steps after 600 is within six standard errors of the rate, the
 // error from 20 batch means. The estimated error has 19 degrees of
@@ -181,8 +181,11 @@ func keepRateSetsTheMeanRate(t *rapid.T) {
 	counts, _ := drive(p, poissonTrades(mu), 6000, r)
 	want := mu
 	if !keep {
+		// mu times (I - n)^-1 1: n is in units of each side's own rate.
 		det := (1-n[0][0])*(1-n[1][1]) - n[0][1]*n[1][0]
-		want = [2]float64{((1-n[1][1])*mu[0] + n[0][1]*mu[1]) / det, (n[1][0]*mu[0] + (1-n[0][0])*mu[1]) / det}
+		want = [2]float64{mu[0] * (1 - n[1][1] + n[0][1]) / det, mu[1] * (1 - n[0][0] + n[1][0]) / det}
+	} else if n[0][0]+n[0][1] >= 0.95 || n[1][0]+n[1][1] >= 0.95 {
+		t.Skip("keep_rate needs each row of n under 1")
 	}
 	for side := range 2 {
 		got, se := meanSE(column(counts, side), 20)
@@ -232,7 +235,7 @@ func TestExcitationClustersTheCounts(t *testing.T) {
 // boost is 1, and once one has, the heat is what that background would
 // keep up in the long run, so with keep_rate the next step's boost is 1
 // again, not the 1 - n a cold start would give; without it, the
-// stationary (I - n)^-1 mu over mu.
+// stationary (I - n)^-1 1.
 func TestExcitationStartsSettled(t *testing.T) {
 	n := [2][2]float64{{0.6, 0.2}, {0.2, 0.6}}
 	for _, keep := range []bool{true, false} {
@@ -250,12 +253,49 @@ func TestExcitationStartsSettled(t *testing.T) {
 		s, b := p.Boost(stepMs)
 		want := [2]float64{1, 1}
 		if !keep {
-			// (I - n)^-1 (3, 1) over (3, 1).
-			det := 0.4*0.4 - 0.2*0.2
-			want = [2]float64{(0.4*3 + 0.2*1) / det / 3, (0.2*3 + 0.4*1) / det / 1}
+			// (I - n)^-1 1, whatever the background.
+			want = [2]float64{1 / (1 - 0.8), 1 / (1 - 0.8)}
 		}
 		if math.Abs(s-want[0]) > 1e-12 || math.Abs(b-want[1]) > 1e-12 {
 			t.Fatalf("keep_rate %v: boost after one step %v %v, want %v", keep, s, b, want)
+		}
+	}
+}
+
+// With keep_rate each side's background is the share of its own rate
+// its row of n leaves, 1 - (n[i][0] + n[i][1]), whatever the two sides'
+// rates: a side-j trade excites side i in units of side j's rate, n D
+// n D^-1 with D the rates, which has n's spectral radius. Read in trades,
+// as (I - n) mu, the sales' background at m1's two buys a sale would be
+// negative. Once the heat of earlier trades has decayed, the boost is
+// that background alone.
+func TestBackgroundIsEachSidesShare(t *testing.T) {
+	n := [2][2]float64{{0.6, 0.2}, {0.2, 0.6}}
+	p := New(seed(11), excited(profile.DefaultMarkets(), n, 0, 0, true)).Price()
+	at := sched.Time(0)
+	for k := range 400 {
+		at = sched.Time(k) * stepMs
+		p.Advance(at, wallets)
+		p.Expect(at, 2, 6)
+	}
+	p.Advance(at+stepMs, wallets)
+	s, b := p.Boost(at + stepMs)
+	if math.Abs(s-0.2) > 1e-9 || math.Abs(b-0.2) > 1e-9 {
+		t.Fatalf("boost with no trades %v %v, want 0.2 and 0.2", s, b)
+	}
+}
+
+// At m1's two buys a sale, keep_rate holds each side's rate exactly.
+func TestKeepRateHoldsUnequalRates(t *testing.T) {
+	n := [2][2]float64{{0.6, 0.2}, {0.2, 0.6}}
+	mu := [2]float64{1.5, 6}
+	p := New(seed(12), excited(profile.DefaultMarkets(), n, 0, 0, true)).Price()
+	r := rand.New(rand.NewPCG(12, 5))
+	drive(p, poissonTrades(mu), 600, r)
+	counts, _ := drive(p, poissonTrades(mu), 12000, r)
+	for side := range 2 {
+		if got, se := meanSE(column(counts, side), 20); math.Abs(got-mu[side]) > 4*se {
+			t.Errorf("side %d: mean %v a step, want %v (se %v)", side, got, mu[side], se)
 		}
 	}
 }

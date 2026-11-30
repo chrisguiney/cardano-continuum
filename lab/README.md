@@ -135,8 +135,10 @@ half-life, and the scorecard J6 and J7 against (iv) alone, the engine and
 GARCH; it ends with the decisions and a port plan. No engine runs;
 `make lab-test` runs it top to bottom. The engine ports variant (c) as
 `markets.ada.excite`; `hawkes.driven` is its rule as ported (the background
-from each decision's unexcited chance to trade, the excitation started
-settled, the attention gain divided by its average under keep_rate), and
+from each decision's unexcited chance to trade, n read in units of each
+side's rate so keep_rate leaves each side a positive background, the
+excitation started settled, the attention gain divided by its average
+under keep_rate), and
 `tests/test_hawkes.py` checks internal/market against it on
 `tests/fixtures/price/excite.json`.
 

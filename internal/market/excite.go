@@ -11,8 +11,8 @@ import (
 // (profile.Excite), sell then buy in every pair: the price's snapshot
 // section beside State, nil without an active excitation.
 type Excitation struct {
-	// Heat is H, the excitation earlier trades leave on this step, in
-	// trades a step.
+	// Heat is H, the kernel-weighted count of each side's earlier trades,
+	// in trades a step: what excites this step.
 	Heat [2]float64 `json:"heat"`
 	// Counts are the agenda trades counted so far in State.Step.
 	Counts [2]int `json:"counts"`
@@ -46,8 +46,8 @@ type exciter struct {
 	// avg and gainAvg are the background's and the gain's moving
 	// averages' weights on a step.
 	avg, gainAvg float64
-	// keepRate scales the background to (I - n) mu and divides g by its
-	// average.
+	// keepRate scales each side's background to 1 less its row of n
+	// and divides g by its average.
 	keepRate bool
 	// past and same are the attention weights a_p and a_s.
 	past, same float64
@@ -103,7 +103,14 @@ func (x *exciter) gain(s *Excitation, move float64) float64 {
 
 // boost is the multiplier on the sell and buy scores in a step whose
 // attention gain is g: lambda / mu times g, and with keep_rate times g
-// over its moving average instead.
+// over its moving average instead. Side j's heat excites side i in units
+// of side j's rate, n[i][j] H[j] / mu[j], so with keep_rate side i's
+// background is 1 - (n[i][0] + n[i][1]) of its rate: in trades this is n
+// conjugated by the rates, D n D^-1 with D = diag(mu), which keeps n's
+// spectral radius, so the long-run rate of each side is its background's
+// own. Read in trades instead, (I - n) mu goes negative for the rarer
+// side once the other trades more than (1 - n[i][i]) / n[i][j] times as
+// often (m1's buys run two to a sale), and the clamp at 0 then lifts it.
 //
 // mu is the background the scores themselves carry, so lambda / mu must
 // divide by the background now: over an average that lags it, the
@@ -121,15 +128,21 @@ func (x *exciter) gain(s *Excitation, move float64) float64 {
 func (x *exciter) boost(s *Excitation, g float64) [2]float64 {
 	m := [2]float64{1, 1}
 	if mu, seen := x.background(s); x.trade && seen {
+		var rel, live [2]float64
+		for j := range mu {
+			if mu[j] > minRate {
+				rel[j], live[j] = s.Heat[j]/mu[j], 1
+			}
+		}
 		for i := range m {
 			if !(mu[i] > minRate) {
 				continue
 			}
 			bg := 1.0
 			if x.keepRate {
-				bg = 1 - (x.n[i][0]*mu[0]+x.n[i][1]*mu[1])/mu[i]
+				bg -= x.n[i][0]*live[0] + x.n[i][1]*live[1]
 			}
-			m[i] = max(0, bg+s.Heat[i]/mu[i])
+			m[i] = max(0, bg+x.n[i][0]*rel[0]+x.n[i][1]*rel[1])
 		}
 	}
 	if x.keepRate && s.GainWeight > 0 {
@@ -143,10 +156,11 @@ func (x *exciter) boost(s *Excitation, g float64) [2]float64 {
 // the step's expected trades, the attention |r|, the gain's average g,
 // and the step's tallies restart.
 //
-// The first step starts the heat where its background would keep it, n
-// mu with keep_rate and n (I - n)^-1 mu without, as if the excitation had
-// run before the run: from zero heat, keep_rate would hold the first
-// minutes' trading to 1 - n of its rate while the heat built.
+// The first step starts the heat where its background would keep it, mu
+// with keep_rate and mu times (I - n)^-1 1 without, as if the excitation
+// had run before the run: from zero heat, keep_rate would hold the first
+// minutes' trading to its background's share of its rate while the heat
+// built.
 func (x *exciter) advance(s *Excitation, g, r float64) {
 	c := [2]float64{float64(s.Counts[0]), float64(s.Counts[1])}
 	e := s.Expected
@@ -166,30 +180,24 @@ func (x *exciter) advance(s *Excitation, g, r float64) {
 	s.Weight += x.avg * (1 - s.Weight)
 	if !seen {
 		mu, _ := x.background(s)
-		s.Heat = x.apply(x.settled(mu))
+		s.Heat = x.settled(mu)
 		return
 	}
-	nc := x.apply(c)
 	for i := range s.Heat {
-		s.Heat[i] = x.keep*s.Heat[i] + x.give*nc[i]
+		s.Heat[i] = x.keep*s.Heat[i] + x.give*c[i]
 	}
-}
-
-// apply is n v.
-func (x *exciter) apply(v [2]float64) [2]float64 {
-	return [2]float64{x.n[0][0]*v[0] + x.n[0][1]*v[1], x.n[1][0]*v[0] + x.n[1][1]*v[1]}
 }
 
 // settled is the long-run rate a background mu keeps up: mu itself with
-// keep_rate, (I - n)^-1 mu without (profile.Stationary keeps I - n
-// invertible).
+// keep_rate, mu times (I - n)^-1 1 without (profile.Stationary keeps I -
+// n invertible).
 func (x *exciter) settled(mu [2]float64) [2]float64 {
 	if x.keepRate {
 		return mu
 	}
 	a, b, c, d := 1-x.n[0][0], -x.n[0][1], -x.n[1][0], 1-x.n[1][1]
 	det := a*d - b*c
-	return [2]float64{(d*mu[0] - b*mu[1]) / det, (a*mu[1] - c*mu[0]) / det}
+	return [2]float64{mu[0] * (d - b) / det, mu[1] * (a - c) / det}
 }
 
 // check refuses a state the process cannot reach.

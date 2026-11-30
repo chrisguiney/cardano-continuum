@@ -125,12 +125,13 @@ markets:
   # variant c): every wallet's sale and buy scores are multiplied by the
   # market's lambda / mu, a Hawkes process over the agendas' trades whose
   # branching matrix n (rows the excited side, sell then buy) has spectral
-  # radius 0.8, a trade causing 0.6 of its own side and 0.2 of the other
-  # over about span seconds, and by an attention gain on the size of the
-  # earlier steps' moves (attention_past, over attention_span seconds) and
-  # of the move the step itself makes (attention_same), fitted in the lab
-  # to real ADA's 0.43 correlation of |r| with log volume. keep_rate scales
-  # the background to (I - n) mu and divides the gain by its average over
+  # radius 0.8, a trade causing 0.6 of its own side and 0.2 of the other,
+  # in units of each side's rate, over about span seconds, and by an
+  # attention gain on the size of the earlier steps' moves (attention_past,
+  # over attention_span seconds) and of the move the step itself makes
+  # (attention_same), fitted in the lab to real ADA's 0.43 correlation of
+  # |r| with log volume. keep_rate scales each side's background to 1 less
+  # its row of n and divides the gain by its average over
   # gain_average seconds, so excitation re-times trading instead of
   # multiplying it; mu is the decisions' chances to trade at unexcited
   # scores over background seconds. A zero n and zero attention are no

@@ -33,7 +33,7 @@ def test_every_derivation_states_and_reaches_its_formula():
            dc.level_pull, dc.fund_passthrough, dc.growth, dc.forced_drag, dc.overdamping_window,
            ds.disposition, ds.threshold_density, ds.loop_gain,
            dd.max_gain, dd.telescoping, dd.kernel_vs_single,
-           dh.kernel_sum, dh.mean_rate, dh.cascade_size, dh.symmetric, dh.mean_abs,
+           dh.kernel_sum, dh.mean_rate, dh.cascade_size, dh.symmetric, dh.relative, dh.mean_abs,
            dpr.ito_median, dpr.baseline_matrix]
     for f in fns:
         d = f()
@@ -445,6 +445,27 @@ def test_hawkes_code_is_the_derived_arithmetic():
         assert hawkes.mean_rate((np.eye(2) - a) @ mu, a) == pytest.approx(mu, rel=1e-9)
         assert hawkes.mean_rate([v["mu_s"]], [[v["n"]]])[0] == pytest.approx(dh.mean_rate()(mu=v["mu_s"], n=v["n"]), rel=1e-12)
     assert hawkes.MEAN_ABS == pytest.approx(float(dh.mean_abs().result), rel=1e-15)
+
+
+def test_relative_multiplier_is_the_derived_rule():
+    """hawkes.multiplier against derive.hawkes.relative: n in units of the
+    sides' rates is D n D^-1 in trades, with n's spectral radius; with
+    keep_rate a side with no heat keeps 1 - its row of n, and at the
+    settled heat every side's multiplier is 1, whatever the two rates;
+    without it the settled multiplier is (I - n)^-1 1."""
+    d = dh.relative()
+    trades = sp.lambdify(dh.REL_SYMBOLS, d.steps[1].expr, "numpy")
+    for v in draws(n00=(0, 0.6), n01=(0, 0.35), n10=(0, 0.35), n11=(0, 0.6), mu_s=(0.1, 5), mu_b=(0.1, 20)):
+        a = np.array([[v["n00"], v["n01"]], [v["n10"], v["n11"]]])
+        mu = np.array([[v["mu_s"], v["mu_b"]]])
+        t = np.array(trades(*(v[k] for k in ("n00", "n01", "n10", "n11", "mu_s", "mu_b"))), dtype=float)
+        assert hawkes.spectral_radius(t) == pytest.approx(hawkes.spectral_radius(a), rel=1e-9)
+        assert hawkes.multiplier(a, np.zeros((1, 2)), mu, True) == pytest.approx(1 - a.sum(axis=1)[None], rel=1e-12)
+        for keep in (True, False):
+            m = hawkes.multiplier(a, hawkes.settled_heat(a, mu, keep), mu, keep)
+            want = np.ones(2) if keep else np.linalg.solve(np.eye(2) - a, np.ones(2))
+            assert m[0] == pytest.approx(want, rel=1e-12)
+        assert hawkes.mean_rate((1 - a.sum(axis=1)) * mu[0], t) == pytest.approx(mu[0], rel=1e-9)
 
 
 # --- price.ipynb, price_lib.py ----------------------------------------------

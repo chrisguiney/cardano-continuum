@@ -71,3 +71,36 @@ def mean_abs() -> Derivation:
     d.step("A calm step is $\\bar\\sigma Z$, $Z$ standard normal. Its mean size is $\\bar\\sigma E|Z|$, with", sp.Symbol("E|Z|"))
     return d.conclude("SymPy integrates it:", sp.simplify(E(sp.Abs(Z))), name=sp.Symbol("E|Z|"),
                       stated=sp.sqrt(2 / sp.pi))
+
+
+N00, N01, N10, N11 = sp.symbols("n_ss n_sb n_bs n_bb", nonnegative=True)
+MU_S, MU_B = sp.symbols("mu_s mu_b", positive=True)
+REL_SYMBOLS = (N00, N01, N10, N11, MU_S, MU_B)
+
+
+def relative() -> Derivation:
+    """n in units of the sides' rates (market/hawkes.py multiplier): in
+    trades D n D^-1, with n's eigenvalues; keep_rate's background
+    mu (1 - n 1) is never negative and keeps each side's rate."""
+    d = Derivation("Two sides at unequal rates: the branching matrix in units of each side's rate")
+    n = d.step("The branching matrix, rows the excited side, sell then buy:", sp.Matrix([[N00, N01], [N10, N11]]))
+    mus = sp.Matrix([MU_S, MU_B])
+    D = sp.diag(MU_S, MU_B)
+    A = d.step("A side-$j$ trade excites side $i$ by $n_{ij} H_j/\\mu_j$ of $i$'s rate, so in trades the matrix is "
+               "$D n D^{-1}$, $D = \\operatorname{diag}(\\mu)$:", D * n * D.inv())
+    lam = sp.Symbol("lambda")
+    d.step("It has $n$'s characteristic polynomial, so $n$'s eigenvalues: stationary iff $n$'s spectral radius is "
+           "under one. The difference of the two polynomials:",
+           sp.simplify((A - lam * sp.eye(2)).det() - (n - lam * sp.eye(2)).det()))
+    I = sp.eye(2)
+    bg = d.step("keep_rate's background in trades, $(I - D n D^{-1})\\mu$: each side's rate times one less its row "
+                "of $n$, never negative while each row sums to under one:", sp.simplify((I - A) * mus))
+    d.step("Read in trades as $(I - n)\\mu$ instead, the sales' background is negative once "
+           "$\\mu_b/\\mu_s > (1 - n_{ss})/n_{sb}$:", sp.expand(((I - n) * mus)[0]))
+    d.step("Without keep_rate the settled rate is $(I - D n D^{-1})^{-1}\\mu$, each side's rate times its element "
+           "of $(I - n)^{-1}\\mathbf 1$:", sp.simplify((I - A).inv() * mus - D * (I - n).inv() * sp.ones(2, 1)))
+    keep = sp.simplify((I - A).inv() * bg)
+    return d.conclude("With keep_rate the settled rate is the background's own, on each side:", keep,
+                      name=sp.Symbol("m"), stated=mus,
+                      conditions=["each row of $n$ sums to under one (which makes its spectral radius under one)",
+                                  "a constant background"])

@@ -9,9 +9,9 @@ import (
 // Hawkes process over the wallets' ADA trades, and attention, price moves
 // drawing traders. Each wallet's sell and buy scores are multiplied by
 //
-//	m[k]      = lambda[k] / mu[k] * g[k]
-//	lambda[k] = (I - N) mu[k] + H[k]            (keep_rate; mu[k] + H[k] without)
-//	H[k+1]    = e^-b H[k] + (1 - e^-b) N C[k],  b = step / Span
+//	m[k]      = (B + N (H[k] / mu[k])) * g[k]     (per side, H / mu elementwise)
+//	B         = 1 - N 1                         (keep_rate; 1 without)
+//	H[k+1]    = e^-b H[k] + (1 - e^-b) C[k],    b = step / Span
 //	g[k]      = (1 + a_p A[k] + a_s |x[k]| / u) / (1 + a_p + a_s)
 //	A[k+1]    = e^-c A[k] + (1 - e^-c) |r[k]| / u,  c = step / AttentionSpan,  A[0] = 1
 //
@@ -20,10 +20,14 @@ import (
 // makes through the book (news, noise and jumps over the book's share,
 // and any shock) and u = sigma_bar sqrt(2/pi), a calm step's mean size.
 // The kernel (1 - e^-b) e^(-b (l - 1)) over lags l >= 1 sums to one, so
-// N[i][j] is the side-i trades one side-j trade causes over its
-// lifetime, and the process is stationary iff N's spectral radius, the
-// branching ratio, is under 1. With keep_rate the long-run rate is the
-// background's own (lab/derive/hawkes.py symmetric), and g is divided by
+// a side-j trade causes N[i][j] mu_i / mu_j side-i trades over its
+// lifetime: N in units of the sides' rates, the same at equal rates. In
+// trades the branching matrix is D N D^-1, D = diag(mu), which has N's
+// eigenvalues, so the process is stationary iff N's spectral radius, the
+// branching ratio, is under 1. With keep_rate each side's background is
+// 1 - (N[i][0] + N[i][1]) of its rate and the long-run rate is the
+// background's own (lab/derive/hawkes.py relative); a row summing to 1
+// or more would leave no background, so keep_rate refuses one. g is divided by
 // its moving average over GainAverage seconds: g multiplies the heat too,
 // so an average above 1 would multiply the branching ratio by it
 // (internal/market). The lab sums each wallet's chance to trade in the
@@ -39,7 +43,9 @@ import (
 // 1983). It is the one place a wallet reads the step it is in.
 type Excite struct {
 	// N is the branching matrix, rows the excited side and columns the
-	// exciting one, sell then buy: N[0][1] is the sales one buy causes.
+	// exciting one, sell then buy, in units of the sides' rates: N[0][1]
+	// is the sales one buy causes, per sale the background makes for each
+	// buy it makes.
 	// Nil takes the default; a zero matrix is no trade excitation.
 	N [][]float64 `yaml:"n"`
 	// Span is the seconds a trade's excitation decays over (1/b steps).
@@ -61,9 +67,10 @@ type Excite struct {
 	AttentionSame *float64 `yaml:"attention_same"`
 	// AttentionSpan is the seconds earlier moves' attention decays over.
 	AttentionSpan float64 `yaml:"attention_span"`
-	// KeepRate scales the background to (I - N) mu, so trade excitation
-	// re-times trading instead of multiplying it by (I - N)^-1. Nil takes
-	// the default, true.
+	// KeepRate scales each side's background to 1 - its row of N's sum,
+	// so trade excitation re-times trading instead of multiplying each
+	// side's rate by its element of (I - N)^-1 1. Nil takes the default,
+	// true.
 	KeepRate *bool `yaml:"keep_rate"`
 }
 
@@ -98,7 +105,8 @@ func Radius(n [2][2]float64) float64 {
 }
 
 // Stationary reports whether a Hawkes process with the non-negative
-// branching matrix n settles to a finite mean rate, (I - n)^-1 mu: iff
+// branching matrix n settles to a finite mean rate, each side's mu times
+// its element of (I - n)^-1 1 (Excite's units): iff
 // its spectral radius is under 1, which for a non-negative matrix is
 // I - n being a non-singular M-matrix, its diagonal and determinant
 // positive. Row or column sums under 1 suffice but are not necessary.
@@ -152,6 +160,11 @@ func (e Excite) validate() error {
 	}
 	if !Stationary(n) {
 		return fieldErr(field+".n", "the branching ratio, n's spectral radius, must be under 1 or trading grows without bound, got %s for %v", ff(Radius(n)), e.N)
+	}
+	for i, row := range n {
+		if *e.KeepRate && !(row[0]+row[1] < 1) {
+			return fieldErr(field+".n", "with keep_rate each row must sum to under 1, the share of its side's rate the excitation takes, got %s for row %d of %v", ff(row[0]+row[1]), i, e.N)
+		}
 	}
 	for _, f := range []struct {
 		name string

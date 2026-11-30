@@ -8,23 +8,29 @@ wallet's sale makes no other wallet likelier to sell. A Hawkes process
 and each buy raises the population's intensity of sales and buys for a
 while,
 
-    lambda_s[k] = mu_s[k] + sum_{j<k} phi(k - j) (n_ss N_s[j] + n_sb N_b[j])
-    lambda_b[k] = mu_b[k] + sum_{j<k} phi(k - j) (n_bs N_s[j] + n_bb N_b[j])
-    phi(l)      = (1 - e^-b) e^(-b (l - 1)),  l >= 1,  sum_l phi(l) = 1
+    lambda_i[k] / mu_i[k] = B_i + sum_j n_ij H_j[k] / mu_j[k]
+    H_j[k]                = sum_{l<k} phi(k - l) N_j[l]
+    phi(l)                = (1 - e^-b) e^(-b (l - 1)),  l >= 1,  sum_l phi(l) = 1
 
-N the wallets that sold (bought) in step j, b the decay per step, and n
-the branching matrix: n_ij is the number of type-i trades one type-j trade
-causes, on average, over its lifetime. With the kernel summing to one the
-proposal's alpha / b is n itself. The process is stationary when the
-spectral radius of n is under 1 (the branching ratio); its mean rate is
-then (I - n)^-1 mu. mu[k] is what the wallets would do anyway: the sum
-over wallets of their chance to sell (buy) this step at today's scores.
-Each wallet's sell and buy scores are multiplied by lambda / mu, as
-internal/agenda/trade.go would multiply them.
+N the wallets that sold (bought) in step l, b the decay per step, and n
+the branching matrix in units of the sides' rates: a type-j trade causes
+n_ij mu_i / mu_j type-i trades, on average, over its lifetime, n_ij itself
+at equal rates. In trades the branching matrix is D n D^-1, D = diag(mu),
+which has n's eigenvalues (derive.hawkes.relative). With the kernel
+summing to one the proposal's alpha / b is n itself. The process is
+stationary when the spectral radius of n is under 1 (the branching
+ratio); side i's mean rate is then mu_i ((I - n)^-1 B)_i. mu[k] is what
+the wallets would do anyway: the sum over wallets of their chance to sell
+(buy) this step at today's scores. Each wallet's sell and buy scores are
+multiplied by lambda / mu, as internal/agenda/trade.go would multiply
+them.
 
-With keep_rate the background is scaled to (I - n) mu, so the excitation
-redistributes trading in time without changing its long-run rate, which
-the profile fits from chain data; without it the rate rises 1 / (1 - n).
+With keep_rate the background B_i is 1 - (n_i0 + n_i1), the share of its
+rate side i's row leaves, so the excitation redistributes trading in time
+without changing either side's long-run rate, which the profile fits from
+chain data; without it B is 1 and the rate rises 1 / (1 - n) at equal
+row sums. In trades, (I - n) mu, the rarer side's background would go
+negative once the other side trades (1 - n_ii) / n_ij times as often.
 
 Attention adds a second driver: price moves excite trading, both sides
 alike,
@@ -89,6 +95,28 @@ class Excite:
     @property
     def active(self) -> bool:
         return bool(np.any(np.asarray(self.n) != 0) or self.attention_past != 0 or self.attention_same != 0)
+
+
+def multiplier(a, heat, mu, keep_rate: bool) -> np.ndarray:
+    """lambda / mu per side, (paths, 2): side j's heat (its kernel-weighted
+    past trades) excites side i in units of side j's background mu_j, and
+    keep_rate leaves side i the background 1 - sum_j n_ij. A side with no
+    background excites nothing and leaves nothing out of the others'
+    background; its own multiplier is 1."""
+    a = np.asarray(a, dtype=float)
+    ok = mu > 1e-12
+    x = np.where(ok, heat / np.where(ok, mu, 1.0), 0.0)
+    bg = 1 - ok.astype(float) @ a.T if keep_rate else 1.0
+    return np.where(ok, np.maximum(0.0, bg + x @ a.T), 1.0)
+
+
+def settled_heat(a, mu, keep_rate: bool) -> np.ndarray:
+    """The heat a background mu keeps up in the long run: mu with
+    keep_rate, mu (I - n)^-1 1 without."""
+    if keep_rate:
+        return mu
+    a = np.asarray(a, dtype=float)
+    return mu * np.linalg.solve(np.eye(len(a)) - a, np.ones(len(a)))
 
 
 def symmetric(n: float, cross: float = 0.25, decay: float = 0.2, **kw) -> Excite:
@@ -202,7 +230,9 @@ def estimate(counts, lags: int = 40, background=None) -> np.ndarray:
     reads as branching. background (the same shape as counts) is the
     model's own mu per step, known in a simulation and never in data: the
     counts less it are then regressed on their own lags, which is the
-    keep_rate model's conditional mean, N - mu = sum phi n (N - mu)."""
+    keep_rate model's conditional mean, N - mu = sum phi D n D^-1 (N - mu)
+    with D = diag(mu): at a constant background, n conjugated by the
+    rates, whose spectral radius is n's."""
     c = np.asarray(counts, dtype=float)
     if c.ndim == 2:
         c = c[None]
@@ -414,10 +444,7 @@ def run(model: Model, hours: float = 4.0, paths: int = 100, n_wallets: int = 240
                        np.sum(1 - (1 - e_b / tot0) ** n, axis=1)], axis=1)
         if ex.active:
             if trade_on:
-                safe = np.where(mu > 1e-12, mu, 1.0)
-                bg = 1 - (mu @ a_mat.T) / safe if ex.keep_rate else np.ones_like(mu)
-                lam = np.maximum(0.0, bg + h / safe)
-                lam = np.where(mu > 1e-12, lam, 1.0)
+                lam = multiplier(a_mat, h, mu, ex.keep_rate)
                 m_s, m_b = lam[:, 0], lam[:, 1]
             if ex.attention_past or ex.attention_same:
                 a_p, a_s = ex.attention_past, ex.attention_same
@@ -474,7 +501,7 @@ def run(model: Model, hours: float = 4.0, paths: int = 100, n_wallets: int = 240
 
         ns, nb = sold.sum(axis=1).astype(float), bought.sum(axis=1).astype(float)
         if trade_on:
-            h = keep * h + give * np.stack([ns, nb], axis=1) @ a_mat.T
+            h = keep * h + give * np.stack([ns, nb], axis=1)
         if ex.attention_past:
             att = keep_r * att + give_r * np.abs(r) / unit
 
@@ -532,9 +559,8 @@ def driven(walk, ex: Excite, wakes: float, chance, sig_bar: float, background: f
       scale the excitation by the background over its average: a quarter
       over, and a branching ratio of 0.8 is supercritical.
     - the start: before any step the multiplier is 1, and the first step
-      sets the excitation to what its background keeps up in the long
-      run, n mu with keep_rate and n (I - n)^-1 mu without, as if the
-      process had run before the run.
+      sets the heat to what its background keeps up in the long run
+      (settled_heat), as if the process had run before the run.
     - with keep_rate the attention's g is divided by its moving average
       over gain_average steps. run() multiplies the excitation by g as
       well as the background, so an average g above 1 (a thinning book
@@ -565,11 +591,7 @@ def driven(walk, ex: Excite, wakes: float, chance, sig_bar: float, background: f
         m = np.ones((paths, 2))
         seen = weight > 0
         if trade and seen:
-            bar = mean / weight
-            ok = bar > 1e-12
-            safe = np.where(ok, bar, 1.0)
-            bg = 1 - (bar @ a.T) / safe if ex.keep_rate else 1.0
-            m = np.where(ok, np.maximum(0.0, bg + heat / safe), 1.0)
+            m = multiplier(a, heat, mean / weight, ex.keep_rate)
         g = np.ones(paths)
         if (ex.attention_past or ex.attention_same) and unit > 0:
             ap, a_s = ex.attention_past, ex.attention_same
@@ -590,11 +612,9 @@ def driven(walk, ex: Excite, wakes: float, chance, sig_bar: float, background: f
             mean = mean + avg * (woke[:, None] * np.array([p_s, p_b]) - mean)
             weight = weight + avg * (1 - weight)
             if not seen:
-                bar = mean / weight
-                settled = bar if ex.keep_rate else np.linalg.solve(np.eye(2) - a, bar.T).T
-                heat = settled @ a.T
+                heat = settled_heat(a, mean / weight, ex.keep_rate)
             else:
-                heat = keep * heat + give * c @ a.T
+                heat = keep * heat + give * c
     return out
 
 
