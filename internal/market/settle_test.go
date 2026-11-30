@@ -60,6 +60,15 @@ func (c closedTerms) markets(u0 float64) profile.Markets {
 // walkClosed runs the closed market for steps steps from a fresh start and
 // returns ln P - ln P0 after each step and the last step's move.
 func walkClosed(c closedTerms, u0 float64, steps int) ([]float64, Move) {
+	return walkUntil(c, u0, steps, math.Inf(1))
+}
+
+// walkUntil is walkClosed stopped after the first step whose gap is past
+// bound. An unsettled map grows its gap by up to impact a step, and at the
+// gains a refused market is drawn with that leaves float range within a
+// few steps: the fiat-sized buying at a price e^-800 under the start is
+// infinite, the averaged flow then reads Inf - Inf, and the price NaN.
+func walkUntil(c closedTerms, u0 float64, steps int, bound float64) ([]float64, Move) {
 	m := c.markets(u0)
 	px := New(seed(1), m).Price()
 	start := math.Log(m.ADA.Start)
@@ -72,6 +81,9 @@ func walkClosed(c closedTerms, u0 float64, steps int) ([]float64, Move) {
 		px.Want(at, Buy, c.qf*book*math.Exp(start-px.s.Log))
 		last = px.Advance(at+px.c.stepMs, c.wallets)[0]
 		u[k+1] = px.s.Log - start
+		if math.Abs(u[k+1]) > bound {
+			return u[:k+2], last
+		}
 	}
 	return u, last
 }
@@ -216,7 +228,9 @@ func TestSettleFailsPastGainTwo(t *testing.T) { rapid.Check(t, unsettledPastGain
 // guard accepts it, and past a hundred times itself when the guard
 // refuses it. Draws within 10% of a bound (the verdict changes between
 // the gains scaled by 1.1 and by 1/1.1) are skipped: a finite run settles
-// or grows too slowly there to tell.
+// or grows too slowly there to tell. The walk stops once the gap is past
+// a hundred times its start, which decides both verdicts: a settled one
+// fails there and a refused one passes.
 func guardDecides(t *rapid.T) {
 	c := drawClosed(t, 1, 1)
 	gamma := 1.0
@@ -234,7 +248,7 @@ func guardDecides(t *rapid.T) {
 		return
 	}
 	u0 := drawGap(t) / 10
-	u, _ := walkClosed(c, u0, 5000)
+	u, _ := walkUntil(c, u0, 5000, 100*math.Abs(u0))
 	widest := 0.0
 	for _, v := range u {
 		widest = max(widest, math.Abs(v))
