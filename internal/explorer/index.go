@@ -52,13 +52,19 @@ func (x *Index) Add(raw []byte) error {
 	return x.st.add(blk, raw)
 }
 
-// Rollback removes every block above the one at (slot, hash). It is exact
-// within the retained blocks and leaves the index unchanged when it fails:
-// ErrNotFound for a point not on the chain, ErrTooDeep below the retained
-// blocks.
+// Rollback removes every block above the one at (slot, hash), or every
+// block when hash is empty, which names the origin as the event log does. It
+// is exact within the retained blocks, and to the origin however many are
+// evicted, since everything the index holds derives from its blocks. It
+// leaves the index unchanged when it fails: ErrNotFound for a point not on
+// the chain, ErrTooDeep below the retained blocks.
 func (x *Index) Rollback(slot uint64, hash string) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if hash == "" {
+		x.st = newState(x.st.cfg)
+		return nil
+	}
 	return x.st.rollback(slot, hash)
 }
 

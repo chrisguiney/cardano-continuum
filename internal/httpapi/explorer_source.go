@@ -125,9 +125,6 @@ func (e *Explorer) rollback(r eventlog.Record) {
 		e.failed.Add(1)
 		return
 	}
-	if len(b.To.Hash) == 0 {
-		return
-	}
 	if err := e.idx.Rollback(b.To.Slot, hex.EncodeToString(b.To.Hash)); err != nil {
 		e.failed.Add(1)
 		e.log.Warn("index rollback", "seq", r.Seq, "slot", b.To.Slot, "err", err)

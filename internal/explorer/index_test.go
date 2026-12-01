@@ -419,3 +419,52 @@ func TestHoldersAndUnspent(t *testing.T) {
 		t.Fatalf("unspent %+v", us)
 	}
 }
+
+// TestRollbackToOrigin: the chain's first block is rolled back to the origin
+// and a new chain grows from it. The index must drop the old block, accept
+// the new chain, and credit its blocks to their issuers only; no retained
+// block can name the origin, so Rollback takes the empty hash for it. It
+// holds with the old block evicted, since nothing below the origin needs
+// restoring.
+func TestRollbackToOrigin(t *testing.T) {
+	x := New(Config{Keep: 1})
+	old := newGen(t, 1)
+	p := pay(t, fill(0x01, 32), 0, 0xB1, 20_000_000)
+	ptx, _ := conway.NewConwayTransactionFromCbor(p)
+	mustAdd(t, x, old.next(p))
+	mustAdd(t, x, old.next())
+
+	if err := x.Rollback(0, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := newGen(t, 2)
+	fresh.slot = 10
+	mustAdd(t, x, fresh.next())
+	mustAdd(t, x, fresh.next())
+	fresh.issuer = common.IssuerVkey(fill(3, 32))
+	mustAdd(t, x, fresh.next())
+
+	if got := x.Blocks(BlockQuery{}); got.Total != 3 || got.Rows[2].Hash != fresh.hash(0) {
+		t.Fatalf("blocks after rollback to origin: %+v", got)
+	}
+	if _, err := x.Block(old.hash(0)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rolled-back block still held: %v", err)
+	}
+	if _, err := x.Tx(ptx.Hash().String()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rolled-back tx still held: %v", err)
+	}
+	addr, _ := common.NewAddressFromBytes(shelleyAddr(0xB1))
+	if v, _ := x.Address(addr.String(), Page{}); v.Balance != 0 || v.TxCount != 0 {
+		t.Fatalf("rolled-back output still unspent: %+v", v)
+	}
+	for _, c := range []struct {
+		issuer      byte
+		blocks, own uint64
+	}{{1, 3, 0}, {2, 3, 2}, {3, 3, 1}} {
+		id := common.IssuerVkey(fill(c.issuer, 32)).Hash().String()
+		if blocks, own := x.Counts(id, 3); blocks != c.blocks || own != c.own {
+			t.Errorf("issuer %d: counts (%d, %d), want (%d, %d)", c.issuer, blocks, own, c.blocks, c.own)
+		}
+	}
+}

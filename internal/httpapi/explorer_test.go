@@ -641,3 +641,94 @@ func TestExplorerDex(t *testing.T) {
 		t.Fatalf("holders %+v", p.Holders)
 	}
 }
+
+// originRecords is a run whose first block, by issuer 1, is rolled back to
+// the origin, after which issuers 2, 2 and 3 forge a new chain from it. It
+// returns every record in log order, the records of the selected chain
+// alone, and the new chain's hashes.
+func originRecords(t *testing.T) (all, selected []eventlog.Record, hashes []common.Blake2b256) {
+	t.Helper()
+	applied := func(raw []byte) eventlog.Record {
+		blk, err := conway.NewConwayBlockFromCbor(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, _ := eventlog.Encode(engine.BlockContent{Number: blk.BlockNumber(), Raw: raw})
+		body, _ := eventlog.Encode(eventlog.BlockApplied{Point: eventlog.ChainPoint{Slot: blk.SlotNumber(), Hash: blk.Hash().Bytes()}, Content: content})
+		return eventlog.Record{Class: eventlog.Input, Kind: eventlog.KindBlockApplied, Body: body}
+	}
+	old := &xchain{t: t}
+	raw, _ := old.next(nil, 1)
+	all = append(all, applied(raw))
+	// The origin has no hash (eventlog.ChainPoint).
+	back, _ := eventlog.Encode(eventlog.RolledBack{To: eventlog.ChainPoint{}})
+	all = append(all, eventlog.Record{Class: eventlog.Input, Kind: eventlog.KindRolledBack, Body: back})
+	fresh := &xchain{t: t, slot: 10}
+	for _, issuer := range []byte{2, 2, 3} {
+		raw, h := fresh.next(nil, issuer)
+		hashes = append(hashes, h)
+		selected = append(selected, applied(raw))
+	}
+	return append(all, selected...), selected, hashes
+}
+
+// TestExplorerFollowsRollbackToOrigin: a rollback to the origin empties the
+// index, so the chain forged after it is indexed and each node is credited
+// with the blocks its keys forged on it.
+func TestExplorerFollowsRollbackToOrigin(t *testing.T) {
+	all, _, hashes := originRecords(t)
+	slots := testSlots(t)
+	tips := exTips{"p1": {xmark(3, hashes[2])}, "p2": {xmark(3, hashes[2])}}
+	pool := func(name string, last common.Blake2b256) v1alpha1.ContinuumPool {
+		p := v1alpha1.ContinuumPool{Spec: v1alpha1.ContinuumPoolSpec{PoolID: "continuum-" + name, Implementation: v1alpha1.CardanoNode, Tier: v1alpha1.TierForging}}
+		p.Name, p.Status.LastBlock.Hash = name, last.String()
+		return p
+	}
+	kube := fakeKube{pools: []v1alpha1.ContinuumPool{pool("p1", hashes[1]), pool("p2", hashes[2])}}
+	ex := NewExplorer(ExplorerOptions{Keep: 50, K: 2, Slots: &slots, Kube: kube, Tips: tips})
+	for _, r := range all {
+		ex.Apply(r)
+	}
+	if st := ex.Status(); st.Blocks != 3 || st.Tip != 3 || st.Failed != 0 {
+		t.Fatalf("status %+v", st)
+	}
+	srv := httptest.NewServer(NewHandler(Config{Source: NewLogSource(LogSourceConfig{Projection: NewProjection(), Kube: kube, Tips: tips}), Explorer: ex}))
+	t.Cleanup(srv.Close)
+	r := &explorerRig{t: t, srv: srv}
+	var nv NodesView
+	if code := r.get("/api/nodes", &nv); code != 200 || len(nv.Nodes) != 2 {
+		t.Fatalf("nodes %d %+v", code, nv)
+	}
+	for i, want := range []uint64{2, 1} {
+		n := nv.Nodes[i]
+		if n.Forged == nil || *n.Forged != want || *n.Verified != 3-want {
+			t.Errorf("%s: forged %v verified %v, want %d forged", n.Name, n.Forged, n.Verified, want)
+		}
+	}
+}
+
+// TestExplorerRollbackMatchesSelectedChain: an explorer fed a run's records
+// holds what one fed only the selected chain's blocks holds, so a rolled-back
+// block leaves nothing behind.
+func TestExplorerRollbackMatchesSelectedChain(t *testing.T) {
+	all, selected, _ := originRecords(t)
+	slots := testSlots(t)
+	fed := func(recs []eventlog.Record) (explorer.BlockPage, ExplorerStatus) {
+		ex := NewExplorer(ExplorerOptions{Keep: 50, K: 2, Slots: &slots})
+		for _, r := range recs {
+			ex.Apply(r)
+		}
+		page, err := ex.Blocks(context.Background(), explorer.BlockQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page, ex.Status()
+	}
+	gotPage, gotSt := fed(all)
+	wantPage, wantSt := fed(selected)
+	got, _ := json.Marshal([]any{gotPage, gotSt})
+	want, _ := json.Marshal([]any{wantPage, wantSt})
+	if !bytes.Equal(got, want) {
+		t.Fatalf("explorer fed the run's records:\n%s\nfed the selected chain:\n%s", got, want)
+	}
+}
