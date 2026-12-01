@@ -191,7 +191,7 @@ func (m *meter) input(rec eventlog.Record) error {
 		if err := eventlog.Decode(rec.Body, &b); err != nil {
 			return err
 		}
-		for len(m.blocks) > 0 && m.blocks[len(m.blocks)-1].slot > b.To.Slot {
+		for len(m.blocks) > 0 && b.To.Removes(m.blocks[len(m.blocks)-1].slot) {
 			m.UtxoGrowth -= m.blocks[len(m.blocks)-1].delta
 			m.blocks = m.blocks[:len(m.blocks)-1]
 		}

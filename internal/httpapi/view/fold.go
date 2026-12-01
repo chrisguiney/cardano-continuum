@@ -40,7 +40,7 @@ func foldInput(p *Projection, r eventlog.Record) error {
 		}
 		p.tot.tip = &Point{Slot: b.To.Slot, Hash: hex.EncodeToString(b.To.Hash)}
 		p.tot.rollbacks++
-		p.gov.rollback(b.To.Slot)
+		p.gov.rollback(b.To)
 	case eventlog.KindSubmitResult:
 		var s engine.SubmitResult
 		if err := eventlog.Decode(r.Body, &s); err != nil {

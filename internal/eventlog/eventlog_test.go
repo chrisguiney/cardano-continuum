@@ -834,3 +834,22 @@ func TestAppendReportsFailedTruncate(t *testing.T) {
 		t.Fatalf("second Append error %v, want the log marked failed", err)
 	}
 }
+
+// TestApplyPointRollbackToOrigin: a rollback to the origin drops every
+// point, including a block at slot 0, which the origin's slot does not
+// lie below.
+func TestApplyPointRollbackToOrigin(t *testing.T) {
+	origin, err := Encode(RolledBack{To: ChainPoint{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pts []ChainPoint
+	for _, r := range []Record{block(t, 0, 1), block(t, 3, 1), {Class: Input, Kind: KindRolledBack, Body: origin}} {
+		if pts, err = ApplyPoint(pts, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(pts) != 0 {
+		t.Fatalf("points after rollback to origin = %+v", pts)
+	}
+}

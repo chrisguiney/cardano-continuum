@@ -61,6 +61,13 @@ type ChainPoint struct {
 	Hash Hex `json:"hash"`
 }
 
+// Removes reports whether rolling back to p removes a block at slot: one
+// above p, or any at all when p is the origin, since a block may sit at
+// slot 0, which is the origin's slot too.
+func (p ChainPoint) Removes(slot uint64) bool {
+	return slot > p.Slot || len(p.Hash) == 0
+}
+
 // BlockApplied is the body of a BlockApplied input.
 type BlockApplied struct {
 	// Point is the block applied.
@@ -238,7 +245,7 @@ func ApplyPoint(points []ChainPoint, r Record) ([]ChainPoint, error) {
 		if err := Decode(r.Body, &b); err != nil {
 			return points, err
 		}
-		for len(points) > 0 && points[len(points)-1].Slot > b.To.Slot {
+		for len(points) > 0 && b.To.Removes(points[len(points)-1].Slot) {
 			points = points[:len(points)-1]
 		}
 		return points, nil

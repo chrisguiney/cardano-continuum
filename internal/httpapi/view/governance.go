@@ -371,9 +371,9 @@ func (g *govFold) vote(at int64, slot uint64, tx engine.TxID, v engine.VoteDiges
 	return u
 }
 
-// rollback takes off every block above slot.
-func (g *govFold) rollback(slot uint64) {
-	for len(g.undo) > 0 && g.undo[len(g.undo)-1].slot > slot {
+// rollback takes off every block a rollback to "to" removes.
+func (g *govFold) rollback(to eventlog.ChainPoint) {
+	for len(g.undo) > 0 && to.Removes(g.undo[len(g.undo)-1].slot) {
 		u := g.undo[len(g.undo)-1]
 		g.undo = g.undo[:len(g.undo)-1]
 		for i := len(u.votes) - 1; i >= 0; i-- {

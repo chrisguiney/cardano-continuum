@@ -111,6 +111,23 @@ func TestGovernanceFold(t *testing.T) {
 	}
 }
 
+// TestGovernanceRollbackToOrigin: a rollback to the origin takes back a
+// proposal in a block at slot 0, which the origin's slot does not lie below.
+func TestGovernanceRollbackToOrigin(t *testing.T) {
+	slots, err := sched.NewSlots(1000, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prop := txid(0x10)
+	recs := []eventlog.Record{
+		block(t, 0, 0, engine.TxDigest{ID: prop, Proposals: 1, Gov: []engine.ProposalDigest{{Type: "info", Pools: true, Deposit: 100_000}}}),
+		{At: 1000, Class: eventlog.Input, Kind: eventlog.KindRolledBack, Body: enc(t, eventlog.RolledBack{})},
+	}
+	if g := fold(t, recs).Governance(&slots, 2); len(g.Proposals) != 0 {
+		t.Fatalf("proposals after rollback to origin %+v", g.Proposals)
+	}
+}
+
 func TestDecisionVoteFilter(t *testing.T) {
 	vote := Decision{Kind: engine.KindIntentChosen, Intent: "vote"}
 	sub := Decision{Kind: engine.KindSubmitted, Intent: "vote"}
