@@ -225,7 +225,7 @@ func TestActorResponsesAddNoUnstoredBytes(t *testing.T) {
 	}
 	for k := range m {
 		switch k {
-		case "id", "name", "profile", "kind", "agenda", "has_identity", "wallet", "holdings", "delegation", "lifecycle", "traits", "activity", "findings", "adversary", "timeline":
+		case "id", "name", "profile", "kind", "agenda", "has_identity", "wallet", "holdings", "delegation", "lifecycle", "traits", "activity", "findings", "adversary", "portfolio", "timeline":
 		default:
 			t.Errorf("unexpected field %q", k)
 		}

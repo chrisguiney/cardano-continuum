@@ -134,7 +134,7 @@ func serve(ctx context.Context, p serveParams, out io.Writer) error {
 		return err
 	}
 	src := view.NewLogSource(p.cfg)
-	hcfg := httpapi.Config{Source: src, People: view.NewPeople(src), Explorer: p.explorer, UI: p.ui, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	hcfg := httpapi.Config{Source: src, People: view.NewPeople(src), History: view.NewHistory(src), Explorer: p.explorer, UI: p.ui, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil))}
 	if p.controls {
 		fl, err := eventlog.Open(p.log)
 		if err != nil {

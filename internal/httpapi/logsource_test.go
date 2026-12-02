@@ -9,6 +9,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/api/v1alpha1"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
 	"github.com/chrisguiney/cardano-continuum/internal/oracle"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
 	"github.com/chrisguiney/cardano-continuum/internal/store"
@@ -189,3 +190,33 @@ type fakeKube struct {
 
 func (f fakeKube) Pools(context.Context) ([]v1alpha1.ContinuumPool, error) { return f.pools, nil }
 func (f fakeKube) Topology(context.Context) (v1alpha1.TopologyMode, error) { return f.mode, nil }
+
+// The fixture's actor 1 pays actor 2 five ADA on its second attempt; the
+// series charge the confirmed attempt's fee alone.
+func TestLogSourceHistory(t *testing.T) {
+	tl, p, h := newTail(t, writeLog(t, fixture(t)))
+	if _, err := tl.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	src := NewLogSource(LogSourceConfig{Projection: p, Hub: h, Now: time.Now})
+	ctx := context.Background()
+	for id, want := range map[uint64]int64{1: -5_180_000, 2: 5_000_000} {
+		d, err := src.ActorDetail(ctx, id)
+		if err != nil || d.Portfolio == nil || len(d.Portfolio.Points) != 1 || d.Portfolio.Points[0] != [2]int64{20000, want} {
+			t.Fatalf("actor %d portfolio %+v %v, want %d at 20000", id, d.Portfolio, err, want)
+		}
+	}
+
+	hv := view.NewHistory(src)
+	pop, err := hv.Population(ctx)
+	if err != nil || len(pop.Points) != 1 || pop.Points[0].Births != 2 || pop.Points[0].States["active"] != 1 {
+		t.Fatalf("population %+v %v", pop, err)
+	}
+	mix, err := hv.Mix(ctx)
+	if err != nil || len(mix.Profiles) != 2 || mix.Profiles[0].Profile != "hodl" || mix.Profiles[1].Profile != "yield" {
+		t.Fatalf("mix %+v %v", mix, err)
+	}
+	if hodl := mix.Profiles[0]; hodl.Kinds[engine.KindSubmitted] != 2 || hodl.Intents["send"] != 1 || hodl.Actors != 1 {
+		t.Fatalf("hodl mix %+v", hodl)
+	}
+}

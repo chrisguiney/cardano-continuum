@@ -63,7 +63,7 @@ func wallets() Wallets {
 	owner := func(purpose string) *store.Owner {
 		return &store.Owner{
 			Human: 1, Purpose: purpose, Motivation: "hodl", Tier: "mid", Target: 2, Wallets: []uint64{2, 3},
-			Money: &store.Money{Currency: "EUR", Fiat: 500, Held: 25, Income: 1000, Ratio: 0.9, Share: 0.2, Steps: 4, Style: "dca", Buffer: 1},
+			Money: &store.Money{Currency: "EUR", Fiat: 500, Fiat0: 444, Held: 25, Income: 1000, Ratio: 0.9, Share: 0.2, Steps: 4, Style: "dca", Buffer: 1},
 		}
 	}
 	idents := map[uint64]store.Identity{
@@ -93,6 +93,13 @@ func TestBuildAndDetail(t *testing.T) {
 
 	if len(p.Events) == 0 || p.Events[len(p.Events)-1].Detail != "bills short: a forced sale of ADA follows" {
 		t.Fatalf("events %+v", p.Events)
+	}
+
+	// Cash replays the fiat records onto the starting fiat, so it ends at
+	// the household's fiat, what open buys hold included.
+	c := p.Cash.Points
+	if len(c) == 0 || c[0] != [2]int64{50, 500} || c[len(c)-1][1] != r.Fiat {
+		t.Fatalf("cash %+v, want 500 at 50 ending at %d", c, r.Fiat)
 	}
 
 	if _, ok := Detail(9, wallets(), f); ok {

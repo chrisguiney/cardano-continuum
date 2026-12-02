@@ -5,6 +5,7 @@ import (
 
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 )
 
 // BinMs is the width of a Flow bucket: five minutes of simulated time, the
@@ -49,6 +50,10 @@ type tally struct {
 	bought, sold                  int64
 	employed, left                bool
 	events                        []Event
+	// fiat is the cents the records moved since the human's starting
+	// fiat, and cash its series.
+	fiat int64
+	cash *history.Series
 }
 
 type binKey struct {
@@ -107,6 +112,27 @@ func (t *tally) note(e Event) {
 	}
 }
 
+// move records a change of the human's fiat.
+func (t *tally) move(at, cents int64) {
+	if t.cash == nil {
+		t.cash = history.NewSeries(history.StepMs, history.WalletCap)
+	}
+	t.fiat += cents
+	t.cash.Set(at, t.fiat)
+}
+
+// cashFrom is the human's fiat over time, starting from fiat0.
+func (t *tally) cashFrom(fiat0 int64) history.SeriesView {
+	v := history.SeriesView{StepMs: history.StepMs, Points: [][2]int64{}}
+	if t.cash != nil {
+		v = t.cash.View()
+	}
+	for i := range v.Points {
+		v.Points[i][1] += fiat0
+	}
+	return v
+}
+
 // Add folds one record; records of other kinds are ignored.
 func (f *Fold) Add(r eventlog.Record) error {
 	if r.Class != eventlog.Decision {
@@ -160,6 +186,7 @@ func (f *Fold) income(r eventlog.Record) error {
 	t.currency, t.employed = b.Currency, b.Employed
 	t.months++
 	t.income += b.Cents
+	t.move(int64(r.At), b.Cents)
 	fl := f.flow(b.Currency, int64(r.At))
 	fl.Income += b.Cents
 	fl.Paydays++
@@ -181,6 +208,7 @@ func (f *Fold) expense(r eventlog.Record) error {
 
 	t := f.human(b.Human)
 	t.paid += b.Paid
+	t.move(int64(r.At), -b.Paid)
 	f.flow(t.currency, int64(r.At)).Bills += b.Paid
 	detail := "bills paid"
 	if b.Short > 0 {
@@ -225,6 +253,11 @@ func (f *Fold) traded(r eventlog.Record) error {
 		fl = f.flow(t.currency, int64(r.At))
 	}
 
+	if b.Side == "buy" {
+		t.move(int64(r.At), -b.Cents)
+	} else {
+		t.move(int64(r.At), b.Cents)
+	}
 	switch {
 	case b.Side != "buy":
 		t.sold += b.Cents

@@ -3,6 +3,7 @@ package people
 import (
 	"slices"
 
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/store"
 )
 
@@ -58,6 +59,13 @@ type Person struct {
 	Sold       int64    `json:"sold"`
 	WalletList []Wallet `json:"wallet_list"`
 	Events     []Event  `json:"events"`
+	// Cash is the household's fiat in cents of its currency over time,
+	// what open buys hold included: the starting fiat plus pay, less bills
+	// paid and settled buys, plus settled sales.
+	Cash history.SeriesView `json:"cash"`
+	// Net is the lovelace confirmed payments moved into the human's
+	// wallets over time (history.Fold.Wallet), summed; the caller fills it.
+	Net history.SeriesView `json:"net"`
 }
 
 // View is /api/people: every human, the fiat flows by currency, and the
@@ -157,10 +165,12 @@ func Detail(id uint64, w Wallets, f *Fold) (Person, bool) {
 		Bought: t.bought,
 		Sold:   t.sold,
 		Events: slices.Clone(t.events),
+		Net:    history.SeriesView{StepMs: history.StepMs, Points: [][2]int64{}},
 	}
 	if m := o.Money; m != nil {
 		p.Buffer, p.Steps, p.Fiat0 = m.Buffer, m.Steps, m.Fiat0
 	}
+	p.Cash = t.cashFrom(p.Fiat0)
 
 	for _, wid := range ids {
 		in := w.Idents[wid]

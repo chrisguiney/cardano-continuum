@@ -331,6 +331,10 @@
     "ceiling": 300000000,
     "metric": "fatal_findings"
   },
+  "portfolio": {
+    "step_ms": 60000,
+    "points": []
+  },
   "timeline": [
     {
       "seq": 20,

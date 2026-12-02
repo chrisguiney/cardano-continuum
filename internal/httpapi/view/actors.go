@@ -3,6 +3,7 @@ package view
 import (
 	"strings"
 
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/store"
 )
 
@@ -112,8 +113,13 @@ type ActorDetail struct {
 	// Market is a market wallet's currencies and cost basis.
 	Market *store.Market `json:"market,omitempty"`
 	// Owner is the human that owns the wallet, in a run with humans.
-	Owner    *store.Owner    `json:"owner,omitempty"`
-	Timeline []TimelineEntry `json:"timeline"`
+	Owner *store.Owner `json:"owner,omitempty"`
+	// Portfolio is the net lovelace confirmed payments and refills moved
+	// into the wallet over time, fees deducted (history.Fold.Wallet). It
+	// is not the balance: genesis funds, rewards, deposits and script
+	// locks are not in it.
+	Portfolio *history.SeriesView `json:"portfolio,omitempty"`
+	Timeline  []TimelineEntry     `json:"timeline"`
 }
 
 // shortAddr keeps the prefix and the tail of an address, enough to tell

@@ -9,6 +9,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/adversary"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/people"
 	"github.com/chrisguiney/cardano-continuum/internal/oracle"
 	"github.com/chrisguiney/cardano-continuum/internal/sched"
@@ -31,6 +32,8 @@ type totals struct {
 	mkt *engine.Tape
 	// ppl folds the humans' records, for the same reason.
 	ppl *people.Fold
+	// hist folds the charts' series, for the same reason.
+	hist *history.Fold
 }
 
 // Projection is the read model built by folding event log records in order.
@@ -58,7 +61,7 @@ func (p *Projection) Observe(f func(eventlog.Record)) {
 
 // NewProjection returns an empty projection.
 func NewProjection() *Projection {
-	return &Projection{actors: newActorIndex(), findings: oracle.NewSet(), meter: engine.NewMeter(), gov: newGovFold(), tot: totals{ctl: newControlFold(), mkt: &engine.Tape{}, ppl: &people.Fold{}}}
+	return &Projection{actors: newActorIndex(), findings: oracle.NewSet(), meter: engine.NewMeter(), gov: newGovFold(), tot: totals{ctl: newControlFold(), mkt: &engine.Tape{}, ppl: &people.Fold{}, hist: history.NewFold()}}
 }
 
 // Apply folds one record. A body that does not decode is counted, shown as a
@@ -78,11 +81,15 @@ func (p *Projection) Apply(r eventlog.Record) {
 		p.tot.bodyErrors++
 	}
 
+	// Before the switch: a record opening a new step must close the last
+	// one with the states as they were.
+	p.tot.hist.Tick(int64(r.At), p.actors.byState)
+
 	switch r.Class {
 	case eventlog.Input:
 		err = foldInput(p, r)
 	case eventlog.Decision:
-		err = errors.Join(foldDecision(p, r), p.tot.mkt.Add(r), p.tot.ppl.Add(r))
+		err = errors.Join(foldDecision(p, r), p.tot.mkt.Add(r), p.tot.ppl.Add(r), p.tot.hist.Add(r))
 	}
 	if err != nil {
 		p.tot.bodyErrors++
@@ -169,7 +176,60 @@ func (pv People) Person(ctx context.Context, id uint64) (people.Person, error) {
 	if !ok {
 		return people.Person{}, fmt.Errorf("%w: human %d", ErrNotFound, id)
 	}
+	nets := make([]history.SeriesView, 0, len(h.WalletList))
+	for _, wl := range h.WalletList {
+		nets = append(nets, p.tot.hist.Wallet(wl.ID))
+	}
+	h.Net = history.Sum(history.WalletCap, nets...)
 	return h, nil
+}
+
+// History is the charts' series over a LogSource: the population over
+// time and the decision mix by profile.
+type History struct{ s *LogSource }
+
+// NewHistory returns the charts' series of s.
+func NewHistory(s *LogSource) History { return History{s} }
+
+// Population is the population by lifecycle state over time, with births
+// and deaths.
+func (hv History) Population(context.Context) (history.CensusView, error) {
+	p := hv.s.cfg.Projection
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tot.hist.Population(p.actors.byState), nil
+}
+
+// Mix is the decision counts by profile. An actor the log did not spawn
+// takes the store's profile, else UnknownProfile.
+func (hv History) Mix(ctx context.Context) (history.MixView, error) {
+	n, err := hv.s.names(ctx)
+	if err != nil {
+		return history.MixView{}, err
+	}
+
+	p := hv.s.cfg.Projection
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tot.hist.Mix(func(id uint64) string {
+		switch {
+		case isFaucet(id):
+			return FaucetProfile
+		case p.actors.profile(id) != "":
+			return p.actors.profile(id)
+		case n[id].Profile != "":
+			return n[id].Profile
+		}
+		return UnknownProfile
+	}), nil
+}
+
+// walletOf is an actor's net confirmed lovelace over time; a function for
+// the member budget.
+func walletOf(p *Projection, id uint64) history.SeriesView {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tot.hist.Wallet(id)
 }
 
 // controlsOf is the steering the engine has applied. A function, not a

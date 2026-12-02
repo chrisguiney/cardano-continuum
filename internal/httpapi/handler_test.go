@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/people"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
@@ -617,5 +618,37 @@ func TestPeopleRoutes(t *testing.T) {
 		if code, _ := get(t, srv.URL+path); code != want {
 			t.Errorf("%s: %d, want %d", path, code, want)
 		}
+	}
+}
+
+// fakeHistory serves one point and one profile.
+type fakeHistory struct{}
+
+func (fakeHistory) Population(context.Context) (history.CensusView, error) {
+	return history.CensusView{StepMs: 60_000, Points: []history.CensusPoint{{At: 0, Births: 2, States: map[string]int{"active": 2}}}}, nil
+}
+
+func (fakeHistory) Mix(context.Context) (history.MixView, error) {
+	return history.MixView{Profiles: []history.ProfileMix{{Profile: "hodl", Actors: 1, Kinds: map[string]int{"Spawned": 1}, Intents: map[string]int{}}}}, nil
+}
+
+func TestHistoryRoutes(t *testing.T) {
+	bare := httptest.NewServer(NewHandler(Config{Source: &fakeSource{hub: NewHub(8, 4, 8)}}))
+	defer bare.Close()
+	for path, want := range map[string]string{"/api/population": `"points":[]`, "/api/decisions/mix": `"profiles":[]`} {
+		if code, body := get(t, bare.URL+path); code != http.StatusOK || !strings.Contains(string(body), want) {
+			t.Fatalf("%s without history: %d %s", path, code, body)
+		}
+	}
+
+	srv := httptest.NewServer(NewHandler(Config{Source: &fakeSource{hub: NewHub(8, 4, 8)}, History: fakeHistory{}}))
+	defer srv.Close()
+	var pop history.CensusView
+	if code, body := get(t, srv.URL+"/api/population"); code != http.StatusOK || json.Unmarshal(body, &pop) != nil || len(pop.Points) != 1 || pop.Points[0].Births != 2 {
+		t.Fatalf("population %d %s", code, body)
+	}
+	var mix history.MixView
+	if code, body := get(t, srv.URL+"/api/decisions/mix"); code != http.StatusOK || json.Unmarshal(body, &mix) != nil || len(mix.Profiles) != 1 {
+		t.Fatalf("mix %d %s", code, body)
 	}
 }

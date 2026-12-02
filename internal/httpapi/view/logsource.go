@@ -417,6 +417,8 @@ func (s *LogSource) ActorDetail(ctx context.Context, id uint64) (ActorDetail, er
 	if in.CostCeiling > 0 {
 		d.Adversary = &AdversaryCost{in.CostSpent, in.CostCeiling, in.Metric}
 	}
+	pf := walletOf(s.cfg.Projection, id)
+	d.Portfolio = &pf
 	return d, nil
 }
 

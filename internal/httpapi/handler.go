@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/people"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
@@ -31,6 +32,9 @@ type Config struct {
 	Explorer *Explorer
 	// People, when set, serves /api/people; without it the page is empty.
 	People People
+	// History, when set, serves /api/population and /api/decisions/mix;
+	// without it both are empty.
+	History History
 	// UI serves every GET path outside /api and /healthz, normally the
 	// embedded single-page app; nil leaves those paths 404.
 	UI     http.Handler
@@ -64,6 +68,8 @@ type api struct {
 //	GET  /api/markets
 //	GET  /api/people
 //	GET  /api/people/{id}
+//	GET  /api/population
+//	GET  /api/decisions/mix
 //	GET  /api/findings?limit&offset&known=true|false&kind&severity
 //	GET  /api/findings/{id}
 //	GET  /api/decisions?actor&profile&kind&intent&vote&last_event_id   (SSE)
@@ -121,6 +127,7 @@ func NewHandler(cfg Config) http.Handler {
 	}
 	govRoutes{a}.register(mux)
 	peopleRoutes{a}.register(mux)
+	histRoutes{a}.register(mux)
 	if cfg.UI == nil {
 		return mux
 	}
@@ -249,6 +256,43 @@ func (pr peopleRoutes) register(mux *http.ServeMux) {
 			return
 		}
 		a.json(w, http.StatusOK, p)
+	})
+}
+
+// History is the charts' series (view.History).
+type History interface {
+	Population(ctx context.Context) (history.CensusView, error)
+	Mix(ctx context.Context) (history.MixView, error)
+}
+
+// histRoutes serves the charts' series.
+type histRoutes struct{ a *api }
+
+func (hr histRoutes) register(mux *http.ServeMux) {
+	a := hr.a
+	mux.HandleFunc("GET /api/population", func(w http.ResponseWriter, r *http.Request) {
+		v := history.CensusView{StepMs: history.StepMs, Points: []history.CensusPoint{}}
+		var err error
+		if a.History != nil {
+			v, err = a.History.Population(r.Context())
+		}
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.json(w, http.StatusOK, v)
+	})
+	mux.HandleFunc("GET /api/decisions/mix", func(w http.ResponseWriter, r *http.Request) {
+		v := history.MixView{Profiles: []history.ProfileMix{}}
+		var err error
+		if a.History != nil {
+			v, err = a.History.Mix(r.Context())
+		}
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.json(w, http.StatusOK, v)
 	})
 }
 
