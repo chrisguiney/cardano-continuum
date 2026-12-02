@@ -96,6 +96,23 @@ export function chartRows(ss: Series[]): ChartRow[] {
   return [...by.values()].sort((x, y) => x.at - y.at);
 }
 
+/**
+ * nearestSeries is the index of the series whose value in row is closest to
+ * y, the data value under the cursor, or null when none has a value there.
+ * It names the one line a hover is pointing at among many.
+ */
+export function nearestSeries(row: Partial<ChartRow> | undefined, n: number, y: number): number | null {
+  let best: number | null = null;
+  let gap = Infinity;
+  for (let i = 0; i < n; i++) {
+    const v = row?.[`s${i}`];
+    if (v === undefined) continue;
+    const d = Math.abs(v - y);
+    if (d < gap) [best, gap] = [i, d];
+  }
+  return best;
+}
+
 /** latestMid is the newest mid of a currency, or null. */
 export function latestMid(v: MarketsView | null, currency: string): number | null {
   const qs = v?.quotes ?? [];

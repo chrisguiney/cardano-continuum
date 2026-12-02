@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bids, chartRows, dashFor, currencies, flowRows, indexed, latestMid, positionLine, shareRows, splitShare } from "../src/lib/markets";
+import { bids, chartRows, nearestSeries, dashFor, currencies, flowRows, indexed, latestMid, positionLine, shareRows, splitShare } from "../src/lib/markets";
 import type { DexPool } from "../src/lib/extypes";
 import { navGroups } from "../src/lib/nav";
 import { parseRoute } from "../src/lib/router";
@@ -56,6 +56,15 @@ describe("markets view", () => {
       { at: 3, s1: 6 },
     ]);
     expect(chartRows([])).toEqual([]);
+  });
+
+  it("picks the line nearest the cursor at the hovered time, skipping lines with no value there", () => {
+    const row = { at: 5, s0: 10, s2: 30 };
+    expect(nearestSeries(row, 3, 12)).toBe(0);
+    expect(nearestSeries(row, 3, 21)).toBe(2);
+    expect(nearestSeries(row, 3, 1e9)).toBe(2);
+    expect(nearestSeries({ at: 5 }, 3, 1)).toBeNull();
+    expect(nearestSeries(undefined, 3, 1)).toBeNull();
   });
 
   it("reads the latest mid, the position and the sell share", () => {
