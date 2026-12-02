@@ -6,4 +6,4 @@ React components. One file per route: `Overview`, `Actors`, `Actor`, `Nodes`
 `GovAction`, `Markets`, `Contracts` and `ContractDetail` (a validator's compilation phases), `Decisions`, `Findings`, `Adversaries`, `Controls`, `Help`.
 Shared pieces: `common.tsx` (headings, panels, table frames, facts lists,
 banners, links), `startup.tsx` (the engine status provider and the startup banner), `fields.tsx` (inputs and the `HelpTip` tooltip),
-`CodeBlock.tsx` (monospace text with a line-number gutter), `filterbars.tsx`, `exparts.tsx`, `govparts.tsx`, `SearchBox.tsx`, `AppSidebar.tsx` (the grouped left menu; Findings carries the count of new findings).
+`CodeBlock.tsx` (monospace text with a line-number gutter), `charts.tsx` (Recharts line and bar charts; loaded lazily, since Recharts is about half the bundle), `filterbars.tsx`, `exparts.tsx`, `govparts.tsx`, `SearchBox.tsx`, `AppSidebar.tsx` (the grouped left menu; Findings carries the count of new findings).

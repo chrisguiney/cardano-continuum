@@ -1,4 +1,4 @@
-import { ada, count, short, simTime, wallTime } from "../lib/format";
+import { count, short, simTime, wallTime } from "../lib/format";
 import { forkLine, versionText } from "../lib/governance";
 import { usePoll } from "../lib/hooks";
 import type { Snapshot } from "../lib/types";
@@ -6,31 +6,10 @@ import { VIEW_BLURB } from "../lib/help";
 import { cn } from "../lib/utils";
 import { ErrorNote, Grid, Heading, Muted, Note, Panel, Stat, Stats, Subheading, Title } from "./common";
 import { Blurb } from "./fields";
+import { lazy, Suspense } from "react";
 
-function AdaChart({ a }: { a: Snapshot["ada"] }) {
-  const rows = [
-    { label: "Submitted", v: a.submitted_lovelace, cls: "fill-chart-a" },
-    { label: "Confirmed", v: a.confirmed_lovelace, cls: "fill-chart-b" },
-    { label: "Fees", v: a.fees_lovelace, cls: "fill-chart-c" },
-  ];
-  const max = Math.max(...rows.map((r) => r.v), 1);
-  const w = 520;
-  return (
-    <svg viewBox={`0 0 ${w} 130`} role="img" aria-label="ADA accounting: submitted, confirmed and fees" className="h-auto w-full max-w-[640px] text-[13px]">
-      {rows.map((r, i) => {
-        const y = 10 + i * 40;
-        const len = Math.max((r.v / max) * 300, r.v > 0 ? 2 : 0);
-        return (
-          <g key={r.label}>
-            <text x="0" y={y + 17} className="fill-muted-foreground">{r.label}</text>
-            <rect x="80" y={y} width={len} height="26" rx="3" className={r.cls} />
-            <text x={80 + len + 8} y={y + 17} className="fill-foreground">{ada(r.v)}</text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
+// Recharts is most of the bundle; loading it apart lets the stats paint first.
+const AdaChart = lazy(() => import("./charts").then((m) => ({ default: m.AdaChart })));
 
 function Breakdown({ title, items }: { title: string; items: Record<string, number> }) {
   const entries = Object.entries(items).sort((a, b) => b[1] - a[1]);
@@ -82,7 +61,7 @@ export function Overview() {
           </Stats>
           <Panel>
             <Heading>ADA accounting</Heading>
-            <AdaChart a={s.ada} />
+            <Suspense fallback={<div className="h-[140px]" />}><AdaChart a={s.ada} /></Suspense>
             <Note>
               {count(s.txs.confirmed)} of {count(s.txs.submitted)} submissions confirmed; {count(s.txs.retries)} retries, {count(s.txs.refused)} refused,{" "}
               {count(s.txs.released)} released, {count(s.txs.gave_up)} gave up, {count(s.txs.skipped)} skipped.

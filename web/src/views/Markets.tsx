@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ada, count, simTime } from "../lib/format";
 import { VIEW_BLURB } from "../lib/help";
 import { usePoll } from "../lib/hooks";
-import { bids, bounds, currencies, dashFor, flowRows, indexed, linePath, shareRows, splitShare, type Series } from "../lib/markets";
+import { bids, currencies, flowRows, indexed, shareRows, splitShare } from "../lib/markets";
 import type { DexView } from "../lib/extypes";
 import type { MarketsView, PeopleView } from "../lib/types";
 import { flowCurrencies, flowSeries, outShare } from "../lib/people";
@@ -11,44 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyRow, ErrorNote, Heading, Link, Muted, Note, Stat, Stats, TableFrame, Title } from "./common";
 import { Addr } from "./exparts";
 import { Blurb, HelpTip } from "./fields";
-
-const W = 720;
-const H = 200;
-/** SWATCH are the chart tokens, cycled when there are more lines than tokens. */
-const SWATCH = ["var(--chart-a)", "var(--chart-b)", "var(--chart-c)"];
-
-/** Chart draws lines of series in one box, with the drawdown window shaded when given. */
-function Chart({ series, label, shade }: { series: Series[]; label: string; shade?: [number, number] }) {
-  const box = bounds(series);
-  if (!box) return <Note>No quotes yet.</Note>;
-  const sx = (x: number) => (box.x1 === box.x0 ? 0 : ((x - box.x0) / (box.x1 - box.x0)) * W);
-  return (
-    <figure className="my-2">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="h-auto w-full rounded-md border bg-card">
-        {shade && shade[1] > shade[0] && (
-          <rect x={sx(shade[0])} y={0} width={Math.max(1, sx(shade[1]) - sx(shade[0]))} height={H} fill="var(--muted)" />
-        )}
-        {series.map((s, i) => (
-          <path key={s.label} d={linePath(s.points, box, W, H)} fill="none" stroke={SWATCH[i % SWATCH.length]} strokeWidth={1.5}
-            strokeDasharray={dashFor(i, SWATCH.length)} />
-        ))}
-      </svg>
-      <figcaption className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-        {series.map((s, i) => (
-          <span key={s.label} className="inline-flex items-center gap-1">
-            <svg width="16" height="4" aria-hidden="true">
-              <line x1="0" y1="2" x2="16" y2="2" stroke={SWATCH[i % SWATCH.length]} strokeWidth={2} strokeDasharray={dashFor(i, SWATCH.length)} />
-            </svg>
-            {s.label}
-          </span>
-        ))}
-        <span>
-          {box.y0.toPrecision(3)} to {box.y1.toPrecision(3)}, {simTime(box.x0)} to {simTime(box.x1)}
-        </span>
-      </figcaption>
-    </figure>
-  );
-}
+import { SeriesChart } from "./charts";
 
 /** FiatFlows is the humans' money moving into and out of ADA, per currency. */
 function FiatFlows() {
@@ -73,7 +36,7 @@ function FiatFlows() {
           {codes.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </label>
-      <Chart series={flowSeries(fs, shown)} label={`Fiat flows in ${shown}`} />
+      <SeriesChart series={flowSeries(fs, shown)} label={`Fiat flows in ${shown}`} empty="No flows yet." />
     </>
   );
 }
@@ -156,7 +119,7 @@ export function Markets() {
       <Heading>ADA in each currency</Heading>
       {data?.seeded && <Muted>Rates seeded from a snapshot dated {data.seeded}.</Muted>}
       <Muted>Mid rate rebased to 100 at the first quote; the shaded span is the largest ADA/USD drawdown.</Muted>
-      <Chart series={indexed(quotes, codes)} label="ADA mid rate per currency, rebased to 100" shade={window} />
+      <SeriesChart series={indexed(quotes, codes)} label="ADA mid rate per currency, rebased to 100" shade={window} empty="No quotes yet." />
 
       <Heading>Exchange bids</Heading>
       <label className="text-sm">
@@ -165,7 +128,7 @@ export function Markets() {
           {codes.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </label>
-      <Chart series={bids(quotes, shown)} label={`Each exchange's bid for ADA in ${shown}`} />
+      <SeriesChart series={bids(quotes, shown)} label={`Each exchange's bid for ADA in ${shown}`} empty="No quotes yet." />
 
       <Heading>Flows by exchange</Heading>
       <TableFrame>

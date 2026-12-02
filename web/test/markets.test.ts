@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bids, bounds, dashFor, currencies, flowRows, indexed, latestMid, linePath, positionLine, shareRows, splitShare } from "../src/lib/markets";
+import { bids, chartRows, dashFor, currencies, flowRows, indexed, latestMid, positionLine, shareRows, splitShare } from "../src/lib/markets";
 import type { DexPool } from "../src/lib/extypes";
 import { navGroups } from "../src/lib/nav";
 import { parseRoute } from "../src/lib/router";
@@ -45,13 +45,17 @@ describe("markets view", () => {
     ]);
   });
 
-  it("draws a line inside its viewport and keeps a flat one drawable", () => {
-    const s = [{ label: "a", points: [[0, 1], [10, 3]] as [number, number][] }];
-    const b = bounds(s)!;
-    expect(linePath(s[0]!.points, b, 100, 50)).toBe("M0.0,50.0L100.0,0.0");
-    const flat = bounds([{ label: "f", points: [[0, 2], [1, 2]] }])!;
-    expect(flat.y1).toBeGreaterThan(flat.y0);
-    expect(bounds([])).toBeNull();
+  it("merges series into one row per time, keyed by position so labels need no escaping", () => {
+    const rows = chartRows([
+      { label: "a.b", points: [[2, 20], [1, 10]] },
+      { label: "c", points: [[2, 5], [3, 6]] },
+    ]);
+    expect(rows).toEqual([
+      { at: 1, s0: 10 },
+      { at: 2, s0: 20, s1: 5 },
+      { at: 3, s1: 6 },
+    ]);
+    expect(chartRows([])).toEqual([]);
   });
 
   it("reads the latest mid, the position and the sell share", () => {

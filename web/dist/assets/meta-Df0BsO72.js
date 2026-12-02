@@ -1,0 +1,1 @@
+import{St as e,dt as t,yt as n}from"./index-9Xl0i817.js";var r=e(n(),1);function i(e,t){return e.map(e=>({value:e,label:t&&t[e]!==void 0?`${e} (${t[e]})`:e}))}var a=null;function o(){let[e,n]=(0,r.useState)(null);return(0,r.useEffect)(()=>{a??=t(`/api/meta/enums`),a.then(n,()=>{a=null})},[]),e}export{o as n,i as t};

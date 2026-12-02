@@ -76,34 +76,24 @@ export function flowRows(fs: MarketFlow[]): FlowRow[] {
   return [...by.values()].sort((a, b) => a.exchange.localeCompare(b.exchange));
 }
 
-/** Box is a chart's data range. */
-export interface Box {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-}
+/** ChartRow is one instant of a chart: its time, and each series' value there under the key `s<index>`. */
+export type ChartRow = { at: number } & Record<`s${number}`, number>;
 
-/** bounds is the range of every series' points, widened so a flat line still has height. */
-export function bounds(ss: Series[]): Box | null {
-  const pts = ss.flatMap((s) => s.points);
-  if (pts.length === 0) return null;
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
-  let y0 = Math.min(...ys);
-  let y1 = Math.max(...ys);
-  if (y1 - y0 < 1e-9 * Math.max(1, Math.abs(y1))) {
-    y0 -= 1;
-    y1 += 1;
-  }
-  return { x0: Math.min(...xs), x1: Math.max(...xs), y0, y1 };
-}
-
-/** linePath is the SVG path of points in box, drawn into a w by h viewport with y up. */
-export function linePath(points: [number, number][], box: Box, w: number, h: number): string {
-  const sx = (x: number) => (box.x1 === box.x0 ? 0 : ((x - box.x0) / (box.x1 - box.x0)) * w);
-  const sy = (y: number) => h - ((y - box.y0) / (box.y1 - box.y0)) * h;
-  return points.map(([x, y], i) => `${i ? "L" : "M"}${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join("");
+/**
+ * chartRows merges series into one row per time, in time order. Keys are the
+ * series' positions, not their labels: Recharts reads a dotted dataKey as a
+ * path, so a label such as "a.b" would read nothing.
+ */
+export function chartRows(ss: Series[]): ChartRow[] {
+  const by = new Map<number, ChartRow>();
+  ss.forEach((s, i) => {
+    for (const [at, v] of s.points) {
+      const r = by.get(at) ?? ({ at } as ChartRow);
+      r[`s${i}`] = v;
+      by.set(at, r);
+    }
+  });
+  return [...by.values()].sort((x, y) => x.at - y.at);
 }
 
 /** latestMid is the newest mid of a currency, or null. */
