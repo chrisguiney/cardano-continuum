@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/chrisguiney/cardano-continuum/internal/adversary"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
 	"github.com/chrisguiney/cardano-continuum/internal/profile"
@@ -311,6 +312,38 @@ func TestResolveShipped(t *testing.T) {
 	}
 	if hex.EncodeToString(fold.ProfileHash()) != hex.EncodeToString(h[:]) {
 		t.Fatal("header hash not kept")
+	}
+}
+
+// An --attack run's header hashes the set with the attacks' profiles added,
+// so the set resolves once Build sees which adversaries the run has.
+func TestBuildResolvesAttackRun(t *testing.T) {
+	f, err := profile.ParseFile(bytes.NewReader(shipped.M1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	advs, err := adversary.Profiles("front-run", "sandwich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withAdvs := f
+	withAdvs.Profiles = append(slices.Clone(f.Profiles), advs...)
+	h, err := engine.FileHash(withAdvs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var fold Fold
+	body, _ := eventlog.Encode(eventlog.HeaderBody{ProfileHash: h[:]})
+	if err := fold.Add(eventlog.Record{Seq: 1, Class: eventlog.Header, Kind: eventlog.KindHeader, Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	if v := Build(&fold, Actors{}); v.ProfileSet != "" {
+		t.Fatalf("resolved %q with no adversaries in sight", v.ProfileSet)
+	}
+	w := Actors{Profiles: map[uint64]string{900: adversary.ProfileName("front-run"), 901: adversary.ProfileName("sandwich"), 1: "holder"}}
+	if v := Build(&fold, w); v.ProfileSet != "m1" {
+		t.Fatalf("attack run resolved to %q, want m1", v.ProfileSet)
 	}
 }
 

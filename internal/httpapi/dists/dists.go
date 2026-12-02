@@ -74,8 +74,17 @@ type Actors struct {
 // sampled distributions alone, with no model; with one, a sample the set
 // has no model for is not one of its draws (a profile without an amount
 // sizes payments as a share of the balance) and is left out. It does not
-// change f.
+// change f. An --attack run's set resolves here, from the adversaries w
+// names, since the header alone cannot say which attacks ran.
 func Build(f *Fold, w Actors) View {
+	if f.file == nil && !f.chosen {
+		if name, rf, ok := ResolveAttacks(f.hash, attacksOf(w.Profiles)); ok {
+			// A shallow copy: Build only reads the fold's maps.
+			g := *f
+			g.set, g.file = name, &rf
+			f = &g
+		}
+	}
 	es := models(f.file)
 	at := map[string]int{}
 	for i, e := range es {
