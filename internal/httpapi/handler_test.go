@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/dists"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/people"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
@@ -650,5 +651,28 @@ func TestHistoryRoutes(t *testing.T) {
 	var mix history.MixView
 	if code, body := get(t, srv.URL+"/api/decisions/mix"); code != http.StatusOK || json.Unmarshal(body, &mix) != nil || len(mix.Profiles) != 1 {
 		t.Fatalf("mix %d %s", code, body)
+	}
+}
+
+// fakeDists serves one distribution.
+type fakeDists struct{}
+
+func (fakeDists) Distributions(context.Context) (dists.View, error) {
+	return dists.View{ProfileSet: "m1", Distributions: []dists.Distribution{{ID: "holder/care", Samples: []float64{0.5}}}}, nil
+}
+
+func TestDistributionsRoute(t *testing.T) {
+	bare := httptest.NewServer(NewHandler(Config{Source: &fakeSource{hub: NewHub(8, 4, 8)}}))
+	defer bare.Close()
+	if code, body := get(t, bare.URL+"/api/distributions"); code != http.StatusOK || strings.TrimSpace(string(body)) != `{"profile_set":"","distributions":[]}` {
+		t.Fatalf("distributions without a source: %d %s", code, body)
+	}
+
+	srv := httptest.NewServer(NewHandler(Config{Source: &fakeSource{hub: NewHub(8, 4, 8)}, Distributions: fakeDists{}}))
+	defer srv.Close()
+	var v dists.View
+	code, body := get(t, srv.URL+"/api/distributions")
+	if err := json.Unmarshal(body, &v); code != http.StatusOK || err != nil || v.ProfileSet != "m1" || len(v.Distributions) != 1 {
+		t.Fatalf("distributions %d %s %v", code, body, err)
 	}
 }

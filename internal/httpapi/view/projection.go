@@ -9,6 +9,7 @@ import (
 	"github.com/chrisguiney/cardano-continuum/internal/adversary"
 	"github.com/chrisguiney/cardano-continuum/internal/engine"
 	"github.com/chrisguiney/cardano-continuum/internal/eventlog"
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/dists"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/people"
 	"github.com/chrisguiney/cardano-continuum/internal/oracle"
@@ -34,6 +35,8 @@ type totals struct {
 	ppl *people.Fold
 	// hist folds the charts' series, for the same reason.
 	hist *history.Fold
+	// dst folds the samples the Distributions page draws.
+	dst *dists.Fold
 }
 
 // Projection is the read model built by folding event log records in order.
@@ -61,7 +64,7 @@ func (p *Projection) Observe(f func(eventlog.Record)) {
 
 // NewProjection returns an empty projection.
 func NewProjection() *Projection {
-	return &Projection{actors: newActorIndex(), findings: oracle.NewSet(), meter: engine.NewMeter(), gov: newGovFold(), tot: totals{ctl: newControlFold(), mkt: &engine.Tape{}, ppl: &people.Fold{}, hist: history.NewFold()}}
+	return &Projection{actors: newActorIndex(), findings: oracle.NewSet(), meter: engine.NewMeter(), gov: newGovFold(), tot: totals{ctl: newControlFold(), mkt: &engine.Tape{}, ppl: &people.Fold{}, hist: history.NewFold(), dst: &dists.Fold{}}}
 }
 
 // Apply folds one record. A body that does not decode is counted, shown as a
@@ -84,6 +87,9 @@ func (p *Projection) Apply(r eventlog.Record) {
 	// Before the switch: a record opening a new step must close the last
 	// one with the states as they were.
 	p.tot.hist.Tick(int64(r.At), p.actors.byState)
+	if derr := p.tot.dst.Add(r); derr != nil {
+		p.tot.bodyErrors++
+	}
 
 	switch r.Class {
 	case eventlog.Input:
@@ -230,6 +236,27 @@ func walletOf(p *Projection, id uint64) history.SeriesView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.tot.hist.Wallet(id)
+}
+
+// Distributions is the Distributions page over a LogSource: the samples
+// the projection's records hold and the traits in the store's identity
+// rows.
+type Distributions struct{ s *LogSource }
+
+// NewDistributions returns the Distributions page of s.
+func NewDistributions(s *LogSource) Distributions { return Distributions{s} }
+
+// Distributions is every distribution the run samples from.
+func (dv Distributions) Distributions(ctx context.Context) (dists.View, error) {
+	w, err := People(dv).wallets(ctx)
+	if err != nil {
+		return dists.View{}, err
+	}
+
+	p := dv.s.cfg.Projection
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return dists.Build(p.tot.dst, dists.Actors{Idents: w.Idents, Profiles: w.Profiles}), nil
 }
 
 // controlsOf is the steering the engine has applied. A function, not a

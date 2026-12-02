@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chrisguiney/cardano-continuum/internal/httpapi/dists"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/history"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/people"
 	"github.com/chrisguiney/cardano-continuum/internal/httpapi/view"
@@ -35,6 +36,10 @@ type Config struct {
 	// History, when set, serves /api/population and /api/decisions/mix;
 	// without it both are empty.
 	History History
+
+	// Distributions, when set, serves /api/distributions; without it the
+	// page is empty.
+	Distributions Distributions
 	// UI serves every GET path outside /api and /healthz, normally the
 	// embedded single-page app; nil leaves those paths 404.
 	UI     http.Handler
@@ -70,6 +75,7 @@ type api struct {
 //	GET  /api/people/{id}
 //	GET  /api/population
 //	GET  /api/decisions/mix
+//	GET  /api/distributions
 //	GET  /api/findings?limit&offset&known=true|false&kind&severity
 //	GET  /api/findings/{id}
 //	GET  /api/decisions?actor&profile&kind&intent&vote&last_event_id   (SSE)
@@ -128,6 +134,7 @@ func NewHandler(cfg Config) http.Handler {
 	govRoutes{a}.register(mux)
 	peopleRoutes{a}.register(mux)
 	histRoutes{a}.register(mux)
+	mux.HandleFunc("GET /api/distributions", a.distributions)
 	if cfg.UI == nil {
 		return mux
 	}
@@ -212,6 +219,26 @@ func (a *api) actors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.json(w, http.StatusOK, pg)
+}
+
+// Distributions is the Distributions page's read model
+// (view.Distributions).
+type Distributions interface {
+	Distributions(ctx context.Context) (dists.View, error)
+}
+
+func (a *api) distributions(w http.ResponseWriter, r *http.Request) {
+	if a.Distributions == nil {
+		a.json(w, http.StatusOK, dists.View{Distributions: []dists.Distribution{}})
+		return
+	}
+
+	v, err := a.Distributions.Distributions(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.json(w, http.StatusOK, v)
 }
 
 // People is the People page's read model (view.People).

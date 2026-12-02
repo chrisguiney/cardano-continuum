@@ -22,7 +22,8 @@
 //	  │     └─▶ view
 //	  └─▶ view      Projection, LogSource, Source and the response types
 //	        ├─▶ people   the People page's fold
-//	        └─▶ history  the charts' bounded series (people uses its Series)
+//	        ├─▶ history  the charts' bounded series (people uses its Series)
+//	        └─▶ dists    the Distributions page's fold
 //
 // view.LogSource is the read-only Source over a log file, the store's actor
 // table and the operator's pool status. A live engine supplies its own

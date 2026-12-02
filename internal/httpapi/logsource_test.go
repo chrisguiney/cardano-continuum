@@ -220,3 +220,27 @@ func TestLogSourceHistory(t *testing.T) {
 		t.Fatalf("hodl mix %+v", hodl)
 	}
 }
+
+// The Distributions page joins the log's samples with the store's traits.
+func TestLogSourceDistributions(t *testing.T) {
+	tl, p, h := newTail(t, writeLog(t, fixture(t)))
+	if _, err := tl.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	in, err := store.Identity{Kind: "wallet", Traits: store.Traits{Competence: 0.75}}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := fakeNames{rows: []store.ActorRow{{ID: 1, Name: "hodl-1", Profile: "hodl", Identity: in}}}
+	src := NewLogSource(LogSourceConfig{Projection: p, Hub: h, Names: names, Now: time.Now})
+	v, err := view.NewDistributions(src).Distributions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range v.Distributions {
+		if d.ID == "hodl/competence" && len(d.Samples) == 1 && d.Samples[0] == 0.75 {
+			return
+		}
+	}
+	t.Fatalf("no hodl competence sample in %+v", v)
+}
