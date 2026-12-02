@@ -63,6 +63,8 @@ export const FIELD_HELP: Record<string, FieldHelp> = {
   script_hash_derivation: { label: "Script hash derivation", help: "The script hash is blake2b-224 (a 28-byte hash) of one language byte followed by the on-chain bytes: 01, 02 or 03 for PlutusV1, V2 or V3. The same hash is the script's address and, for a minting validator, its policy id." },
   datum: { label: "Datum", help: "Data stored with a script output that the validator reads when the output is spent, such as a vesting position's owner and opening time." },
   redeemer: { label: "Redeemer", help: "The argument the transaction gives the validator, such as an escrow's release or refund, together with its declared execution budget." },
+  dist_mean: { label: "Mean", help: "The average of the samples shown beside the model's theoretical mean. A heavy tail (a Pareto with alpha at or below 1) has no finite mean, and the sample mean then keeps growing with more samples." },
+  dist_ks: { label: "KS distance", help: "The Kolmogorov-Smirnov distance D: the largest vertical gap between the samples' cumulative distribution and the model's, from 0 (identical) to 1. Below the 5% critical value (about 1.36 over the square root of n) the samples are consistent with the model; clamped values, censoring and learning, noted on each panel, push it up." },
   style: { label: "Style", help: "The look of the page. Continuum is the original palette; shadcn/ui is the stock shadcn/ui theme. It is remembered in this browser." },
 };
 
@@ -76,6 +78,7 @@ export const VIEW_BLURB: Record<string, string> = {
   person: "One human in full: its household money, its investment strategy, the wallets it owns and what each is for, and its paydays, bills and purchases.",
   markets: "The ADA market the wallets trade in: each currency's rate, each exchange's bid, the trades that settled, the wallets born per currency, who sold or held in the largest drawdown, and the on-chain liquidity pool with its share holders.",
   governance: "Governance proposals on the chain, how DReps, stake pools and the committee voted on each, and a live feed of vote decisions.",
+  distributions: "Every probability distribution the simulator samples from: the model's density curve from the run's profile set, a histogram of the values the run actually drew, each drawn value placed on the curve, and how far apart they are (sample mean against the model's, and the Kolmogorov-Smirnov distance).",
   decisions: "Live feed of what actors decide to do, with the scores that explain each choice.",
   findings: "Disagreements and rule breaks the checkers found between node programs and expected results.",
   adversaries: "Simulated attackers: what they try, what it costs them and how honest actors are affected.",
@@ -108,6 +111,7 @@ export const GLOSSARY: Term[] = [
   { term: "Logical, validating, forging", def: "The three tiers. Only a forging node runs a stake pool's keys, so only it links to a stake pool; a logical pool shows as no node (logical)." },
   { term: "Phase", def: "A node's current stage: Pending, Syncing, Forging, Following or Dark." },
   { term: "Known issue", def: "A finding already explained by a filed upstream bug. It is kept but not counted as new." },
+  { term: "KS distance", def: "Kolmogorov-Smirnov distance: the largest gap between two cumulative distributions. The Distributions page uses it to say how closely the values a run drew follow the distribution they were drawn from." },
   { term: "k", def: "The amplification factor on the Controls page: a multiplier on how fast actors act. Also the name of the chain's security parameter, the number of blocks after which history is treated as final." },
   { term: "Slot", def: "One tick of the chain's clock. A block may be made in a slot." },
   { term: "Epoch", def: "A fixed run of slots after which stake and rewards are recalculated." },

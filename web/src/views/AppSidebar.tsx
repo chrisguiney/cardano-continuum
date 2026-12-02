@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Boxes, Compass, FileCode2, Gauge, Gavel, HelpCircle, ListChecks, Server, ShieldAlert, SlidersHorizontal, Store, Users, Waypoints, Bug } from "lucide-react";
+import { Boxes, ChartBellCurve, Compass, FileCode2, Gauge, Gavel, HelpCircle, ListChecks, Server, ShieldAlert, SlidersHorizontal, Store, Users, Waypoints, Bug } from "lucide-react";
 import { Sidebar, SidebarCollapse, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarItem, useSidebar } from "@/components/ui/sidebar";
 import { isActive, navGroups, type Capabilities } from "../lib/nav";
 import { navigate } from "../lib/router";
@@ -16,6 +16,7 @@ const ICONS: Record<string, ReactNode> = {
   "/governance": <Gavel />,
   "/findings": <Bug />,
   "/adversaries": <ShieldAlert />,
+  "/distributions": <ChartBellCurve />,
   "/controls": <SlidersHorizontal />,
   "/help": <HelpCircle />,
 };

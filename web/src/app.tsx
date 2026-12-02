@@ -28,6 +28,7 @@ const ExBlock = lazy(() => import("./views/ExBlock").then((m) => ({ default: m.E
 const ExEpoch = lazy(() => import("./views/ExEpoch").then((m) => ({ default: m.ExEpoch })));
 const ExTx = lazy(() => import("./views/ExTx").then((m) => ({ default: m.ExTx })));
 const Explorer = lazy(() => import("./views/Explorer").then((m) => ({ default: m.Explorer })));
+const Distributions = lazy(() => import("./views/Distributions").then((m) => ({ default: m.Distributions })));
 const Findings = lazy(() => import("./views/Findings").then((m) => ({ default: m.Findings })));
 const GovAction = lazy(() => import("./views/GovAction").then((m) => ({ default: m.GovAction })));
 const Markets = lazy(() => import("./views/Markets").then((m) => ({ default: m.Markets })));
@@ -126,6 +127,7 @@ function Shell() {
               {route.name === "decisions" && <Decisions />}
               {route.name === "findings" && <Findings />}
               {route.name === "adversaries" && <Adversaries />}
+              {route.name === "distributions" && <Distributions />}
               {route.name === "explorer" && <Explorer />}
               {route.name === "contracts" && <Contracts />}
               {route.name === "contract" && <ContractView name={route.key} instance={route.instance} />}

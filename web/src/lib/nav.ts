@@ -30,7 +30,7 @@ export function navGroups(caps: Capabilities): NavGroup[] {
       label: "Activity",
       items: [item("/actors", "Actors"), item("/people", "People"), item("/decisions", "Decisions"), item("/markets", "Markets"), ...(caps.explorer ? [item("/contracts", "Contracts")] : []), item("/governance", "Governance")],
     },
-    { label: "Testing", items: [item("/findings", "Findings"), item("/adversaries", "Adversaries")] },
+    { label: "Testing", items: [item("/findings", "Findings"), item("/adversaries", "Adversaries"), item("/distributions", "Distributions")] },
     { label: "Run", items: caps.controls ? [item("/controls", "Controls")] : [] },
     { items: [item("/help", "Help")] },
   ];

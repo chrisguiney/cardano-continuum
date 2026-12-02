@@ -58,14 +58,14 @@ describe("every filter has help and every view a blurb", () => {
       expect(FIELD_HELP[k], k).toBeTruthy();
       expect(FIELD_HELP[k]!.label.length).toBeGreaterThan(0);
     }
-    for (const v of ["overview", "actors", "actor", "pools", "nodes", "decisions", "findings", "adversaries", "controls"]) expect(VIEW_BLURB[v], v).toBeTruthy();
+    for (const v of ["overview", "actors", "actor", "pools", "nodes", "decisions", "findings", "adversaries", "controls", "distributions"]) expect(VIEW_BLURB[v], v).toBeTruthy();
   });
 });
 
 describe("help panel", () => {
   it("renders the glossary", () => {
     const html = render(<Help />);
-    for (const t of ["Finding", "Verdict", "Intent", "Agenda", "Cluster", "Tier", "Phase", "Known issue", "k"]) {
+    for (const t of ["Finding", "Verdict", "Intent", "Agenda", "Cluster", "Tier", "Phase", "Known issue", "k", "KS distance"]) {
       expect(GLOSSARY.map((g) => g.term)).toContain(t);
       expect(html).toContain(`>${t}<`);
     }

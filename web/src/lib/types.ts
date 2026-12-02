@@ -690,3 +690,33 @@ export interface GovDetail {
   /** treasury_lovelace is the treasury now, which a withdrawal draws on. */
   treasury_lovelace?: number;
 }
+
+/**
+ * DistModel is a distribution's family and parameters (internal/httpapi/dists
+ * Model): beta (a, b), lognormal (mu, sigma), pareto (xm, alpha), exp (rate),
+ * normal (mu, sigma), and two mixtures of their parts: amount (tail_share;
+ * parts are the lognormal body below the tail's xm and the pareto tail) and
+ * spike (point, share; parts is the rest).
+ */
+export interface DistModel {
+  family: string;
+  params: Record<string, number>;
+  parts?: DistModel[];
+}
+/** Distribution is one distribution the run samples from, with values it drew. */
+export interface Distribution {
+  id: string;
+  profile: string;
+  group: string;
+  label: string;
+  unit?: string;
+  note?: string;
+  model: DistModel | null;
+  n: number;
+  samples: number[];
+}
+/** DistributionsView is /api/distributions. */
+export interface DistributionsView {
+  profile_set: string;
+  distributions: Distribution[];
+}

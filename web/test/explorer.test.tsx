@@ -47,7 +47,7 @@ describe("sidebar menu", () => {
     expect(heads).toEqual([
       ["Network", ["Nodes", "Stake pools", "Explorer"]],
       ["Activity", ["Actors", "People", "Decisions", "Markets", "Contracts", "Governance"]],
-      ["Testing", ["Findings", "Adversaries"]],
+      ["Testing", ["Findings", "Adversaries", "Distributions"]],
       ["Run", ["Controls"]],
     ]);
   });

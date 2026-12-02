@@ -1,5 +1,5 @@
 export type Route =
-  | { name: "overview" | "actors" | "pools" | "nodes" | "governance" | "markets" | "decisions" | "findings" | "adversaries" | "controls" | "help" | "explorer" | "contracts" | "notfound" }
+  | { name: "overview" | "actors" | "pools" | "nodes" | "governance" | "markets" | "decisions" | "findings" | "adversaries" | "controls" | "help" | "explorer" | "contracts" | "distributions" | "notfound" }
   | { name: "pool" | "node"; key: string }
   | { name: "actor"; id: number }
   | { name: "people"; id?: number }
@@ -8,7 +8,7 @@ export type Route =
   | { name: "xblock" | "xtx" | "xaddr" | "xpool"; key: string }
   | { name: "xepoch"; n: number };
 
-const simple = new Set(["actors", "pools", "nodes", "governance", "markets", "decisions", "findings", "adversaries", "controls", "help", "explorer", "contracts"]);
+const simple = new Set(["actors", "pools", "nodes", "governance", "markets", "decisions", "findings", "adversaries", "controls", "help", "explorer", "contracts", "distributions"]);
 
 const reHash = /^[0-9a-fA-F]{64}$/;
 const reKey = /^(?:[0-9a-fA-F]{64}|\d{1,18})$/;
