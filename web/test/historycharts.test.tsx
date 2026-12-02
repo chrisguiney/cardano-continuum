@@ -45,9 +45,10 @@ const census: CensusView = {
 };
 
 describe("PopulationPanel", () => {
-  it("draws the states and the births and deaths", async () => {
+  it("draws the states as lines and the births and deaths as bars", async () => {
     const { container } = render(<PopulationPanel v={census} />);
-    await waitFor(() => expect(container.querySelectorAll(".recharts-line")).toHaveLength(4));
+    await waitFor(() => expect(container.querySelectorAll(".recharts-line")).toHaveLength(2));
+    await waitFor(() => expect(container.querySelectorAll(".recharts-bar")).toHaveLength(2));
     for (const t of ["active", "abandoned", "births per 1m", "deaths per 1m"]) expect(container.textContent).toContain(t);
   });
 });

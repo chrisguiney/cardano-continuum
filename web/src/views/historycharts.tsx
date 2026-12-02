@@ -3,7 +3,7 @@ import { censusSeries, mixProfiles, mixSlices, valueSeries, vitalSeries } from "
 import { usePoll } from "../lib/hooks";
 import type { Series } from "../lib/markets";
 import type { CensusView, MarketPoint, MarketsView, MixView } from "../lib/types";
-import { DonutChart, SeriesChart } from "./charts";
+import { DonutChart, SeriesChart, StepBars } from "./charts";
 import { ErrorNote, Grid, Note, Subheading } from "./common";
 import { SelectField } from "./fields";
 
@@ -13,7 +13,7 @@ export function PopulationPanel({ v }: { v: CensusView }) {
     <>
       <SeriesChart series={censusSeries(v)} label="Actors by lifecycle state" empty="No actors have changed state yet." />
       <Note>Actors in each state at the end of each step. Genesis actors count from their first state change.</Note>
-      <SeriesChart series={vitalSeries(v)} label="Births and deaths per step" empty="No births or deaths yet." />
+      <StepBars series={vitalSeries(v)} label="Births and deaths per step" empty="No births or deaths yet." />
       <Note>A birth is an actor spawned during the run; a death is a move to abandoned, retired or expired.</Note>
     </>
   );

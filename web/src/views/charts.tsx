@@ -101,6 +101,38 @@ export function SeriesChart({ series, label, shade, empty = "Nothing to draw yet
   );
 }
 
+/**
+ * StepBars draws counts per time step as grouped bars, one bar per series in
+ * each step: a count is a total over its step, so a line between steps would
+ * draw values that were never counted.
+ */
+export function StepBars({ series, label, empty = "Nothing to draw yet." }: { series: Series[]; label: string; empty?: string }) {
+  const rows = useMemo(() => chartRows(series), [series]);
+  if (series.every((s) => s.points.every(([, v]) => v === 0))) return <Note>{empty}</Note>;
+  const config: ChartConfig = Object.fromEntries(series.map((s, i) => [`s${i}`, { label: s.label, color: SWATCH[i % SWATCH.length] }]));
+  return (
+    <figure className="my-2" aria-label={label}>
+      <ChartContainer config={config} initialDimension={{ width: 720, height: 180 }} className="aspect-auto h-[180px] w-full rounded-md border bg-card p-2">
+        <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }} barGap={0} barCategoryGap="15%">
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="at" tickFormatter={simTime} tickLine={false} axisLine={false} minTickGap={32} />
+          <YAxis allowDecimals={false} tickFormatter={compact} tickLine={false} axisLine={false} width={48} />
+          <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent labelFormatter={(_, p) => simTime(Number(p[0]?.payload?.at ?? 0))} />} />
+          {series.map((s, i) => <Bar key={s.label} dataKey={`s${i}`} name={s.label} fill={`var(--color-s${i})`} isAnimationActive={false} />)}
+        </BarChart>
+      </ChartContainer>
+      <figcaption className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
+        {series.map((s, i) => (
+          <span key={s.label} className="inline-flex items-center gap-1">
+            <span className="inline-block size-2.5 rounded-sm" style={{ background: SWATCH[i % SWATCH.length] }} aria-hidden="true" />
+            {s.label}
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
+
 /** AdaChart compares the lovelace submitted, confirmed and paid in fees, one bar each, labelled in ADA. */
 export function AdaChart({ a }: { a: Snapshot["ada"] }) {
   const rows = [
