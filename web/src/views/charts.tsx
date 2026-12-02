@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceArea, XAxis, YAxis, useYAxisInverseScale } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, ReferenceArea, XAxis, YAxis, useYAxisInverseScale, type PieLabelRenderProps } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { chartRows, dashFor, nearestSeries, type ChartRow, type Series } from "../lib/markets";
 import { ada, simTime } from "../lib/format";
@@ -130,3 +130,68 @@ const ADA_CONFIG: ChartConfig = {
   confirmed: { label: "Confirmed", color: "var(--chart-b)" },
   fees: { label: "Fees", color: "var(--chart-c)" },
 };
+
+/** PIE_SWATCH are the donut colours: the three line tokens and three more Okabe-Ito hues. */
+export const PIE_SWATCH = ["var(--chart-a)", "var(--chart-b)", "var(--chart-c)", "var(--chart-d)", "var(--chart-e)", "var(--chart-f)"];
+
+/** OTHER is the colour of the slice that folds the smallest ones together. */
+const OTHER = "var(--muted-foreground)";
+
+function percent(share: number): string {
+  return share >= 0.01 ? `${Math.round(share * 100)}%` : "<1%";
+}
+
+/** DonutSlice is one wedge: its name, count and share of the whole. */
+export interface DonutSlice {
+  name: string;
+  count: number;
+  share: number;
+}
+
+/**
+ * DonutChart draws counts as a ring of wedges. Wedges of at least a
+ * twentieth carry their name, and the caption lists every wedge with its
+ * colour, count and share, so colour is never the only cue. Hovering a
+ * wedge shows the same.
+ */
+export function DonutChart({ slices, label, empty = "No decisions yet." }: { slices: DonutSlice[]; label: string; empty?: string }) {
+  if (slices.length === 0) return <Note>{empty}</Note>;
+  const fill = (s: DonutSlice, i: number) => (s.name.startsWith("other (") ? OTHER : PIE_SWATCH[i % PIE_SWATCH.length]!);
+  return (
+    <figure className="my-2" aria-label={label}>
+      <ChartContainer config={{}} initialDimension={{ width: 360, height: 220 }} className="aspect-auto h-[220px] w-full">
+        <PieChart margin={{ top: 12, right: 12, bottom: 12, left: 12 }}>
+          <ChartTooltip content={(p) => <SliceTip active={p.active} payload={p.payload as never} />} />
+          <Pie data={slices} dataKey="count" nameKey="name" innerRadius="50%" outerRadius="75%" isAnimationActive={false} labelLine={false}
+            label={(p: PieLabelRenderProps) => (Number(p.percent) >= 0.05 ? <text x={p.x} y={p.y} textAnchor={p.textAnchor} dominantBaseline="central" className="fill-foreground text-xs">{String(p.name)}</text> : null)}>
+            {slices.map((s, i) => <Cell key={s.name} fill={fill(s, i)} stroke="var(--card)" />)}
+          </Pie>
+        </PieChart>
+      </ChartContainer>
+      <figcaption>
+        <ul className="grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2">
+          {slices.map((s, i) => (
+            <li key={s.name} className="flex items-center gap-1.5">
+              <svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="2" fill={fill(s, i)} /></svg>
+              <span className="truncate" title={s.name}>{s.name}</span>
+              <span className="ml-auto font-mono tabular-nums">{s.count.toLocaleString("en-US")}</span>
+              <span className="w-10 text-right font-mono tabular-nums text-muted-foreground">{percent(s.share)}</span>
+            </li>
+          ))}
+        </ul>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** SliceTip is the hovered wedge's name, count and share. */
+function SliceTip({ active, payload }: { active?: boolean; payload?: readonly { payload?: DonutSlice }[] }) {
+  const s = active ? payload?.[0]?.payload : undefined;
+  if (!s) return null;
+  return (
+    <div className="grid gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl">
+      <div className="font-medium">{s.name}</div>
+      <div className="font-mono tabular-nums">{s.count.toLocaleString("en-US")} · {percent(s.share)}</div>
+    </div>
+  );
+}

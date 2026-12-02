@@ -375,6 +375,38 @@ export interface Person extends HumanRow {
   sold: number;
   wallet_list: HumanWallet[];
   events: MoneyEvent[];
+  /** cash is the household's fiat in cents of its currency over time, open buys' holds included. */
+  cash: SeriesView;
+  /** net is the lovelace confirmed payments moved into the human's wallets over time, summed. */
+  net: SeriesView;
+}
+/** SeriesView is a bounded series: [time ms, value] pairs, at most one per step_ms. */
+export interface SeriesView {
+  step_ms: number;
+  points: [number, number][];
+}
+/** CensusPoint is one step of /api/population: births and deaths in it, and the count per lifecycle state at its end. */
+export interface CensusPoint {
+  at: number;
+  births: number;
+  deaths: number;
+  states: Record<string, number>;
+}
+/** CensusView is /api/population; the last point is the step in progress. */
+export interface CensusView {
+  step_ms: number;
+  points: CensusPoint[];
+}
+/** ProfileMix is one profile's decision counts by record kind and by chosen intent. */
+export interface ProfileMix {
+  profile: string;
+  actors: number;
+  kinds: Record<string, number>;
+  intents: Record<string, number>;
+}
+/** MixView is /api/decisions/mix. */
+export interface MixView {
+  profiles: ProfileMix[];
 }
 /** MarketHolding is a wallet's currencies, cost basis per ADA in its primary currency, and last exchange. */
 export interface MarketHolding {
@@ -463,6 +495,8 @@ export interface ActorDetail {
   };
   findings: ActorFinding[];
   adversary?: { spent: number; ceiling: number; metric: string };
+  /** portfolio is the net lovelace confirmed payments and refills moved into the wallet over time, fees deducted; not the balance. */
+  portfolio?: SeriesView;
   timeline: TimelineEntry[];
 }
 export interface AdversaryCost {

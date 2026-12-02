@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Feed, foldDecisions, type EventSourceLike, type FeedFilter, type FeedRow, type FeedState, type IdleMode, type IdleRun } from "../lib/feed";
 import { chances, clamp, percent } from "../lib/chance";
 import { positionLine } from "../lib/markets";
@@ -15,9 +15,12 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { quiet } from "../lib/engine";
 import { useEngine } from "./startup";
-import { Banner, Filters, Link, Mono, Muted, Note, Title } from "./common";
+import { Banner, Filters, Heading, Link, Mono, Muted, Note, Panel, Title } from "./common";
 import { Blurb, HelpTip, SelectField } from "./fields";
 import { DecisionFilterBar, type DecisionFilterState } from "./filterbars";
+
+// Recharts loads apart, as on the Overview.
+const Mix = lazy(() => import("./historycharts").then((m) => ({ default: m.Mix })));
 
 const CAP = 500;
 /** RAW_CAP bounds the decisions kept to re-fold when the idle mode changes. */
@@ -220,6 +223,10 @@ export function Decisions() {
         </span>
         <Badge variant={state === "live" && !paused ? "ok" : "warn"} className="mb-2.5" role="status">{paused ? "paused" : state === "live" || !quiet(phase) ? state : "waiting for the devnet"}</Badge>
       </Filters>
+      <Panel aria-labelledby="h-mix">
+        <Heading id="h-mix">Decision mix</Heading>
+        <Suspense fallback={<div className="h-[300px]" />}><Mix /></Suspense>
+      </Panel>
       {gap && <Banner tone="warn">Some decisions were dropped before this connection could replay them.</Banner>}
       <Note>Newest first, last {CAP} rows shown.</Note>
       <ul className="rounded-lg border bg-card">

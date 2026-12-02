@@ -8,7 +8,10 @@ import { CopyButton, EmptyRow, ErrorNote, Facts, FindingList, Grid, Heading, Lin
 import { Blurb, HelpTip } from "./fields";
 import { HUMAN_HELP } from "../lib/humanhelp";
 import { money } from "../lib/people";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
+
+// Recharts loads apart, as on the Overview.
+const Portfolio = lazy(() => import("./historycharts").then((m) => ({ default: m.Portfolio })));
 
 export function Actor({ id }: { id: number }) {
   const { data: d, error } = usePoll<ActorDetail>(`/api/actors/${id}`, 3000);
@@ -49,6 +52,12 @@ function Detail({ d }: { d: ActorDetail }) {
         ))}
         {d.owner && <OwnerCard d={d} />}
       </Grid>
+      {d.portfolio && (
+        <Panel aria-labelledby="h-portfolio">
+          <Heading id="h-portfolio">Portfolio</Heading>
+          <Suspense fallback={<div className="h-[480px]" />}><Portfolio net={d.portfolio.points} /></Suspense>
+        </Panel>
+      )}
       <Panel aria-labelledby="h-findings">
         <Heading id="h-findings">Findings</Heading>
         {d.findings.length === 0 ? <Note>No findings involve this actor's transactions.</Note> : <FindingList items={d.findings} />}

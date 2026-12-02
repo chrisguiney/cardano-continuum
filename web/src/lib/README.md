@@ -11,7 +11,8 @@ Non-visual code.
   sidebar's groups), `sidebar.ts` (remembered collapsed state).
 - Per-view logic: `actorcols.ts`, `actordetail.ts`, `adversaries.ts`,
   `chance.ts`, `explorer.ts`, `findings.ts`, `forks.ts`, `governance.ts`,
-  `govdetail.ts`, `markets.ts`.
+  `govdetail.ts`, `markets.ts`, `history.ts` (the population, portfolio
+  value and decision-mix series).
 - Help text: `help.ts`, `advhelp.ts`, `govhelp.ts` (field help and glossaries).
 - Utilities: `format.ts`, `colors.ts`, `layout.ts`, `clipboard.ts`, `utils.ts`
   (`cn`, which shadcn/ui components import from `@/lib/utils`).

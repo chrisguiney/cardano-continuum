@@ -10,6 +10,7 @@ import { lazy, Suspense } from "react";
 
 // Recharts is most of the bundle; loading it apart lets the stats paint first.
 const AdaChart = lazy(() => import("./charts").then((m) => ({ default: m.AdaChart })));
+const Population = lazy(() => import("./historycharts").then((m) => ({ default: m.Population })));
 
 function Breakdown({ title, items }: { title: string; items: Record<string, number> }) {
   const entries = Object.entries(items).sort((a, b) => b[1] - a[1]);
@@ -66,6 +67,10 @@ export function Overview() {
               {count(s.txs.confirmed)} of {count(s.txs.submitted)} submissions confirmed; {count(s.txs.retries)} retries, {count(s.txs.refused)} refused,{" "}
               {count(s.txs.released)} released, {count(s.txs.gave_up)} gave up, {count(s.txs.skipped)} skipped.
             </Note>
+          </Panel>
+          <Panel aria-labelledby="h-population">
+            <Heading id="h-population">Population over time</Heading>
+            <Suspense fallback={<div className="h-[480px]" />}><Population /></Suspense>
           </Panel>
           <Grid>
             <Breakdown title="Population by profile" items={s.population.by_profile} />

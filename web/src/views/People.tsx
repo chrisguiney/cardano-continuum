@@ -7,6 +7,10 @@ import type { PeopleView, Person as PersonData } from "../lib/types";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyRow, ErrorNote, Facts, Grid, Heading, Link, Mono, Note, Panel, Stat, Stats, TableFrame, Title } from "./common";
 import { Blurb, HelpTip } from "./fields";
+import { lazy, Suspense } from "react";
+
+// Recharts loads apart, as on the Overview.
+const Portfolio = lazy(() => import("./historycharts").then((m) => ({ default: m.Portfolio })));
 
 /** Th is a column heading with its help. */
 function Th({ k, num }: { k: string; num?: boolean }) {
@@ -141,6 +145,13 @@ function Detail({ p }: { p: PersonData }) {
           ]} />
         </Panel>
       </Grid>
+
+      <Panel aria-labelledby="h-portfolio">
+        <Heading id="h-portfolio">Portfolio</Heading>
+        <Suspense fallback={<div className="h-[480px]" />}>
+          <Portfolio net={p.net?.points ?? []} currency={c} cash={p.cash?.points ?? []} />
+        </Suspense>
+      </Panel>
 
       <Heading>Wallets</Heading>
       <TableFrame>

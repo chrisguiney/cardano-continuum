@@ -41,6 +41,9 @@
   --chart-a: #56b4e9;
   --chart-b: #2fcf9f;
   --chart-c: #e8a0cb;
+  --chart-d: #e69f00;
+  --chart-e: #f0e442;
+  --chart-f: #d55e00;
   color-scheme: dark;
 }
 
@@ -75,6 +78,9 @@
   --chart-a: #56b4e9;
   --chart-b: #2fcf9f;
   --chart-c: #e8a0cb;
+  --chart-d: #e69f00;
+  --chart-e: #f0e442;
+  --chart-f: #d55e00;
   color-scheme: dark;
 }
 
@@ -109,6 +115,9 @@
   --color-chart-a: var(--chart-a);
   --color-chart-b: var(--chart-b);
   --color-chart-c: var(--chart-c);
+  --color-chart-d: var(--chart-d);
+  --color-chart-e: var(--chart-e);
+  --color-chart-f: var(--chart-f);
 }
 
 /* The only element rules: shadcn/ui's border colour default and the page
